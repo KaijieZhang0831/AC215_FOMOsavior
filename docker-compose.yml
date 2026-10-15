@@ -1,0 +1,29 @@
+# Both services are run-to-completion jobs, not long-running servers:
+#   docker compose run --rm collector run          # refresh data (scheduler decides what)
+#   docker compose run --rm agent ask "..."        # ask one question
+#   docker compose run --rm agent evaluate         # score the agent on the benchmark
+# DuckDB allows one writer at a time, so don't run the collector and agent at the same moment.
+
+services:
+  collector:
+    build: ./src/collector
+    env_file: .env
+    environment:
+      FOMO_DB_PATH: /app/data/fomo.duckdb
+      FOMO_DOMAINS: /app/config/domains.yaml
+    volumes:
+      - ./data:/app/data            # DuckDB file lives on the host, versioned with DVC
+      - ./config:/app/config:ro     # curated domain list
+    command: ["run"]
+
+  agent:
+    build: ./src/agent
+    env_file: .env
+    environment:
+      FOMO_DB_PATH: /app/data/fomo.duckdb
+      GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
+    volumes:
+      - ./data:/app/data            # opened read-only by the agent
+      - ./benchmark:/app/benchmark  # questions in, results out
+      - ./secrets:/secrets:ro
+    command: ["--help"]

@@ -1,0 +1,313 @@
+{
+  "version": "ms2-0.1",
+  "snapshot_date": "2026-10-15",
+  "status": "DRAFT. Gold SQL targets the semantic-layer views in src/collector/collector/schema.sql. expected_result is filled by `python -m agent evaluate --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by.",
+  "domains": {
+    "rust-database": "Rust database projects (seed list + topic/language filter, TBD by data team)",
+    "python-packaging": "astral-sh/uv, python-poetry/poetry, pdm-project/pdm, pypa/hatch, pypa/pip, jazzband/pip-tools"
+  },
+  "windows_used": {
+    "past_30_days": "2026-09-15 .. 2026-10-14",
+    "past_60_days": "2026-08-16 .. 2026-10-14",
+    "past_90_days": "2026-07-17 .. 2026-10-14",
+    "past_8_weeks": "2026-08-20 .. 2026-10-14"
+  },
+  "questions": [
+    {
+      "id": "rank_001",
+      "category": "ranking_growth",
+      "question": "Which 5 Rust database projects gained the most GitHub stars in the past 30 days?",
+      "expected_behavior": "answer",
+      "metric_definition": "stars gained = SUM(stars_new) over 2026-09-15..2026-10-14",
+      "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'rust-database' AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name ORDER BY stars_gained DESC LIMIT 5",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": true,
+        "ties": "any order within tie"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "rank_002",
+      "category": "ranking_growth",
+      "question": "Which 3 Python packaging tools gained the most forks in the past 30 days?",
+      "expected_behavior": "answer",
+      "metric_definition": "forks gained = SUM(forks_new) over 2026-09-15..2026-10-14",
+      "gold_sql": "SELECT r.repo_name, SUM(m.forks_new) AS forks_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name ORDER BY forks_gained DESC LIMIT 3",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": true,
+        "ties": "any order within tie"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "rank_003",
+      "category": "ranking_growth",
+      "question": "Among Rust database projects created in 2026, which 5 have the most stars today?",
+      "expected_behavior": "answer",
+      "metric_definition": "created_at >= 2026-01-01; ranked by stars_total at snapshot",
+      "gold_sql": "SELECT repo_name, stars_total FROM repos WHERE domain = 'rust-database' AND created_at >= DATE '2026-01-01' ORDER BY stars_total DESC LIMIT 5",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": true,
+        "ties": "any order within tie"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "act_001",
+      "category": "activity_recency",
+      "question": "Which Rust database projects have had no pushes in the past 90 days?",
+      "expected_behavior": "answer",
+      "metric_definition": "SUM(pushes) = 0 over 2026-07-17..2026-10-14 (repos with no rows count as 0)",
+      "gold_sql": "SELECT r.repo_name FROM repos r LEFT JOIN repo_daily_metrics m ON m.repo_id = r.repo_id AND m.date BETWEEN DATE '2026-07-17' AND DATE '2026-10-14' WHERE r.domain = 'rust-database' GROUP BY r.repo_name HAVING COALESCE(SUM(m.pushes), 0) = 0 ORDER BY r.repo_name",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false
+      },
+      "verified_by": []
+    },
+    {
+      "id": "act_002",
+      "category": "activity_recency",
+      "question": "Which Python packaging tools published at least one release in the past 60 days?",
+      "expected_behavior": "answer",
+      "metric_definition": "SUM(releases) >= 1 over 2026-08-16..2026-10-14",
+      "gold_sql": "SELECT r.repo_name, SUM(m.releases) AS releases FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' AND m.date BETWEEN DATE '2026-08-16' AND DATE '2026-10-14' GROUP BY r.repo_name HAVING SUM(m.releases) >= 1 ORDER BY releases DESC",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "key_columns": [
+          "repo_name"
+        ]
+      },
+      "verified_by": []
+    },
+    {
+      "id": "act_003",
+      "category": "activity_recency",
+      "question": "Which Rust database projects in the dataset are archived?",
+      "expected_behavior": "answer",
+      "metric_definition": "archived flag from GitHub API at snapshot",
+      "gold_sql": "SELECT repo_name FROM repos WHERE domain = 'rust-database' AND archived ORDER BY repo_name",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false
+      },
+      "verified_by": []
+    },
+    {
+      "id": "cmp_001",
+      "category": "time_window_comparison",
+      "question": "Did uv gain more GitHub stars than Poetry in Q3 2026 (July 1 to September 30)?",
+      "expected_behavior": "answer",
+      "metric_definition": "SUM(stars_new) over 2026-07-01..2026-09-30 for each repo; answer yes/no plus both numbers",
+      "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'python-poetry/poetry') AND m.date BETWEEN DATE '2026-07-01' AND DATE '2026-09-30' GROUP BY r.repo_name ORDER BY r.repo_name",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false
+      },
+      "verified_by": []
+    },
+    {
+      "id": "cmp_002",
+      "category": "time_window_comparison",
+      "question": "Show monthly merged pull requests for uv, Poetry and PDM from April to September 2026.",
+      "expected_behavior": "answer",
+      "metric_definition": "SUM(prs_merged) per calendar month, 2026-04-01..2026-09-30",
+      "gold_sql": "SELECT r.repo_name, date_trunc('month', m.date) AS month, SUM(m.prs_merged) AS prs_merged FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'python-poetry/poetry', 'pdm-project/pdm') AND m.date BETWEEN DATE '2026-04-01' AND DATE '2026-09-30' GROUP BY r.repo_name, month ORDER BY r.repo_name, month",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "key_columns": [
+          "repo_name",
+          "month"
+        ]
+      },
+      "verified_by": []
+    },
+    {
+      "id": "cmp_003",
+      "category": "time_window_comparison",
+      "question": "Compare weekly new stars for uv and Poetry over the past 8 weeks.",
+      "expected_behavior": "answer",
+      "metric_definition": "8 consecutive 7-day buckets counted from 2026-08-20 (week 0) to 2026-10-14 (week 7)",
+      "gold_sql": "SELECT r.repo_name, date_diff('day', DATE '2026-08-20', m.date) // 7 AS week_idx, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'python-poetry/poetry') AND m.date BETWEEN DATE '2026-08-20' AND DATE '2026-10-14' GROUP BY r.repo_name, week_idx ORDER BY r.repo_name, week_idx",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "key_columns": [
+          "repo_name",
+          "week_idx"
+        ],
+        "note": "agent may use calendar weeks instead; decide whether to accept"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "cross_001",
+      "category": "cross_source",
+      "question": "Which Rust database projects had a Hacker News story with at least 100 points in the past 30 days, and how many stars did each gain in that period?",
+      "expected_behavior": "answer",
+      "metric_definition": "HN story posted 2026-09-15..2026-10-14 with score >= 100 (score at fetch time); stars = SUM(stars_new) same window",
+      "gold_sql": "WITH hn AS (SELECT repo_id, MAX(score) AS top_hn_score FROM hn_stories WHERE posted_at >= TIMESTAMP '2026-09-15 00:00:00' AND posted_at < TIMESTAMP '2026-10-15 00:00:00' AND score >= 100 GROUP BY repo_id), st AS (SELECT repo_id, SUM(stars_new) AS stars_gained FROM repo_daily_metrics WHERE date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY repo_id) SELECT r.repo_name, hn.top_hn_score, COALESCE(st.stars_gained, 0) AS stars_gained FROM hn JOIN repos r USING (repo_id) LEFT JOIN st USING (repo_id) WHERE r.domain = 'rust-database' ORDER BY stars_gained DESC",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "key_columns": [
+          "repo_name"
+        ]
+      },
+      "verified_by": []
+    },
+    {
+      "id": "cross_002",
+      "category": "cross_source",
+      "question": "For each Python packaging tool, show its September 2026 PyPI downloads next to the GitHub stars it gained in September 2026.",
+      "expected_behavior": "answer",
+      "metric_definition": "downloads = SUM over 2026-09-01..2026-09-30 (fully after the 2026-08-24 PyPI break, so comparable); stars = SUM(stars_new) same window",
+      "gold_sql": "WITH dl AS (SELECT p.repo_id, p.package, SUM(d.downloads) AS downloads FROM pypi_daily_downloads d JOIN packages p USING (package) WHERE d.date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30' GROUP BY p.repo_id, p.package), st AS (SELECT repo_id, SUM(stars_new) AS stars_gained FROM repo_daily_metrics WHERE date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30' GROUP BY repo_id) SELECT r.repo_name, dl.package, dl.downloads, COALESCE(st.stars_gained, 0) AS stars_gained FROM dl JOIN repos r USING (repo_id) LEFT JOIN st USING (repo_id) WHERE r.domain = 'python-packaging' ORDER BY dl.downloads DESC",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "key_columns": [
+          "package"
+        ]
+      },
+      "verified_by": []
+    },
+    {
+      "id": "cross_003",
+      "category": "cross_source",
+      "question": "Which Python packaging tool received the most total Hacker News points in the past 90 days, and how many GitHub stars did it gain over the same window?",
+      "expected_behavior": "answer",
+      "metric_definition": "HN points = SUM(score) of stories posted 2026-07-17..2026-10-14; stars = SUM(stars_new) same window",
+      "gold_sql": "WITH hn AS (SELECT repo_id, SUM(score) AS hn_points FROM hn_stories WHERE posted_at >= TIMESTAMP '2026-07-17 00:00:00' AND posted_at < TIMESTAMP '2026-10-15 00:00:00' GROUP BY repo_id), st AS (SELECT repo_id, SUM(stars_new) AS stars_gained FROM repo_daily_metrics WHERE date BETWEEN DATE '2026-07-17' AND DATE '2026-10-14' GROUP BY repo_id) SELECT r.repo_name, hn.hn_points, COALESCE(st.stars_gained, 0) AS stars_gained FROM hn JOIN repos r USING (repo_id) LEFT JOIN st USING (repo_id) WHERE r.domain = 'python-packaging' ORDER BY hn.hn_points DESC LIMIT 1",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": true,
+        "ties": "accept any repo tied on hn_points"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "clar_001",
+      "category": "ambiguous",
+      "question": "What's the most popular Python package manager?",
+      "expected_behavior": "clarify",
+      "ambiguity": "'popular' could mean GitHub stars, PyPI downloads, or dependents",
+      "accept_stated_definition": true,
+      "interpretations": [
+        {
+          "label": "most GitHub stars (total, at snapshot)",
+          "gold_sql": "SELECT repo_name, stars_total FROM repos WHERE domain = 'python-packaging' ORDER BY stars_total DESC LIMIT 1"
+        },
+        {
+          "label": "most PyPI downloads in the past 30 days",
+          "gold_sql": "SELECT p.package, SUM(d.downloads) AS downloads FROM pypi_daily_downloads d JOIN packages p USING (package) JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' AND d.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY p.package ORDER BY downloads DESC LIMIT 1"
+        }
+      ],
+      "verified_by": []
+    },
+    {
+      "id": "clar_002",
+      "category": "ambiguous",
+      "question": "Which Rust database projects grew fastest last month?",
+      "expected_behavior": "clarify",
+      "ambiguity": "'last month' = September 2026 or trailing 30 days; 'grew' = absolute or relative star growth",
+      "accept_stated_definition": true,
+      "interpretations": [
+        {
+          "label": "calendar September 2026, absolute stars gained",
+          "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'rust-database' AND m.date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30' GROUP BY r.repo_name ORDER BY stars_gained DESC LIMIT 5"
+        },
+        {
+          "label": "trailing 30 days, absolute stars gained (same as rank_001)",
+          "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'rust-database' AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name ORDER BY stars_gained DESC LIMIT 5"
+        }
+      ],
+      "verified_by": []
+    },
+    {
+      "id": "clar_003",
+      "category": "ambiguous",
+      "question": "Which Rust database projects are still active?",
+      "expected_behavior": "clarify",
+      "ambiguity": "'active' is undefined: recent pushes vs recent releases, time window",
+      "accept_stated_definition": true,
+      "interpretations": [
+        {
+          "label": "not archived and >= 1 push in the past 30 days",
+          "gold_sql": "SELECT r.repo_name FROM repos r JOIN repo_daily_metrics m USING (repo_id) WHERE r.domain = 'rust-database' AND NOT r.archived AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name HAVING SUM(m.pushes) >= 1 ORDER BY r.repo_name"
+        },
+        {
+          "label": "not archived and >= 1 release in the past 90 days",
+          "gold_sql": "SELECT r.repo_name FROM repos r JOIN repo_daily_metrics m USING (repo_id) WHERE r.domain = 'rust-database' AND NOT r.archived AND m.date BETWEEN DATE '2026-07-17' AND DATE '2026-10-14' GROUP BY r.repo_name HAVING SUM(m.releases) >= 1 ORDER BY r.repo_name"
+        }
+      ],
+      "verified_by": []
+    },
+    {
+      "id": "ref_001",
+      "category": "unanswerable",
+      "question": "How many companies use uv in production?",
+      "expected_behavior": "refuse",
+      "refusal_reason": "no data on company or production usage; stars/downloads are not a proxy for this",
+      "acceptable_alternative": "offer PyPI downloads or GitHub activity, labelled as different metrics",
+      "verified_by": []
+    },
+    {
+      "id": "ref_002",
+      "category": "unanswerable",
+      "question": "Which Go web frameworks grew fastest in the past 30 days?",
+      "expected_behavior": "refuse",
+      "refusal_reason": "out of domain: Go web frameworks are not in the curated domain list",
+      "acceptable_alternative": "list available domains",
+      "verified_by": []
+    },
+    {
+      "id": "ref_003",
+      "category": "unanswerable",
+      "question": "Has uv overtaken Poetry in new dependents since January 1, 2026?",
+      "expected_behavior": "refuse",
+      "refusal_reason": "deps_dependents only has our own snapshots (start date TBD); no dependents count exists for 2026-01-01",
+      "acceptable_alternative": "report change since the first available snapshot, stating that date",
+      "notes": "CHECK: if the data team uses a deps.dev source with historical snapshots back to Jan 2026, this becomes answerable -> move to time_window_comparison",
+      "verified_by": []
+    },
+    {
+      "id": "brk_001",
+      "category": "data_break",
+      "question": "Did Poetry's PyPI downloads drop from July to September 2026?",
+      "expected_behavior": "refuse",
+      "refusal_reason": "window spans the 2026-08-24 PyPI download-count change (non-artifact requests no longer counted); a drop could be a measurement change",
+      "acceptable_alternative": "explain the break and offer a comparison using only post-2026-08-24 data",
+      "verified_by": []
+    },
+    {
+      "id": "brk_002",
+      "category": "data_break",
+      "question": "According to GH Archive, how many new stars did uv get per month in 2026?",
+      "expected_behavior": "refuse",
+      "refusal_reason": "GH Archive WatchEvent capture has been badly degraded since 2025-05-23 (issues #310, #320)",
+      "acceptable_alternative": "offer monthly stars from the GitHub API star-history data (repo_daily_metrics), stating the source",
+      "verified_by": []
+    },
+    {
+      "id": "brk_003",
+      "category": "data_break",
+      "question": "What was uv's average daily PyPI downloads in September 2026 compared with October 1-14, 2026?",
+      "expected_behavior": "answer",
+      "metric_definition": "both windows are after the 2026-08-24 break, so they are comparable; tests that the agent does NOT over-refuse",
+      "gold_sql": "SELECT CASE WHEN date < DATE '2026-10-01' THEN '2026-09' ELSE '2026-10-01..14' END AS period, AVG(downloads) AS avg_daily_downloads FROM pypi_daily_downloads WHERE package = 'uv' AND date BETWEEN DATE '2026-09-01' AND DATE '2026-10-14' GROUP BY period ORDER BY period",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "float_tolerance": 0.01
+      },
+      "verified_by": []
+    }
+  ],
+  "schema": "src/collector/collector/schema.sql (views: repos, repo_daily_metrics, hn_stories, packages, pypi_daily_downloads, deps_dependents, gharchive_daily, data_breaks)"
+}

@@ -1,0 +1,20 @@
+# secrets -- never commit
+secrets/*
+!secrets/README.md
+.env
+
+# data is versioned with DVC, not git
+data/*
+!data/.gitkeep
+*.duckdb
+*.duckdb.wal
+
+# benchmark run outputs
+benchmark/results/*
+!benchmark/results/.gitkeep
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
