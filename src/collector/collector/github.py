@@ -24,6 +24,7 @@ class GitHub:
             self.s.headers["Authorization"] = f"Bearer {token}"
         self.calls = 0
         self.rate_limit_left: int | None = None
+        self.has_next = False  # last response had a Link rel="next"
 
     def get(self, path: str, **params):
         r = self.s.get(f"{API}{path}", params=params, timeout=30)
@@ -32,6 +33,7 @@ class GitHub:
         if left is not None:
             self.rate_limit_left = int(left)
         r.raise_for_status()
+        self.has_next = "next" in r.links
         return r.json()
 
 
@@ -64,6 +66,9 @@ def collect_repo(con: duckdb.DuckDBPyConnection, gh: GitHub, full_name: str, dom
             "SET repo_name = excluded.repo_name, domain = excluded.domain, language = excluded.language",
             [repo_id, repo["full_name"], domain, repo.get("language"),
              (_ts(repo.get("created_at")) or now).date(), now])
+        con.execute(
+            "INSERT INTO repo_aliases VALUES (lower(?), ?) ON CONFLICT (name) DO UPDATE "
+            "SET repo_id = excluded.repo_id", [full_name, repo_id])
         con.execute(
             "INSERT INTO repo_snapshots VALUES (?, ?, ?, ?, ?, ?, ?)",
             [repo_id, now, repo["stargazers_count"], repo["forks_count"],
@@ -113,9 +118,13 @@ def _collect_events(con, gh: GitHub, full_name: str, repo_id: int) -> tuple[int,
                 [e["id"], repo_id, e["type"], payload.get("action"), pr.get("merged"),
                  _ts(e["created_at"])])
             new_total += 1
-        if known or len(events) < EVENTS_PER_PAGE:
+        if known:
             return new_total, False
-    return new_total, had_events  # ran out of pages without reaching known events
+        # pages often come back short (GitHub filters events after paginating), so only
+        # the Link header tells us whether this was the last page
+        if page < MAX_EVENT_PAGES and not gh.has_next:
+            return new_total, False
+    return new_total, had_events  # read every allowed page without reaching known events
 
 
 def _write_log(con, log: dict) -> None:

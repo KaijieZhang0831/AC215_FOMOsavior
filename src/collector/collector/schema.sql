@@ -13,6 +13,13 @@ CREATE TABLE IF NOT EXISTS repo_meta (
     first_seen   TIMESTAMP
 );
 
+-- Repo names as written in config/domains.yaml -> repo_id. The API follows renames and
+-- transfers, so a configured name can differ from repo_meta.repo_name.
+CREATE TABLE IF NOT EXISTS repo_aliases (
+    name         TEXT PRIMARY KEY,     -- lower(owner/name)
+    repo_id      BIGINT NOT NULL
+);
+
 -- One row per API fetch of a repo's current state.
 CREATE TABLE IF NOT EXISTS repo_snapshots (
     repo_id      BIGINT NOT NULL,
@@ -32,6 +39,7 @@ CREATE TABLE IF NOT EXISTS repo_events (
     type         TEXT NOT NULL,        -- PushEvent, PullRequestEvent, ReleaseEvent, ...
     action       TEXT,                 -- payload.action when present
     merged       BOOLEAN,              -- PullRequestEvent only; NULL if payload lacks it
+                                       -- (current payloads do: merges arrive as action = 'merged')
     created_at   TIMESTAMP NOT NULL
 );
 
@@ -146,7 +154,8 @@ WINDOW w AS (PARTITION BY repo_id ORDER BY date);
 CREATE OR REPLACE VIEW repo_activity_daily AS
 SELECT repo_id, CAST(created_at AS DATE) AS date,
        count(*) FILTER (WHERE type = 'PushEvent')                                     AS pushes,
-       count(*) FILTER (WHERE type = 'PullRequestEvent' AND action = 'closed' AND merged) AS prs_merged,
+       count(*) FILTER (WHERE type = 'PullRequestEvent'
+                          AND (action = 'merged' OR (action = 'closed' AND merged)))  AS prs_merged,
        count(*) FILTER (WHERE type = 'ReleaseEvent' AND action = 'published')         AS releases
 FROM repo_events GROUP BY ALL;
 

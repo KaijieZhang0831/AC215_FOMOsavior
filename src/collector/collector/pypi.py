@@ -28,8 +28,9 @@ def collect_pypi(con: duckdb.DuckDBPyConnection, package: str,
 
 def link_package(con: duckdb.DuckDBPyConnection, package: str, full_name: str) -> bool:
     """Map a PyPI package to the repo_id of an already-collected repo."""
-    row = con.execute("SELECT repo_id FROM repo_meta WHERE lower(repo_name) = lower(?)",
-                      [full_name]).fetchone()
+    row = con.execute("SELECT repo_id FROM repo_aliases WHERE name = lower(?) "
+                      "UNION SELECT repo_id FROM repo_meta WHERE lower(repo_name) = lower(?)",
+                      [full_name, full_name]).fetchone()
     if not row:
         return False
     con.execute("INSERT INTO packages VALUES (?, ?) ON CONFLICT (package) DO UPDATE "

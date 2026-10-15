@@ -6,12 +6,14 @@ import pytest
 from collector import db
 from collector.config import Domain
 from collector.github import GitHub, collect_repo
+from collector.pypi import link_package
 from collector.scheduler import plan
 
 
 class FakeResp:
-    def __init__(self, data):
+    def __init__(self, data, links=None):
         self._data, self.headers, self.status_code = data, {"X-RateLimit-Remaining": "4999"}, 200
+        self.links = links or {}
 
     def json(self):
         return self._data
@@ -21,16 +23,22 @@ class FakeResp:
 
 
 class FakeSession:
-    """Serves /repos/{name} and /repos/{name}/events from in-memory state."""
+    """Serves /repos/{name} and /repos/{name}/events from in-memory state.
+
+    Like GitHub, events are paginated first and `hidden` ones filtered out afterwards
+    (so pages can be short), and there is no rel="next" past 300 events.
+    """
 
     def __init__(self):
-        self.headers, self.stars, self.events = {}, 100, []
+        self.headers, self.stars, self.events, self.hidden = {}, 100, [], set()
 
     def get(self, url, params=None, timeout=None):
         params = params or {}
         if url.endswith("/events"):
             page, per = params.get("page", 1), params.get("per_page", 100)
-            return FakeResp(self.events[(page - 1) * per: page * per])
+            chunk = [e for e in self.events[(page - 1) * per: page * per] if e["id"] not in self.hidden]
+            more = page * per < min(len(self.events), 300)
+            return FakeResp(chunk, {"next": {"url": f"{url}?page={page + 1}"}} if more else {})
         return FakeResp({
             "id": 42, "full_name": "astral-sh/uv", "language": "Rust",
             "created_at": "2023-10-01T00:00:00Z", "stargazers_count": self.stars,
@@ -79,6 +87,37 @@ def test_gap_detected_when_all_pages_unseen(con):
     fake.events = [ev(i) for i in range(5000, 4600, -1)] + fake.events
     log = collect_repo(con, gh, "astral-sh/uv", "python-packaging", "r2")
     assert log["gap_detected"] and log["new_events"] == 300
+
+
+def test_short_page_is_not_the_last_page(con):
+    fake = FakeSession()
+    fake.events = [ev(i) for i in range(150, 0, -1)]
+    fake.hidden = {"150"}  # page 1 comes back with 99 events but still has rel="next"
+    log = collect_repo(con, GitHub(token="", session=fake), "astral-sh/uv", "python-packaging", "r1")
+    assert log["new_events"] == 149 and not log["gap_detected"]
+
+
+def test_prs_merged_old_and_new_payloads(con):
+    # Current payloads drop pull_request.merged and send merges as action="merged";
+    # older ones sent action="closed" with merged=true.
+    fake = FakeSession()
+    fake.events = [ev(4, "PullRequestEvent", action="merged", pull_request={"id": 1}),
+                   ev(3, "PullRequestEvent", action="closed", pull_request={"id": 1}),
+                   ev(2, "PullRequestEvent", action="closed", pull_request={"merged": True}),
+                   ev(1, "PullRequestEvent", action="closed", pull_request={"merged": False})]
+    collect_repo(con, GitHub(token="", session=fake), "astral-sh/uv", "python-packaging", "r1")
+    assert con.execute("SELECT prs_merged FROM repo_activity_daily").fetchone()[0] == 2
+
+
+def test_renamed_repo_keeps_schedule_and_package_link(con):
+    # domains.yaml still has the old name; the API redirects to astral-sh/uv
+    domains = [Domain("python-packaging", ["old-owner/uv"])]
+    fake = FakeSession()
+    fake.events = [ev(1)]
+    collect_repo(con, GitHub(token="", session=fake), "old-owner/uv", "python-packaging", "r1")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    assert plan(con, domains, 100, now=now) == []  # just fetched -> not due, not "new" again
+    assert link_package(con, "uv", "old-owner/uv")
 
 
 def test_stars_daily_delta(con):
