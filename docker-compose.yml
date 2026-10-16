@@ -1,4 +1,5 @@
 # collector and agent are run-to-completion jobs; agent-api is the server the frontend calls:
+#   docker compose up agent-api frontend           # web app on http://localhost:3000
 #   docker compose run --rm collector run          # refresh data (scheduler decides what)
 #   docker compose run --rm agent ask "..."        # ask one question
 #   docker compose run --rm agent evaluate         # score the agent on the benchmark
@@ -54,3 +55,14 @@ services:
     command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "${AGENT_API_PORT:-8000}:8000"   # set AGENT_API_PORT if 8000 is taken on your machine
+
+  frontend:
+    build:
+      context: ./src/frontend
+      args:
+        # the browser on your machine calls the agent API, so this is localhost
+        VITE_API_URL: http://localhost:${AGENT_API_PORT:-8000}
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"   # open http://localhost:3000
+    depends_on:
+      - agent-api
