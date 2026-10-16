@@ -5,11 +5,17 @@ description = "FOMOsavior agent: NL question -> SQL over the DuckDB snapshot, pl
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.1",
+    "fastapi>=0.115",
     "google-genai>=1.0",
+    "pydantic>=2.7",
+    "uvicorn>=0.30",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "httpx2>=2.13.1",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]

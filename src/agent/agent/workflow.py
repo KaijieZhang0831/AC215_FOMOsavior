@@ -1,0 +1,144 @@
+"""Agent workflow: question -> retrieve -> plan (LLM) -> guarded SQL -> answer (LLM).
+
+  1. retrieve   top-k chunks from the RAG retriever (optional)
+  2. plan       LLM decides answer / clarify / refuse and writes SQL + metric definition
+  3. execute    sqlguard checks and runs the SQL read-only; on failure the LLM gets the
+                error and one more try
+  4. answer     LLM turns the rows (and cited context) into a short answer
+  5. remember   the turn goes into short-term memory for follow-up questions
+
+Unlike baseline.py (one call, no checks) this never raises: problems come back as
+behavior "error" with the reason, so the API and the benchmark can show them.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import uuid
+from datetime import date
+from typing import Callable
+
+import duckdb
+
+from . import prompts, sqlguard
+from .contracts import AgentResponse, Chunk, DataWindow, Table, Trace, jsonable
+from .memory import SessionMemory, Turn
+from .retrieval import Retriever
+from .schema_context import data_window, describe
+
+LLM = Callable[[str], str]
+BEHAVIORS = ("answer", "clarify", "refuse")
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
+
+
+def today_from_env() -> date | None:
+    """FOMO_TODAY pins "today" (e.g. for demos on a frozen snapshot); None means date.today()."""
+    value = os.environ.get("FOMO_TODAY")
+    return date.fromisoformat(value) if value else None
+
+
+def parse_json(raw: str | None) -> dict | None:
+    """Parse an LLM JSON reply, tolerating ```json fences and text around the object."""
+    s = _FENCE.sub("", (raw or "").strip())
+    for candidate in (s, s[s.find("{"): s.rfind("}") + 1]):
+        try:
+            out = json.loads(candidate)
+            return out if isinstance(out, dict) else None
+        except ValueError:
+            continue
+    return None
+
+
+def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
+        retriever: Retriever | None = None, memory: SessionMemory | None = None,
+        session_id: str | None = None, today: date | None = None, k: int = 5,
+        model: str = "") -> AgentResponse:
+    t0 = time.monotonic()
+    session_id = session_id or uuid.uuid4().hex[:12]
+    trace = Trace(model=model)
+    resp = AgentResponse(session_id=session_id, question=question, behavior="error", answer="", trace=trace)
+
+    def call(prompt: str) -> dict | None:
+        trace.llm_calls += 1
+        try:
+            return parse_json(llm(prompt))
+        except Exception as e:  # network, quota, missing credentials...
+            resp.error = f"LLM call failed: {type(e).__name__}: {e}"
+            return None
+
+    def fail(msg: str) -> AgentResponse:
+        resp.behavior, resp.error = "error", resp.error or msg
+        resp.answer = f"Sorry, I couldn't answer that: {resp.error}"
+        return resp
+
+    # 1. retrieve
+    chunks: list[Chunk] = []
+    if retriever is not None:
+        try:
+            chunks = retriever.retrieve(question, k)
+        except Exception as e:  # answer without context rather than fail
+            trace.retrieval_error = f"{type(e).__name__}: {e}"
+    trace.retrieved_ids = [c.id for c in chunks]
+    history = memory.get(session_id) if memory else []
+
+    try:
+        start, end = data_window(con)
+        resp.data_window = DataWindow(start=jsonable(start), end=jsonable(end))
+
+        # 2. plan
+        plan_prompt = prompts.plan(question, describe(con), start, end, today or date.today(), chunks, history)
+        plan = call(plan_prompt)
+        if plan is None:
+            return fail("the LLM did not return valid JSON")
+        behavior = plan.get("behavior")
+        if behavior not in BEHAVIORS:
+            return fail(f"unknown behavior {behavior!r}")
+        cited = set(plan.get("context_ids") or [])
+        resp.behavior = behavior
+        resp.sources = [c for c in chunks if c.id in cited]
+        resp.definition = plan.get("definition") or ""
+        if behavior != "answer":
+            resp.answer = plan.get("message") or ""
+            return resp
+
+        # 3. execute (one retry with the error message)
+        sql = (plan.get("sql") or "").strip()
+        rows: list[list] = []
+        if sql:
+            for attempt in (1, 2):
+                trace.sql_attempts = attempt
+                try:
+                    res = sqlguard.run(con, sql)
+                    break
+                except Exception as e:
+                    err = f"{type(e).__name__}: {e}"
+                    if attempt == 2:
+                        resp.sql = sql
+                        return fail(f"SQL failed twice: {err}")
+                    fixed = call(prompts.retry(plan_prompt, sql, err))
+                    sql = ((fixed or {}).get("sql") or "").strip()
+                    if not sql:
+                        return fail(f"SQL failed and no corrected query came back: {err}")
+                    resp.definition = (fixed or {}).get("definition") or resp.definition
+            rows = [[jsonable(v) for v in r] for r in res.rows]
+            resp.sql = sql
+            resp.table = Table(columns=res.columns, rows=rows, truncated=res.truncated)
+        elif not resp.sources:
+            return fail("the LLM chose to answer but gave neither SQL nor context")
+
+        # 4. answer; if this call fails the user still gets the table
+        out = call(prompts.answer(question, resp.definition, resp.sql,
+                                  resp.table.columns if resp.table else [], rows,
+                                  resp.table.truncated if resp.table else False, resp.sources))
+        resp.answer = (out or {}).get("answer") or plan.get("message") or "Here is what the data shows."
+        resp.error = None  # a failed answer call is not an error once we have a result
+        return resp
+    except duckdb.Error as e:  # e.g. describe() on a database without the expected views
+        return fail(f"database error: {e}")
+    finally:
+        trace.latency_ms = int((time.monotonic() - t0) * 1000)
+        # 5. remember (errors are left out so they don't confuse the next turn)
+        if memory is not None and resp.behavior != "error":
+            memory.add(session_id, Turn(question, resp.behavior, resp.answer, resp.sql, resp.definition))

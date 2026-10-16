@@ -1,20 +1,68 @@
-"""LLM client (Vertex AI Gemini). Swap this module to change providers."""
+"""LLM clients. Pick a provider with FOMO_LLM:
+
+  vertex (default)  Gemini on Vertex AI: GCP_PROJECT (+ GCP_LOCATION) and a service-account
+                    key at GOOGLE_APPLICATION_CREDENTIALS (secrets/, mounted by compose)
+  gemini            Gemini API with GEMINI_API_KEY; no GCP project needed, handy for testing
+  fake              offline stand-in for development, tests and the frontend (fake_llm.py)
+
+LLM_MODEL picks the model (default gemini-2.5-flash).
+"""
 from __future__ import annotations
 
 import os
+from functools import lru_cache, partial
+from typing import Callable
+
+PROVIDERS = ("vertex", "gemini", "fake")
 
 
-def complete(prompt: str) -> str:
+def provider_name() -> str:
+    return os.environ.get("FOMO_LLM") or "vertex"
+
+
+def model_name(provider: str | None = None) -> str:
+    if (provider or provider_name()) == "fake":
+        return "fake"
+    return os.environ.get("LLM_MODEL") or "gemini-2.5-flash"
+
+
+def _env(name: str, hint: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"{name} is not set ({hint})")
+    return value
+
+
+@lru_cache(maxsize=None)
+def _client(provider: str):
     from google import genai  # imported lazily so tests don't need credentials
 
-    client = genai.Client(
+    if provider == "gemini":
+        return genai.Client(api_key=_env("GEMINI_API_KEY", "needed for FOMO_LLM=gemini"))
+    return genai.Client(
         vertexai=True,
-        project=os.environ["GCP_PROJECT"],
-        location=os.environ.get("GCP_LOCATION", "us-central1"),
+        project=_env("GCP_PROJECT", "set it in .env, or use FOMO_LLM=gemini or FOMO_LLM=fake"),
+        location=os.environ.get("GCP_LOCATION") or "us-central1",
     )
-    resp = client.models.generate_content(
-        model=os.environ.get("LLM_MODEL", "gemini-2.5-flash"),
+
+
+def complete(prompt: str, provider: str | None = None) -> str:
+    provider = provider or provider_name()
+    if provider == "fake":
+        from .fake_llm import complete as fake
+        return fake(prompt)
+    if provider not in PROVIDERS:
+        raise ValueError(f"unknown FOMO_LLM {provider!r} ({' | '.join(PROVIDERS)})")
+    resp = _client(provider).models.generate_content(
+        model=model_name(provider),
         contents=prompt,
         config={"temperature": 0, "response_mime_type": "application/json"},
     )
     return resp.text
+
+
+def get_llm(provider: str | None = None) -> Callable[[str], str]:
+    provider = provider or provider_name()
+    if provider not in PROVIDERS:
+        raise ValueError(f"unknown FOMO_LLM {provider!r} ({' | '.join(PROVIDERS)})")
+    return partial(complete, provider=provider)

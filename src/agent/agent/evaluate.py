@@ -2,6 +2,7 @@
 
   python -m agent evaluate --fill-expected      run gold SQL on the snapshot, write expected_result
   python -m agent evaluate                      score the baseline agent, per category
+  python -m agent evaluate --agent workflow     score the full workflow (retrieval, retry, answer step)
   python -m agent evaluate --agent gold         sanity check: gold SQL as the "agent" (answer items -> 100%)
 
 Scoring is by execution result, not SQL text:
@@ -21,8 +22,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from . import sqlguard
+from . import sqlguard, workflow
 from .baseline import Answer, answer
+from .llm import get_llm, model_name
+from .retrieval import get_retriever
 
 BENCH = Path("benchmark/questions_ms2.json")
 RESULTS = Path("benchmark/results")
@@ -116,12 +119,25 @@ def gold_agent(q: dict, con) -> Answer:
     return Answer("answer", q["gold_sql"], columns=res.columns, rows=res.rows)
 
 
-def evaluate(bench: dict, con, agent: str = "baseline", llm=None) -> dict:
+def workflow_agent(q: dict, con, llm, retriever, today: date) -> Answer:
+    """Run the workflow on one question (fresh session, no memory) and adapt it for scoring."""
+    r = workflow.run(q["question"], con, llm=llm or get_llm(), retriever=retriever, today=today,
+                     model=model_name() if llm is None else "custom")
+    rows = [tuple(row) for row in r.table.rows] if r.table else []
+    return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error)
+
+
+def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None) -> dict:
     today = date.fromisoformat(bench["snapshot_date"])
     per_cat = defaultdict(lambda: Counter())
     items = []
     for q in bench["questions"]:
-        a = gold_agent(q, con) if agent == "gold" else answer(q["question"], con, llm=llm, today=today)
+        if agent == "gold":
+            a = gold_agent(q, con)
+        elif agent == "workflow":
+            a = workflow_agent(q, con, llm, retriever, today)
+        else:
+            a = answer(q["question"], con, llm=llm, today=today)
         ok = score(q, a)
         key = {True: "correct", False: "wrong", None: "unlabeled"}[ok]
         per_cat[q["category"]][key] += 1
@@ -156,7 +172,8 @@ def main(args) -> int:
               f"and add their names to verified_by.")
         return 0
     con = sqlguard.connect_readonly()
-    report = evaluate(bench, con, agent=args.agent)
+    retriever = get_retriever() if args.agent == "workflow" else None
+    report = evaluate(bench, con, agent=args.agent, retriever=retriever)
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"{args.agent}_{datetime.now():%Y%m%d_%H%M%S}.json"
     out.write_text(json.dumps(report, indent=2, default=str) + "\n")
