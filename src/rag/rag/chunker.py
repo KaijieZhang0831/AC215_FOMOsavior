@@ -115,3 +115,28 @@ def chunk_markdown(
         )
 
     return chunks
+
+
+def chunk_document(
+    doc: dict,
+    chunk_size: int = 1200,
+    overlap: int = 150,
+) -> list[Chunk]:
+    """
+    Chunk one collector document while preserving its Markdown structure.
+
+    README, release notes, and Hacker News stories all retain Markdown
+    headings, so heading-aware chunking works naturally across doc types.
+    """
+
+    text = doc.get("text", "").strip()
+
+    if not text:
+        return []
+
+    return chunk_markdown(
+        text=text,
+        source=doc["doc_id"],
+        chunk_size=chunk_size,
+        overlap=overlap,
+    )

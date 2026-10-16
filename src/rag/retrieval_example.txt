@@ -1,0 +1,40 @@
+[Context 1]
+Source: github
+Section: New Contributors
+Repository: ollama/ollama
+Domain: llm_serving
+Document type: release_note
+Title: ollama/ollama v0.40.5
+
+New Contributors
+
+* @willietran made their first contribution in https://github.com/ollama/ollama/pull/18986
+
+**Full Changelog**: https://github.com/ollama/ollama/compare/v0.40.4...v0.40.5
+
+[Context 2]
+Source: github
+Section: What's Changed
+Repository: ollama/ollama
+Domain: llm_serving
+Document type: release_note
+Title: ollama/ollama v0.40.5
+
+What's Changed
+
+* Decision models are now available on cloud — use `clef:cloud` and `clef-flash:cloud` to run decision models through ollama.com cloud without pulling them locally
+* Continuing an OpenAI-compatible Responses conversation that includes custom tool calls no longer fails with an error
+* Clearer error messages when cloud access fails: sign-in problems, payment issues in the desktop app, and upstream access errors from the ChatGPT gateway now explain what went wrong
+* Updated llama.cpp (adding Nemotron 3.5 support) and MLX
+
+[Context 3]
+Source: hn
+Section: Comment by yjftsjthsd-h
+Repository: ollama/ollama
+Domain: llm_serving
+Document type: hn_story
+Title: Ollama v0.1.33 with Llama 3, Phi 3, and Qwen 110B
+
+Comment by yjftsjthsd-h
+
+[Why] do models require a new version? It can already take arbitrary gguf; I assumed they just had a registry online

@@ -7,7 +7,7 @@ from chromadb.api.models.Collection import Collection
 from chromadb.utils import embedding_functions
 
 
-COLLECTION_NAME = "fomo_knowledge"
+COLLECTION_NAME = "fomo_docs"
 
 
 def get_chroma_path() -> str:

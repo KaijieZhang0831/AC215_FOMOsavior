@@ -16,16 +16,23 @@ def main():
         required=True,
     )
 
+    # -------------------------
+    # Index command
+    # -------------------------
     index_parser = subparsers.add_parser(
         "index",
-        help="Chunk and index knowledge documents",
+        help="Chunk and index collector documents",
     )
 
     index_parser.add_argument(
-        "--knowledge-dir",
-        default="knowledge",
+        "--input",
+        default="../../data/docs.jsonl",
+        help="Path to collector docs.jsonl",
     )
 
+    # -------------------------
+    # Query command
+    # -------------------------
     query_parser = subparsers.add_parser(
         "query",
         help="Retrieve relevant context",
@@ -33,19 +40,21 @@ def main():
 
     query_parser.add_argument(
         "question",
+        help="Natural-language retrieval query",
     )
 
     query_parser.add_argument(
         "--top-k",
         type=int,
         default=3,
+        help="Number of chunks to retrieve",
     )
 
     args = parser.parse_args()
 
     if args.command == "index":
         count = build_index(
-            knowledge_dir=args.knowledge_dir
+            input_path=args.input
         )
 
         print(
