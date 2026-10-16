@@ -67,10 +67,12 @@ Context used:
 {context}
 {limits}
 Rules: answer in the language of the question, in at most 120 words, for a reader with
-no background: explain each project you name in a few plain words. Only state numbers
-that appear in the result or the context. Mention the definition and time window (or the
-date of a hot list). If the result is empty, say the data has no matching rows instead
-of guessing.
+no background. Explain a project in a few plain words only if the context above says
+what it is; otherwise just name it, never guess. Only state numbers that appear in the
+result or the context. If a query ran: mention the definition and time window, and if it
+returned no rows, say the data has no matching rows instead of guessing. If no query ran:
+answer from the context and say what it comes from (e.g. the project's README, or a hot
+list and its date).
 
 Reply with JSON only: {{"answer": "<text>"}}
 """
