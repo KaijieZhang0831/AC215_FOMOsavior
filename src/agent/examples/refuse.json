@@ -1,0 +1,26 @@
+{
+  "session_id": "74a08d42e34f",
+  "question": "How many companies use uv in production?",
+  "behavior": "refuse",
+  "answer": "[fake LLM] The database has no data that can answer this.",
+  "definition": "",
+  "sql": "",
+  "table": null,
+  "sources": [],
+  "data_window": {
+    "start": "2026-04-01",
+    "end": "2026-10-14"
+  },
+  "error": null,
+  "trace": {
+    "model": "fake",
+    "llm_calls": 1,
+    "sql_attempts": 0,
+    "retrieved_ids": [
+      "readme:astral-sh/uv",
+      "hn:fake-1"
+    ],
+    "retrieval_error": null,
+    "latency_ms": 11
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "session_id": "89377f264b5b",
+  "question": "Which repos have the most stars?",
+  "behavior": "answer",
+  "answer": "[fake LLM] The query returned 5 rows. First: repo_name=old/deaddb, domain=rust-database, stars_total=13784.",
+  "definition": "stars_total = latest star count (the fake LLM always runs this query)",
+  "sql": "SELECT repo_name, domain, stars_total FROM repos ORDER BY stars_total DESC LIMIT 5",
+  "table": {
+    "columns": [
+      "repo_name",
+      "domain",
+      "stars_total"
+    ],
+    "rows": [
+      [
+        "old/deaddb",
+        "rust-database",
+        13784
+      ],
+      [
+        "new/rustdb",
+        "rust-database",
+        12588
+      ],
+      [
+        "tikv/tikv",
+        "rust-database",
+        11392
+      ],
+      [
+        "surrealdb/surrealdb",
+        "rust-database",
+        10196
+      ],
+      [
+        "pdm-project/pdm",
+        "python-packaging",
+        3784
+      ]
+    ],
+    "truncated": false
+  },
+  "sources": [],
+  "data_window": {
+    "start": "2026-04-01",
+    "end": "2026-10-14"
+  },
+  "error": null,
+  "trace": {
+    "model": "fake",
+    "llm_calls": 2,
+    "sql_attempts": 1,
+    "retrieved_ids": [
+      "docs:stars-new"
+    ],
+    "retrieval_error": null,
+    "latency_ms": 14
+  }
+}
