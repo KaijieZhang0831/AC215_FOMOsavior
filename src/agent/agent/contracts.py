@@ -16,7 +16,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-Behavior = Literal["answer", "clarify", "refuse", "error"]
+# answer: fully answered | partial: answered what the data supports, says what it can't
+# clarify: asks the user one question | refuse: the data can't answer | error: something broke
+Behavior = Literal["answer", "partial", "clarify", "refuse", "error"]
 
 
 class Chunk(BaseModel):

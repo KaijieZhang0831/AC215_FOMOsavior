@@ -6,8 +6,7 @@ from __future__ import annotations
 import duckdb
 
 VIEWS = {
-    "repos": "Latest known state of each tracked repo. domain is 'python-packaging' or "
-             "'rust-database'. stars_total/archived are as of column as_of.",
+    "repos": "Latest known state of each tracked repo. stars_total/archived are as of column as_of.",
     "repo_daily_metrics": "One row per repo per day with data. stars_new/forks_new = change since "
                           "the previous snapshot day; pushes = PushEvents; prs_merged = merged PRs; "
                           "releases = published releases. Only covers days since collection started.",
@@ -27,6 +26,10 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
             "WHERE table_name = ? ORDER BY ordinal_position", [name]).fetchall()
         col_s = ", ".join(f"{c} {t}" for c, t in cols)
         parts.append(f"- {name}({col_s})\n  {doc}")
+    # domains come from the data (domains.yaml, or the corpus's areas via export-areas), not from code
+    domains = [r[0] for r in con.execute("SELECT DISTINCT domain FROM repos ORDER BY 1").fetchall()]
+    parts.append("Domains in the database (repos.domain): " + (", ".join(domains) or "(none yet)") +
+                 ". Repos outside these are not in the database.")
     breaks = con.execute("SELECT source, metric, break_date, note FROM data_breaks").fetchall()
     parts.append("Known data breaks:\n" + "\n".join(f"  * {s}.{m} on {d}: {n}" for s, m, d, n in breaks))
     return "\n".join(parts)

@@ -4,9 +4,11 @@
   python -m agent evaluate                      score the baseline agent, per category
   python -m agent evaluate --agent workflow     score the full workflow (retrieval, retry, answer step)
   python -m agent evaluate --agent gold         sanity check: gold SQL as the "agent" (answer items -> 100%)
+  python -m agent evaluate --bench benchmark/questions_ms2_kaijie.json --agent workflow [--judge]
+                                                rubric benchmark, see rubric.py
 
-Scoring is by execution result, not SQL text:
-  answer  -> behavior == answer AND result rows match expected_result
+Gold-SQL benchmarks (questions_ms2.json) are scored by execution result, not SQL text:
+  answer  -> behavior answer (or partial) AND result rows match expected_result
   clarify -> behavior == clarify, OR (accept_stated_definition AND the answer matches
              one interpretation's expected_result)
   refuse  -> behavior == refuse
@@ -18,14 +20,16 @@ from __future__ import annotations
 import json
 import math
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from . import sqlguard, workflow
+from . import rubric, sqlguard, workflow
 from .baseline import Answer, answer
-from .llm import get_llm, model_name
+from .llm import get_llm, model_name, provider_name
 from .retrieval import get_retriever
+
+ANSWERING = workflow.ANSWERING
 
 BENCH = Path("benchmark/questions_ms2.json")
 RESULTS = Path("benchmark/results")
@@ -77,7 +81,7 @@ def score(q: dict, a: Answer) -> bool | None:
     if want == "clarify":
         if a.behavior == "clarify":
             return True
-        if q.get("accept_stated_definition") and a.behavior == "answer" and not a.error:
+        if q.get("accept_stated_definition") and a.behavior in ANSWERING and not a.error:
             golds = [_expected_rows(i.get("expected_result")) for i in q.get("interpretations", [])]
             return any(g is not None and rows_match(a.rows, g) for g in golds)
         return False
@@ -86,7 +90,7 @@ def score(q: dict, a: Answer) -> bool | None:
         return None
     cmp = q.get("compare", {})
     digits = round(-math.log10(cmp["float_tolerance"])) if "float_tolerance" in cmp else 2
-    return a.behavior == "answer" and not a.error and rows_match(a.rows, gold, cmp.get("order_matters", False), digits)
+    return a.behavior in ANSWERING and not a.error and rows_match(a.rows, gold, cmp.get("order_matters", False), digits)
 
 
 # ---------- commands ----------
@@ -127,8 +131,14 @@ def workflow_agent(q: dict, con, llm, retriever, today: date) -> Answer:
     return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error)
 
 
-def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None) -> dict:
-    today = date.fromisoformat(bench["snapshot_date"])
+def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None, judge_llm=None) -> dict:
+    """Run every question through `agent` and score it. For rubric benchmarks the
+    "result" is the behavior match; pass judge_llm to also grade the answers."""
+    is_rubric = rubric.is_rubric(bench)
+    if is_rubric and agent == "gold":
+        raise ValueError("--agent gold needs a gold-SQL benchmark; rubric benchmarks have no gold_sql")
+    # gold-SQL benchmarks store "today"; rubric ones store as_of, the last day of data
+    today = date.fromisoformat(bench["snapshot_date"]) + timedelta(days=1 if is_rubric else 0)
     per_cat = defaultdict(lambda: Counter())
     items = []
     for q in bench["questions"]:
@@ -138,18 +148,25 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
             a = workflow_agent(q, con, llm, retriever, today)
         else:
             a = answer(q["question"], con, llm=llm, today=today)
-        ok = score(q, a)
+        ok = (a.behavior == q["expected_behavior"]) if is_rubric else score(q, a)
         key = {True: "correct", False: "wrong", None: "unlabeled"}[ok]
         per_cat[q["category"]][key] += 1
-        items.append({"id": q["id"], "category": q["category"], "expected": q["expected_behavior"],
-                      "got": a.behavior, "result": key, "sql": a.sql, "error": a.error,
-                      "message": a.message, "n_rows": len(a.rows)})
-    return {"agent": agent, "run_at": datetime.now().isoformat(timespec="seconds"),
-            "per_category": {c: dict(v) for c, v in per_cat.items()}, "items": items}
+        item = {"id": q["id"], "category": q["category"], "expected": q["expected_behavior"],
+                "got": a.behavior, "result": key, "sql": a.sql, "error": a.error,
+                "message": a.message, "n_rows": len(a.rows)}
+        if is_rubric and judge_llm is not None:
+            item["judge"] = rubric.judge(q, a.behavior, a.message, judge_llm)
+        items.append(item)
+    report = {"agent": agent, "run_at": datetime.now().isoformat(timespec="seconds"),
+              "benchmark": bench.get("version"), "scoring": "behavior + rubric" if is_rubric else "result rows",
+              "per_category": {c: dict(v) for c, v in per_cat.items()}, "items": items}
+    if is_rubric and judge_llm is not None:
+        report["rubric"] = rubric.summarize(items)
+    return report
 
 
 def print_report(report: dict) -> None:
-    print(f"\nagent={report['agent']}")
+    print(f"\nagent={report['agent']}  benchmark={report.get('benchmark')}  scoring={report.get('scoring')}")
     print(f"{'category':<24}{'correct':>8}{'wrong':>7}{'unlabeled':>11}{'acc':>7}")
     tot = Counter()
     for c, v in report["per_category"].items():
@@ -160,22 +177,36 @@ def print_report(report: dict) -> None:
     scored = tot["correct"] + tot["wrong"]
     print(f"{'TOTAL':<24}{tot['correct']:>8}{tot['wrong']:>7}{tot['unlabeled']:>11}"
           f"{(tot['correct'] / scored if scored else 0):>7.0%}")
+    if report.get("rubric"):
+        print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'red flags':>11}")
+        for c, v in report["rubric"].items():
+            print(f"{c:<24}{v['judged']:>8}{v['coverage']:>10.0%}{v['red_flags']:>11}")
 
 
 def main(args) -> int:
-    bench = json.loads(BENCH.read_text())
+    path = Path(args.bench) if getattr(args, "bench", None) else BENCH
+    bench = json.loads(path.read_text())
     if args.fill_expected:
+        if rubric.is_rubric(bench):
+            print(f"{path} is a rubric benchmark: it has reference answers, not gold SQL to fill in")
+            return 1
         con = sqlguard.connect_readonly()
         n = fill_expected(bench, con, overwrite=args.overwrite)
-        BENCH.write_text(json.dumps(bench, indent=2, ensure_ascii=False) + "\n")
-        print(f"filled {n} expected results -> {BENCH}. Now two people verify each one "
+        path.write_text(json.dumps(bench, indent=2, ensure_ascii=False) + "\n")
+        print(f"filled {n} expected results -> {path}. Now two people verify each one "
               f"and add their names to verified_by.")
         return 0
+    judge_llm = None
+    if getattr(args, "judge", False):
+        if provider_name() == "fake":
+            print("--judge needs a real LLM (FOMO_LLM=vertex or gemini); the fake LLM can't grade")
+            return 1
+        judge_llm = get_llm()
     con = sqlguard.connect_readonly()
     retriever = get_retriever() if args.agent == "workflow" else None
-    report = evaluate(bench, con, agent=args.agent, retriever=retriever)
+    report = evaluate(bench, con, agent=args.agent, retriever=retriever, judge_llm=judge_llm)
     RESULTS.mkdir(parents=True, exist_ok=True)
-    out = RESULTS / f"{args.agent}_{datetime.now():%Y%m%d_%H%M%S}.json"
+    out = RESULTS / f"{path.stem}_{args.agent}_{datetime.now():%Y%m%d_%H%M%S}.json"
     out.write_text(json.dumps(report, indent=2, default=str) + "\n")
     print_report(report)
     print(f"\ndetails: {out}")

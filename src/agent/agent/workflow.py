@@ -1,7 +1,8 @@
 """Agent workflow: question -> retrieve -> plan (LLM) -> guarded SQL -> answer (LLM).
 
   1. retrieve   top-k chunks from the RAG retriever (optional)
-  2. plan       LLM decides answer / clarify / refuse and writes SQL + metric definition
+  2. plan       LLM decides answer / partial / clarify / refuse and writes SQL + metric
+                definition (or answers from the retrieved context, e.g. a hot list)
   3. execute    sqlguard checks and runs the SQL read-only; on failure the LLM gets the
                 error and one more try
   4. answer     LLM turns the rows (and cited context) into a short answer
@@ -29,7 +30,8 @@ from .retrieval import Retriever
 from .schema_context import data_window, describe
 
 LLM = Callable[[str], str]
-BEHAVIORS = ("answer", "clarify", "refuse")
+BEHAVIORS = ("answer", "partial", "clarify", "refuse")
+ANSWERING = ("answer", "partial")  # behaviors that run SQL / use context and get an answer step
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$")
 
 
@@ -99,7 +101,7 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         resp.behavior = behavior
         resp.sources = [c for c in chunks if c.id in cited]
         resp.definition = plan.get("definition") or ""
-        if behavior != "answer":
+        if behavior not in ANSWERING:
             resp.answer = plan.get("message") or ""
             return resp
 
@@ -126,12 +128,13 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
             resp.sql = sql
             resp.table = Table(columns=res.columns, rows=rows, truncated=res.truncated)
         elif not resp.sources:
-            return fail("the LLM chose to answer but gave neither SQL nor context")
+            return fail(f"the LLM chose {behavior!r} but gave neither SQL nor context")
 
         # 4. answer; if this call fails the user still gets the table
         out = call(prompts.answer(question, resp.definition, resp.sql,
                                   resp.table.columns if resp.table else [], rows,
-                                  resp.table.truncated if resp.table else False, resp.sources))
+                                  resp.table.truncated if resp.table else False, resp.sources,
+                                  limits=plan.get("message") if behavior == "partial" else ""))
         resp.answer = (out or {}).get("answer") or plan.get("message") or "Here is what the data shows."
         resp.error = None  # a failed answer call is not an error once we have a result
         return resp

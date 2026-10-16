@@ -1,20 +1,22 @@
 # agent
 
 Answers questions about the tracked open-source projects with verifiable results: every
-number comes from a read-only SQL query over the collector's DuckDB snapshot, and every
-answer carries the SQL, the metric definition and the data window it used.
+number comes from a read-only SQL query over the collector's DuckDB snapshot or from a
+retrieved document (e.g. the corpus's hot lists), and every answer carries the SQL, the
+metric definition, the data window and the sources it used.
 
 ```
 question ─► retrieve (RAG) ─► plan (LLM) ─► SQL guard + execute ─► answer (LLM) ─► AgentResponse
                optional         answer /       read-only, one retry     short text from     JSON for the
-                                clarify /      with the error if        the rows + cited    CLI, API and
-                                refuse         the SQL fails            context             benchmark
+                                partial /      with the error if        the rows + cited    CLI, API and
+                                clarify /      the SQL fails            context             benchmark
+                                refuse
                      ▲                                                                          │
                      └──────────── short-term memory: last 5 turns per session ◄────────────────┘
 ```
 
 `baseline.py` is the one-call comparison point from the proposal (no retrieval, checks or
-answer step); `workflow.py` is the agent. The benchmark scores both.
+answer step); `workflow.py` is the agent. The benchmarks score both.
 
 ## Run it
 
@@ -33,27 +35,35 @@ uv run --project src/agent python -m agent serve             # API on http://127
 In Docker, put the same three variables in `.env` (see `.env.example`), then
 `docker compose run --rm agent ask "..."` or `docker compose up agent-api`.
 
-**With Gemini**: `FOMO_LLM=vertex` plus `GCP_PROJECT` and the service-account key in
-`secrets/llm-service-account.json`, or `FOMO_LLM=gemini` with a `GEMINI_API_KEY` (no GCP
-project needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
+**With Gemini**: `FOMO_LLM=vertex` (default) with `GCP_PROJECT` and your gcloud ADC, set
+up as in the main README ("Vertex AI authentication (ADC)"); the ADC override covers both
+`agent` and `agent-api`. Or `FOMO_LLM=gemini` with a `GEMINI_API_KEY` (no GCP project
+needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
+
+**With the team's retrieval**: `FOMO_RETRIEVER=corpus` reads what the corpus daemon
+(`src/corpus`) publishes in `data/`; `FOMO_RETRIEVER=rag` queries the Chroma store built by
+`src/rag` (see Interfaces).
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `FOMO_DB_PATH` | `data/fomo.duckdb` | DuckDB snapshot, opened read-only |
 | `FOMO_LLM` | `vertex` | `vertex` \| `gemini` \| `fake` |
-| `LLM_MODEL` | `gemini-2.5-flash` | model name for vertex / gemini |
-| `GCP_PROJECT`, `GCP_LOCATION` | –, `us-central1` | Vertex AI project |
+| `LLM_MODEL` | `gemini-3.8-flash` | model for vertex / gemini |
+| `GCP_PROJECT`, `GCP_LOCATION` | –, `global` | Vertex AI project and endpoint |
 | `GEMINI_API_KEY` | – | for `FOMO_LLM=gemini` |
-| `FOMO_RETRIEVER` | `none` | `none` \| `fake` \| `http` |
-| `FOMO_RETRIEVER_URL` | – | RAG service for `FOMO_RETRIEVER=http` |
+| `FOMO_RETRIEVER` | `none` | `none` \| `fake` \| `corpus` \| `rag` \| `http` |
+| `FOMO_CORPUS_DIR`, `FOMO_AREAS` | `data`, `config/areas.yaml` | corpus files and area descriptions for `corpus` |
+| `FOMO_CHROMA_PATH` | `./vector_db` | Chroma store for `rag` (read by `src/rag`) |
+| `FOMO_RETRIEVER_URL` | – | RAG service for `http` |
 | `FOMO_TODAY` | today | pin "today", e.g. for demos on a frozen snapshot |
 | `FOMO_CORS_ORIGINS` | `*` | comma-separated origins allowed to call the API |
 | `AGENT_API_PORT` | `8000` | host port for `docker compose up agent-api` |
 
 ## Interfaces
 
-The contracts live in `agent/contracts.py`. Change them only together with the people on
-the other side.
+The contracts live in `agent/contracts.py`. The adapters in `agent/retrieval.py` read the
+other services' formats as they are today, so nobody has to change their output for the
+agent.
 
 ### Frontend → agent: `POST /ask`
 
@@ -62,13 +72,14 @@ the other side.
  "session_id": null}
 ```
 
-Returns an `AgentResponse` (full JSON Schema at `/docs`; one sample per behavior in
+Returns an `AgentResponse` (full JSON Schema at `/docs`; samples in
 [`examples/`](examples/)). Send back the `session_id` from the previous response to keep
 the conversation, and call `DELETE /sessions/{id}` for "new chat".
 
 | `behavior` | What to show |
 |---|---|
 | `answer` | `answer`; `table` (columns + rows) if present; `definition` and `data_window` as "how this was measured"; `sql` behind a "show query" toggle; `sources` as links |
+| `partial` | same as `answer`, styled as incomplete: the text says what the data cannot tell |
 | `clarify` | `answer` is a question for the user; keep the `session_id` so their reply continues the conversation |
 | `refuse` | `answer` explains why the data can't answer |
 | `error` | `answer` is a user-facing message; `error` has details for debugging |
@@ -77,34 +88,42 @@ Agent-level problems come back as HTTP 200 with `behavior: "error"`, so there is
 response shape to handle. HTTP 422 only means the request itself was invalid (e.g. an
 empty question). `GET /health` reports which LLM, retriever and database are in use.
 
-### RAG → agent: retriever
+### RAG (`src/rag`) → agent
 
-The agent needs one thing from retrieval: `retrieve(query, k) -> list[Chunk]`. Either
+`FOMO_RETRIEVER=rag` calls `rag.retrieve.retrieve(query, top_k)` in process and maps each
+result (`text`, `source` file, `section`, cosine `distance`) to a `Chunk`: `score = 1 -
+distance`, title `file > section`, and an id derived from the content, since the results
+carry none. The agent needs the `rag` package for this, e.g.
 
-- implement it in Python (any class with `name` and `retrieve`, see `Retriever` in
-  `agent/retrieval.py`) and add it to `get_retriever`, or
-- run it as a service: `POST {FOMO_RETRIEVER_URL}/retrieve` with
-  `{"query": "...", "k": 5}` returning `{"chunks": [Chunk, ...]}`, and set
-  `FOMO_RETRIEVER=http`.
+```bash
+FOMO_CHROMA_PATH=src/rag/vector_db FOMO_RETRIEVER=rag \
+  uv run --project src/agent --with-editable src/rag python -m agent ask "..."
+```
 
-A `Chunk` is `{id, text, source, title?, url?, repo?, score?, metadata}`. Ids must be
-stable, because the LLM cites them and the frontend shows the cited chunks as sources.
-`agent/data/fake_chunks.json` shows the expected shape. If retrieval fails, the agent
-answers without context and records the error in `trace.retrieval_error`.
+If RAG becomes a service instead, `FOMO_RETRIEVER=http` posts `{"query", "k"}` to
+`{FOMO_RETRIEVER_URL}/retrieve` and accepts `{"chunks": [...]}`, `{"results": [...]}` or a
+bare list, in the `Chunk` shape or the current `rag.retrieve` shape.
 
-### Data pipeline → agent
+### Data (`src/collector`, `src/corpus`) → agent
 
-- **Database**: the agent only reads the semantic-layer views in
-  `src/collector/collector/schema.sql` (`repos`, `repo_daily_metrics`, `hn_stories`,
-  `packages`, `pypi_daily_downloads`, `data_breaks`, …) and describes them to the LLM
-  (`agent/schema_context.py`). New views must be added there too.
-- **RAG chunks**: preprocessing output should map 1:1 to the `Chunk` fields above.
+- **Metrics**: the agent reads the collector's semantic-layer views
+  (`src/collector/collector/schema.sql`: `repos`, `repo_daily_metrics`, `hn_stories`,
+  `packages`, `pypi_daily_downloads`, `data_breaks`, …) and tells the LLM which domains
+  are in the data (`agent/schema_context.py`). New views must be added there too.
+- **Documents and hot lists**: `FOMO_RETRIEVER=corpus` reads the files the corpus daemon
+  publishes (never its database): `docs.jsonl` (READMEs, release notes, HN threads; one
+  chunk per document, `id = doc_id`, clipped to 1,500 characters) and `hot.json` (one
+  chunk per area: its top 10 by stars gained in 30 days, with the date and burst flags),
+  plus each area's description from `config/areas.yaml`. "What is hot in X" questions get
+  the matching hot list first. This is keyword search; vector search over the same
+  documents belongs in `src/rag`.
 
 ### Infrastructure
 
-`agent` and `agent-api` in `docker-compose.yml` share one image. Credentials come from
-`.env` and the read-only `secrets/` mount (`GOOGLE_APPLICATION_CREDENTIALS`), never
-from the image or the repo. `agent-api` listens on port 8000 in the container.
+`agent` and `agent-api` in `docker-compose.yml` share one image and one set of variables
+(each passed explicitly, as for every service). Google credentials come from the ADC
+override (`docker-compose.adc.example.yml`) or a key in the read-only `secrets/` mount,
+never from the image or the repo. `agent-api` listens on port 8000 in the container.
 
 ## Tests and evaluation
 
@@ -113,16 +132,22 @@ cd src/agent && uv run pytest -q tests
 ```
 
 No network or credentials needed: scripted LLMs drive the workflow (SQL answers, context
-answers, clarify/refuse, SQL retry, bad LLM output, retriever failure, memory), the API is
-tested with FastAPI's TestClient, `examples/` is validated against the contract, and every
-gold SQL in the benchmark runs on the synthetic snapshot.
+answers, partial, clarify/refuse, SQL retry, bad LLM output, retriever failure, memory);
+the adapters are tested with the exact formats `src/rag` and `src/corpus` produce; the
+API is tested with FastAPI's TestClient; `examples/` is validated against the contract;
+and every gold SQL in `questions_ms2.json` runs on the synthetic snapshot.
 
-Benchmark (see the main README for filling and verifying expected results):
+Two benchmark formats are supported:
 
 ```bash
+# gold SQL, scored by result rows (see the main README for filling and verifying expected results)
 docker compose run --rm agent evaluate --agent gold       # sanity check, should be 100%
 docker compose run --rm agent evaluate                    # baseline
 docker compose run --rm agent evaluate --agent workflow   # this agent
+
+# reference answers + must_address / red_flags (questions_ms2_kaijie.json), scored by
+# behavior; --judge also has the LLM grade each answer against the rubric (real LLM only)
+docker compose run --rm agent evaluate --bench benchmark/questions_ms2_kaijie.json --agent workflow --judge
 ```
 
 ## Files
@@ -133,12 +158,12 @@ docker compose run --rm agent evaluate --agent workflow   # this agent
 | `agent/prompts.py` | prompt templates (edit here to iterate on prompts) |
 | `agent/contracts.py` | request / response / chunk models shared with other services |
 | `agent/llm.py`, `agent/fake_llm.py` | Gemini clients and the offline stand-in |
-| `agent/retrieval.py` | retriever interface, fake and HTTP retrievers |
+| `agent/retrieval.py` | retriever interface; fake, corpus, rag and HTTP retrievers; format adapters |
 | `agent/memory.py` | short-term conversation memory |
 | `agent/api.py` | FastAPI app |
 | `agent/sqlguard.py` | static SQL checks + read-only execution |
 | `agent/schema_context.py` | what the LLM is told about the database |
 | `agent/baseline.py` | one-call baseline agent |
-| `agent/evaluate.py` | benchmark runner |
+| `agent/evaluate.py`, `agent/rubric.py` | benchmark runner; rubric grading |
 | `agent/fakes.py` | synthetic DuckDB snapshot |
 | `examples/` | sample `AgentResponse` per behavior, generated with the fake LLM |
