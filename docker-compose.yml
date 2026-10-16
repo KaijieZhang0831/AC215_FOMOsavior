@@ -6,27 +6,40 @@
 # DuckDB allows one writer and no readers alongside it. agent-api only opens the database
 # (read-only) while it answers a request, so the collector can run while the API is up;
 # if the two collide, the collector fails with a lock error and can simply be rerun.
+#
+# Settings come from .env (optional, git-ignored; copy .env.example), which Compose reads
+# automatically. Each service gets only the variables it uses. A missing credential is passed
+# as empty, never as a placeholder (see README "Credentials" for what each command needs).
 
 x-agent: &agent
   build: ./src/agent
-  env_file: .env
   environment:
-    # relative paths resolve under /app, so FOMO_DB_PATH=data/fake.duckdb in .env works
-    # both here and on the host (from the repo root)
+    # relative paths resolve under /app, so FOMO_DB_PATH=data/fake.duckdb works here and on the host
     FOMO_DB_PATH: ${FOMO_DB_PATH:-/app/data/fomo.duckdb}
+    GCP_PROJECT: ${GCP_PROJECT:-}
+    GCP_LOCATION: ${GCP_LOCATION:-global}
+    LLM_MODEL: ${LLM_MODEL:-gemini-3.8-flash}
     GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
+    FOMO_LLM: ${FOMO_LLM:-vertex}               # vertex | gemini | fake (src/agent/README.md)
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    FOMO_RETRIEVER: ${FOMO_RETRIEVER:-none}     # none | fake | corpus | rag | http
+    FOMO_RETRIEVER_URL: ${FOMO_RETRIEVER_URL:-}
+    FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus daemon publishes docs.jsonl / hot.json
+    FOMO_TODAY: ${FOMO_TODAY:-}
   volumes:
     - ./data:/app/data            # opened read-only by the agent
     - ./benchmark:/app/benchmark  # questions in, results out
+    - ./config:/app/config:ro     # areas.yaml descriptions for FOMO_RETRIEVER=corpus
     - ./secrets:/secrets:ro
 
 services:
   collector:
     build: ./src/collector
-    env_file: .env
     environment:
       FOMO_DB_PATH: /app/data/fomo.duckdb
       FOMO_DOMAINS: /app/config/domains.yaml
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # empty: unauthenticated GitHub API, 60 requests/hour
+      MAX_API_CALLS_PER_RUN: ${MAX_API_CALLS_PER_RUN:-500}
     volumes:
       - ./data:/app/data            # DuckDB file lives on the host, versioned with DVC
       - ./config:/app/config:ro     # curated domain list

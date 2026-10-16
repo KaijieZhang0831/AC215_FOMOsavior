@@ -1,19 +1,20 @@
 """LLM clients. Pick a provider with FOMO_LLM:
 
-  vertex (default)  Gemini on Vertex AI: GCP_PROJECT (+ GCP_LOCATION) and a service-account
-                    key at GOOGLE_APPLICATION_CREDENTIALS (secrets/, mounted by compose)
+  vertex (default)  Gemini on Vertex AI: GCP_PROJECT (+ GCP_LOCATION) and Google credentials,
+                    normally your gcloud ADC (README, "Vertex AI authentication (ADC)")
   gemini            Gemini API with GEMINI_API_KEY; no GCP project needed, handy for testing
   fake              offline stand-in for development, tests and the frontend (fake_llm.py)
 
-LLM_MODEL picks the model (default gemini-2.5-flash).
+LLM_MODEL picks the model (default gemini-3.8-flash).
 """
 from __future__ import annotations
 
 import os
-from functools import lru_cache, partial
+from functools import partial
 from typing import Callable
 
 PROVIDERS = ("vertex", "gemini", "fake")
+DEFAULT_MODEL = "gemini-3.8-flash"
 
 
 def provider_name() -> str:
@@ -23,7 +24,7 @@ def provider_name() -> str:
 def model_name(provider: str | None = None) -> str:
     if (provider or provider_name()) == "fake":
         return "fake"
-    return os.environ.get("LLM_MODEL") or "gemini-2.5-flash"
+    return os.environ.get("LLM_MODEL") or DEFAULT_MODEL
 
 
 def _env(name: str, hint: str) -> str:
@@ -33,7 +34,6 @@ def _env(name: str, hint: str) -> str:
     return value
 
 
-@lru_cache(maxsize=None)
 def _client(provider: str):
     from google import genai  # imported lazily so tests don't need credentials
 
@@ -42,7 +42,8 @@ def _client(provider: str):
     return genai.Client(
         vertexai=True,
         project=_env("GCP_PROJECT", "set it in .env, or use FOMO_LLM=gemini or FOMO_LLM=fake"),
-        location=os.environ.get("GCP_LOCATION") or "us-central1",
+        # gemini-3.8-flash is offered on the global endpoint (and the us / eu multi-regions)
+        location=os.environ.get("GCP_LOCATION") or "global",
     )
 
 
@@ -53,10 +54,11 @@ def complete(prompt: str, provider: str | None = None) -> str:
         return fake(prompt)
     if provider not in PROVIDERS:
         raise ValueError(f"unknown FOMO_LLM {provider!r} ({' | '.join(PROVIDERS)})")
+    # Gemini 3.x ignores temperature/top_p/top_k, so none are set; thinking_level stays at the model default.
     resp = _client(provider).models.generate_content(
         model=model_name(provider),
         contents=prompt,
-        config={"temperature": 0, "response_mime_type": "application/json"},
+        config={"response_mime_type": "application/json"},
     )
     return resp.text
 

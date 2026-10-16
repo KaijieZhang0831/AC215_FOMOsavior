@@ -9,6 +9,15 @@ from agent.fakes import build_fake_db
 
 ROOT = Path(__file__).resolve().parents[3]
 BENCH = ROOT / "benchmark/questions_ms2.json"
+AGENT_ENV = ["FOMO_LLM", "GEMINI_API_KEY", "FOMO_RETRIEVER", "FOMO_RETRIEVER_URL", "FOMO_FAKE_CHUNKS",
+             "FOMO_CORPUS_DIR", "FOMO_AREAS", "FOMO_TODAY", "LLM_MODEL", "GCP_LOCATION"]
+
+
+@pytest.fixture(autouse=True)
+def hermetic_env(monkeypatch):
+    """Tests never pick up a developer's FOMO_LLM=fake, real keys, etc. from the shell."""
+    for name in AGENT_ENV:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(scope="session")
