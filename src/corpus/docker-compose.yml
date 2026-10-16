@@ -1,0 +1,41 @@
+# Corpus services, self-contained. Run from the repo root:
+#   docker compose -f src/corpus/docker-compose.yml run --rm corpus <command>
+#   docker compose -f src/corpus/docker-compose.yml --profile daemon --profile dashboard up -d
+# or just ./scripts/corpus_up.sh. Shares only data/ and config/ with the rest of the repo.
+name: fomo-corpus
+
+x-corpus: &corpus
+  build: .
+  env_file: ../../.env
+  environment:
+    FOMO_CORPUS_DB_PATH: /app/data/corpus.duckdb   # own file: never competes with the collector for DuckDB's write lock
+    FOMO_AREAS: /app/config/areas.yaml
+    GITHUB_TOKEN_FILE: /secrets/github_token       # used when GITHUB_TOKEN is not set in .env
+  volumes:
+    - ../../data:/app/data
+    - ../../config:/app/config:ro
+    - ../../secrets:/secrets:ro
+
+services:
+  corpus:                      # one-off commands: rank | run | check | selftest | status | export | export-areas
+    <<: *corpus
+    command: ["status"]
+
+  corpus-daemon:               # the unattended loop: preflight -> rank -> run -> postcheck, once a day, survives reboots
+    <<: *corpus
+    profiles: [daemon]
+    command: ["daemon", "--interval-hours", "24"]
+    restart: unless-stopped
+
+  corpus-dashboard:            # reads data/dashboard.json only; http://localhost:8501
+    build: .
+    profiles: [dashboard]
+    environment:
+      FOMO_CORPUS_DB_PATH: /app/data/corpus.duckdb
+    volumes:
+      - ../../data:/app/data:ro
+    ports:
+      - "8501:8501"
+    entrypoint: ["streamlit", "run", "src/corpus/dashboard/app.py", "--server.address", "0.0.0.0",
+                 "--server.port", "8501", "--server.headless", "true", "--browser.gatherUsageStats", "false"]
+    restart: unless-stopped

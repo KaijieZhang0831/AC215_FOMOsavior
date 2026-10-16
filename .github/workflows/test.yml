@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [collector, agent]
+        service: [collector, corpus, agent]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
