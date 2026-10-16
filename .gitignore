@@ -2,6 +2,9 @@
 secrets/*
 !secrets/README.md
 .env
+# local Docker Compose overrides (e.g. your own gcloud ADC mount)
+docker-compose.override.yml
+docker-compose.override.yaml
 
 # data is versioned with DVC, not git
 data/*
