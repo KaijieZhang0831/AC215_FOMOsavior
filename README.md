@@ -27,12 +27,15 @@ docker compose build
 docker compose run --rm collector run
 docker compose run --rm collector status
 
-# 4. ask a question / run the benchmark
+# 4. ask a question / run the benchmark / start the API for the frontend
 docker compose run --rm agent ask "Which Rust database projects gained the most stars in the past 30 days?"
 docker compose run --rm agent evaluate
+docker compose up agent-api           # http://localhost:8000/docs
 ```
 
-Only step 4 needs the GCP key; steps 1–3 need just the GitHub token.
+Only step 4 needs the GCP key; steps 1–3 need just the GitHub token. To work on the agent,
+API or frontend without any keys or collected data, use the offline mode (synthetic
+database, fake LLM, sample retrieval) described in [`src/agent/README.md`](src/agent/README.md).
 
 ## Architecture
 
@@ -47,9 +50,11 @@ flowchart LR
     GH --> LOG[(ingestion_log)]
     LOG -. MS3 training data .-> S
     subgraph agent container
-        Q[question] --> LLM[LLM: Gemini on Vertex AI] --> G[SQL guard<br/>read-only] --> A[answer + SQL]
+        Q[question + session] --> RT[retrieve<br/>RAG context] --> LLM[plan: Gemini<br/>answer / clarify / refuse] --> G[SQL guard<br/>read-only, 1 retry] --> ANS[answer: Gemini] --> A[answer + SQL + table + sources]
+        A -. short-term memory .-> Q
     end
     DB --> G
+    UI[frontend] -- POST /ask --> Q
     B[benchmark/questions_ms2.json] --> E[evaluate] --> R[per-category accuracy]
     A --> E
 ```
@@ -57,9 +62,10 @@ flowchart LR
 | Container | What it does | Input → output |
 |---|---|---|
 | `collector` | Batch job. The scheduler picks which repos are due (under an API-call budget), fetches repo state and new events from GitHub, matching HN stories, and PyPI downloads. Logs every fetch to `ingestion_log`. | `config/domains.yaml` + APIs → `data/fomo.duckdb` |
-| `agent` | Baseline NL→SQL agent (one LLM call, no validation yet) and the benchmark runner. Opens the DB **read-only** with external file access disabled. | question + DB → behavior (answer/clarify/refuse), SQL, rows |
+| `agent` | NL→SQL agent workflow (retrieval, plan, guarded SQL with one retry, answer step, short-term memory), the one-call baseline it is compared against, and the benchmark runner. Opens the DB **read-only** with external file access disabled. | question + DB → behavior (answer/clarify/refuse/error), answer text, SQL, table, sources |
+| `agent-api` | Same image as `agent`, serving `POST /ask` for the frontend. Contract and examples: [`src/agent/README.md`](src/agent/README.md). | HTTP JSON in → `AgentResponse` JSON out |
 
-Both are run-to-completion jobs: DuckDB allows one writer at a time, so the collector runs, writes and exits; the agent only reads. In deployment the collector becomes a scheduled Cloud Run Job.
+The collector and `agent` are run-to-completion jobs: DuckDB allows one writer at a time, so the collector runs, writes and exits; the agent only reads. `agent-api` holds a read-only connection only while answering a request. In deployment the collector becomes a scheduled Cloud Run Job.
 
 ## Data model
 
@@ -108,7 +114,7 @@ Each service is a uv project with its own lockfile and tests:
 
 ```bash
 cd src/collector && uv run pytest -q tests   # fake GitHub API, temp DuckDB
-cd src/agent && uv run pytest -q tests       # synthetic snapshot; all 19 gold SQL queries run
+cd src/agent && uv run pytest -q tests       # scripted LLMs, API, synthetic snapshot; all 19 gold SQL queries run
 ```
 
 Tests run in CI on every push (`.github/workflows/test.yml`).
@@ -119,6 +125,8 @@ Tests run in CI on every push (`.github/workflows/test.yml`).
 - [x] Collector: GitHub snapshots + incremental events, HN, PyPI; rule-based scheduler; ingestion log
 - [x] Schema + semantic-layer views; data-break registry
 - [x] Baseline agent + SQL guard; benchmark runner with per-category scores
+- [x] Agent workflow (retrieval hook, plan, SQL retry, answer step, short-term memory) + `POST /ask` API; offline mode with fake LLM / retrieval / data
+- [ ] Run the workflow with real Gemini credentials; plug in the real RAG retriever
 - [ ] Freeze first snapshot with DVC; fill + verify expected results (2 people per item)
 - [ ] Run the baseline on the benchmark and record numbers
 - [ ] Star-history backfill (GitHub star-history endpoint / GH Archive before 2025-05)
