@@ -26,8 +26,8 @@ services:
     environment:
       FOMO_DB_PATH: /app/data/fomo.duckdb
       GCP_PROJECT: ${GCP_PROJECT:-}
-      GCP_LOCATION: ${GCP_LOCATION:-us-central1}
-      LLM_MODEL: ${LLM_MODEL:-gemini-2.5-flash}
+      GCP_LOCATION: ${GCP_LOCATION:-global}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.8-flash}
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
     volumes:
       - ./data:/app/data            # opened read-only by the agent

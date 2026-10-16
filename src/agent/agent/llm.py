@@ -10,11 +10,12 @@ def complete(prompt: str) -> str:
     client = genai.Client(
         vertexai=True,
         project=os.environ["GCP_PROJECT"],
-        location=os.environ.get("GCP_LOCATION", "us-central1"),
+        location=os.environ.get("GCP_LOCATION", "global"),
     )
+    # Gemini 3.x ignores temperature/top_p/top_k, so none are set; thinking_level stays at the model default.
     resp = client.models.generate_content(
-        model=os.environ.get("LLM_MODEL", "gemini-2.5-flash"),
+        model=os.environ.get("LLM_MODEL", "gemini-3.8-flash"),
         contents=prompt,
-        config={"temperature": 0, "response_mime_type": "application/json"},
+        config={"response_mime_type": "application/json"},
     )
     return resp.text
