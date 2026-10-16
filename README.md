@@ -16,8 +16,9 @@ Prerequisites: Docker with Compose v2.
 git clone https://github.com/KaijieZhang0831/FOMOsavior.git
 cd FOMOsavior
 
-# 1. secrets (both are git-ignored)
-cp .env.example .env                  # add GITHUB_TOKEN, GCP_PROJECT
+# 1. credentials (both are git-ignored; see "Credentials" below)
+cp .env.example .env                  # Windows PowerShell: Copy-Item .env.example .env
+#    add GITHUB_TOKEN (collector) and GCP_PROJECT (agent) to .env;
 #    put the Vertex AI service-account key at secrets/llm-service-account.json (see secrets/README.md)
 
 # 2. build the containers
@@ -32,7 +33,32 @@ docker compose run --rm agent ask "Which Rust database projects gained the most 
 docker compose run --rm agent evaluate
 ```
 
-Only step 4 needs the GCP key; steps 1–3 need just the GitHub token.
+### Credentials
+
+`.env` and `secrets/` are git-ignored: never commit real values. Create `.env` from the template, then fill it in:
+
+```powershell
+Copy-Item .env.example .env           # Windows PowerShell
+```
+
+```bash
+cp .env.example .env                  # macOS / Linux
+```
+
+Compose reads `.env` automatically and passes each service only the variables it uses; a variable set in your shell overrides `.env`. `.env` is optional: without it Compose still validates and builds, and a missing credential is passed as empty, never as a placeholder.
+
+| Service | Variables from `.env` | Secret file |
+|---|---|---|
+| `collector` | `GITHUB_TOKEN`, `MAX_API_CALLS_PER_RUN` | – |
+| `agent` | `GCP_PROJECT`, `GCP_LOCATION`, `LLM_MODEL` | `secrets/llm-service-account.json` |
+
+| Command | Needs |
+|---|---|
+| `docker compose config`, `docker compose build` | no credentials |
+| `collector init`, `collector status`, `--help` on either service | nothing: local DuckDB only, no network calls |
+| `agent evaluate --agent gold`, `agent evaluate --fill-expected` | no credentials (no LLM call), but collected data in `data/fomo.duckdb`; run `--fill-expected` only on the frozen snapshot (see Benchmark) |
+| `collector run` | GitHub: `GITHUB_TOKEN` (HN and PyPI need no key). Without it the run is unauthenticated, 60 requests/hour (the last line prints `rate limit left`), and repos over the limit fail with an error per repo |
+| `agent ask`, `agent evaluate` | GCP: `GCP_PROJECT` and the service-account key; Vertex AI calls are billed. Without them the command stops with an error, with no fallback answer |
 
 ## Architecture
 

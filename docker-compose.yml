@@ -3,14 +3,19 @@
 #   docker compose run --rm agent ask "..."        # ask one question
 #   docker compose run --rm agent evaluate         # score the agent on the benchmark
 # DuckDB allows one writer at a time, so don't run the collector and agent at the same moment.
+#
+# Settings come from .env (optional, git-ignored; copy .env.example), which Compose reads
+# automatically. Each service gets only the variables it uses. A missing credential is passed
+# as empty, never as a placeholder (see README "Credentials" for what each command needs).
 
 services:
   collector:
     build: ./src/collector
-    env_file: .env
     environment:
       FOMO_DB_PATH: /app/data/fomo.duckdb
       FOMO_DOMAINS: /app/config/domains.yaml
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # empty: unauthenticated GitHub API, 60 requests/hour
+      MAX_API_CALLS_PER_RUN: ${MAX_API_CALLS_PER_RUN:-500}
     volumes:
       - ./data:/app/data            # DuckDB file lives on the host, versioned with DVC
       - ./config:/app/config:ro     # curated domain list
@@ -18,9 +23,11 @@ services:
 
   agent:
     build: ./src/agent
-    env_file: .env
     environment:
       FOMO_DB_PATH: /app/data/fomo.duckdb
+      GCP_PROJECT: ${GCP_PROJECT:-}
+      GCP_LOCATION: ${GCP_LOCATION:-us-central1}
+      LLM_MODEL: ${LLM_MODEL:-gemini-2.5-flash}
       GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
     volumes:
       - ./data:/app/data            # opened read-only by the agent
