@@ -13,6 +13,10 @@ dependencies = [
 ]
 
 [dependency-groups]
+compare = [
+    "anthropic[vertex]>=0.70",
+    "openai>=1.50",
+]
 dev = [
     "httpx2>=2.13.1",
     "pytest>=8",

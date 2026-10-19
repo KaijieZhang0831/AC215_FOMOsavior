@@ -18,6 +18,7 @@ import os
 import re
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import date
 from typing import Callable
 
@@ -70,6 +71,15 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
             resp.error = f"LLM call failed: {type(e).__name__}: {e}"
             return None
 
+    @contextmanager
+    def timed(step: str):
+        """Add the wall time of the block to trace.steps_ms[step] (summed if a step repeats)."""
+        t = time.monotonic()
+        try:
+            yield
+        finally:
+            trace.steps_ms[step] = trace.steps_ms.get(step, 0) + int((time.monotonic() - t) * 1000)
+
     def fail(msg: str) -> AgentResponse:
         resp.behavior, resp.error = "error", resp.error or msg
         resp.answer = f"Sorry, I couldn't answer that: {resp.error}"
@@ -79,19 +89,23 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
     chunks: list[Chunk] = []
     if retriever is not None:
         try:
-            chunks = retriever.retrieve(question, k)
+            with timed("retrieve"):
+                chunks = retriever.retrieve(question, k)
         except Exception as e:  # answer without context rather than fail
             trace.retrieval_error = f"{type(e).__name__}: {e}"
     trace.retrieved_ids = [c.id for c in chunks]
     history = memory.get(session_id) if memory else []
 
     try:
-        start, end = data_window(con)
+        with timed("schema"):
+            start, end = data_window(con)
+            schema = describe(con)
         resp.data_window = DataWindow(start=jsonable(start), end=jsonable(end))
 
         # 2. plan
-        plan_prompt = prompts.plan(question, describe(con), start, end, today or date.today(), chunks, history)
-        plan = call(plan_prompt)
+        plan_prompt = prompts.plan(question, schema, start, end, today or date.today(), chunks, history)
+        with timed("plan"):
+            plan = call(plan_prompt)
         if plan is None:
             return fail("the LLM did not return valid JSON")
         behavior = plan.get("behavior")
@@ -112,14 +126,16 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
             for attempt in (1, 2):
                 trace.sql_attempts = attempt
                 try:
-                    res = sqlguard.run(con, sql)
+                    with timed("query"):
+                        res = sqlguard.run(con, sql)
                     break
                 except Exception as e:
                     err = f"{type(e).__name__}: {e}"
                     if attempt == 2:
                         resp.sql = sql
                         return fail(f"SQL failed twice: {err}")
-                    fixed = call(prompts.retry(plan_prompt, sql, err))
+                    with timed("retry"):
+                        fixed = call(prompts.retry(plan_prompt, sql, err))
                     sql = ((fixed or {}).get("sql") or "").strip()
                     if not sql:
                         return fail(f"SQL failed and no corrected query came back: {err}")
@@ -131,10 +147,11 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
             return fail(f"the LLM chose {behavior!r} but gave neither SQL nor context")
 
         # 4. answer; if this call fails the user still gets the table
-        out = call(prompts.answer(question, resp.definition, resp.sql,
-                                  resp.table.columns if resp.table else [], rows,
-                                  resp.table.truncated if resp.table else False, resp.sources,
-                                  limits=plan.get("message") if behavior == "partial" else ""))
+        with timed("answer"):
+            out = call(prompts.answer(question, resp.definition, resp.sql,
+                                      resp.table.columns if resp.table else [], rows,
+                                      resp.table.truncated if resp.table else False, resp.sources,
+                                      limits=plan.get("message") if behavior == "partial" else ""))
         resp.answer = (out or {}).get("answer") or plan.get("message") or "Here is what the data shows."
         resp.error = None  # a failed answer call is not an error once we have a result
         return resp

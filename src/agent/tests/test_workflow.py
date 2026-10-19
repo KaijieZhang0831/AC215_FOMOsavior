@@ -208,3 +208,12 @@ def test_workflow_agent_scores_100_with_an_oracle_llm(con, bench):
     report = evaluate(bench, con, agent="workflow", llm=oracle)
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong
+
+
+# ---------- latency breakdown ----------
+
+def test_steps_ms_records_each_step(con):
+    llm = ScriptedLLM(plan(sql="SELECT nope FROM repos"), plan(sql=RUST_STARS), {"answer": "ok"})
+    r = run("Which Rust databases have the most stars?", con, llm=llm, retriever=FakeRetriever(), today=TODAY)
+    assert set(r.trace.steps_ms) == {"retrieve", "schema", "plan", "query", "retry", "answer"}
+    assert sum(r.trace.steps_ms.values()) <= r.trace.latency_ms + len(r.trace.steps_ms)

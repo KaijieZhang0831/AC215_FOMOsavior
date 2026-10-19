@@ -47,7 +47,7 @@ def _client(provider: str):
     )
 
 
-def complete(prompt: str, provider: str | None = None) -> str:
+def complete(prompt: str, provider: str | None = None, json_mode: bool = True) -> str:
     provider = provider or provider_name()
     if provider == "fake":
         from .fake_llm import complete as fake
@@ -61,7 +61,7 @@ def complete(prompt: str, provider: str | None = None) -> str:
     resp = client.models.generate_content(
         model=model_name(provider),
         contents=prompt,
-        config={"response_mime_type": "application/json"},
+        config={"response_mime_type": "application/json"} if json_mode else {},
     )
     return resp.text
 
