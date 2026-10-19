@@ -8,7 +8,8 @@ The report puts the plain answers next to the agent's SQL result, which is the g
 truth for our snapshot, and writes benchmark/results/compare_<time>.{json,md}.
 
 Plain models (each skipped with a note when it has no credentials):
-  gemini  same Gemini model as the agent (GCP_PROJECT + ADC, or GEMINI_API_KEY)
+  gemini         same Gemini model as the agent (GCP_PROJECT + ADC, or GEMINI_API_KEY)
+  gemini_search  the same model with Google Search grounding (web access; search is billed per request)
   claude  ANTHROPIC_API_KEY, else Claude on Vertex AI in GCP_PROJECT; CLAUDE_MODEL (default claude-opus-5-5)
   openai  OPENAI_API_KEY; OPENAI_MODEL (default gpt-5)
 """
@@ -47,6 +48,17 @@ def plain_gemini(prompt: str) -> str:
     return llm_mod.complete(prompt, json_mode=False)
 
 
+def gemini_search(prompt: str) -> str:
+    """The same Gemini model with Google Search grounding: what a user gets from Gemini with web access."""
+    from google.genai import types
+
+    client = llm_mod._client("gemini" if llm_mod.provider_name() == "gemini" else "vertex")
+    resp = client.models.generate_content(
+        model=llm_mod.model_name(), contents=prompt,
+        config=types.GenerateContentConfig(tools=[types.Tool(google_search=types.GoogleSearch())]))
+    return resp.text or ""
+
+
 def plain_claude(prompt: str) -> str:
     import anthropic
 
@@ -71,7 +83,7 @@ def plain_openai(prompt: str) -> str:
     return resp.choices[0].message.content or ""
 
 
-PLAIN = {"gemini": plain_gemini, "claude": plain_claude, "openai": plain_openai}
+PLAIN = {"gemini": plain_gemini, "gemini_search": gemini_search, "claude": plain_claude, "openai": plain_openai}
 
 
 def run_compare(questions: list[str], plain: list[str], today: date) -> dict:
