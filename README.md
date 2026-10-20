@@ -34,38 +34,45 @@ one folder per service under `src/`, each with `Dockerfile`, uv `pyproject.toml`
 one root `docker-compose.yml`. No PostgreSQL / Chroma server containers: the data layer is DuckDB files and Chroma's
 embedded mode under `data/`.
 
-| Template role | Service | Owner | Does | In → out |
+| Template role | Service | Contributor | Does | In → out |
 |---|---|---|---|---|
 | data-collector + data-processor | [`src/corpus`](src/corpus/README.md) | Kaijie | daily: hot projects of 63 areas (stars gained in 30 d), their README / release notes / HN threads; clean, contract, metrics + drift, data version | `config/areas.yaml` → `data/docs.jsonl`, `hot.json`, daily ledger |
 | data-collector | [`src/collector`](src/collector/README.md) | scaffold | repo metrics: stars, events, HN, PyPI | `config/domains.yaml` → `data/fomo.duckdb` |
 | data-processor | [`src/rag`](src/rag/README.md) | Monica | chunk, embed (MiniLM), Chroma store, retrieve | `docs.jsonl` → `data/vector_db`; query → chunks |
 | api-service | [`src/agent`](src/agent/README.md) | Nick, Zun (LLM) | retrieve → plan (Gemini 3.8 Flash) → SQL guard → answer → memory | `POST /ask` → `AgentResponse` |
 | frontend-app | [`src/frontend`](src/frontend/README.md) | Ivy | one page: question, answer / clarify / refuse cards, evidence panel | user → `POST /ask` |
-| – | [`benchmark/`](benchmark/README.md) | Kaijie, Nick, Zun | two question sets + scorer | questions → `benchmark/results/` |
+| – | [`benchmark/`](benchmark/README.md) | whole team | two question sets + scorer | questions → `benchmark/results/` |
 
 ```mermaid
-flowchart LR
-    AY["config/areas.yaml<br/>63 areas"] --> CP
-    subgraph CORPUS ["corpus container: 5 stages, daily"]
-        CP["select: hot projects<br/>by stars gained in 30 d"] --> IN["ingest: README,<br/>release notes, HN"] --> PR["process: clean,<br/>contract, metrics, drift,<br/>data version"] --> PB[publish] --> VF[verify]
+flowchart TB
+    classDef cfg fill:#e5e7eb,stroke:#6b7280,color:#111827
+    classDef svc fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef data fill:#fde68a,stroke:#d97706,color:#111827
+    classDef llm fill:#ede9fe,stroke:#7c3aed,color:#111827
+    classDef ui fill:#d1fae5,stroke:#059669,color:#111827
+    classDef box fill:#f8fafc,stroke:#94a3b8,color:#334155
+
+    AY[areas.yaml]:::cfg --> CORPUS
+    subgraph CORPUS ["corpus: once a day"]
+        direction LR
+        CP[select]:::svc --> IN[ingest]:::svc --> PR[process]:::svc --> PB[publish]:::svc --> VF[verify]:::svc
     end
-    PB --> DOCS[("data/docs.jsonl<br/>data/hot.json<br/>daily ledger")]
-    DY["config/domains.yaml"] --> CO
-    subgraph COLL ["collector container"]
-        CO["scheduler, then GitHub,<br/>HN and PyPI APIs"]
+    CORPUS --> DOCS[("docs.jsonl<br/>hot.json")]:::data
+    DY[domains.yaml]:::cfg --> CO[collector]:::svc --> DB[("fomo.duckdb")]:::data
+    DOCS --> RI[rag index]:::svc --> VDB[("vector_db")]:::data
+    subgraph API ["agent-api"]
+        direction LR
+        RT[retrieve]:::svc --> PL[plan]:::llm --> G[SQL guard]:::svc --> AN[answer]:::llm
     end
-    CO --> DB[("data/fomo.duckdb")]
-    DOCS --> RI["rag index:<br/>chunk + embed"] --> VDB[("data/vector_db<br/>Chroma")]
-    subgraph API ["agent-api container"]
-        Q["question + session"] --> RT[retrieve] --> LLM["plan: Gemini<br/>answer / partial / clarify / refuse"] --> G["SQL guard<br/>read-only, 1 retry"] --> ANS["answer: Gemini"] --> A[AgentResponse]
-        A -. "memory, 5 turns" .-> Q
-    end
-    DOCS --> RT
-    VDB -. "FOMO_RETRIEVER=rag" .-> RT
-    DB --> G
-    UI["frontend container"] -- "POST /ask" --> Q
-    B["benchmark/"] --> E["agent evaluate"] --> R["per-category scores"]
+    DOCS --> API
+    VDB -.-> API
+    DB --> API
+    UI[frontend]:::ui <--> API
+    DB --> EV[evaluate]:::svc --> RS[("results")]:::data
+    class CORPUS,API box
 ```
+
+Grey = config files, blue = containers, yellow = data under `data/`, purple = Gemini calls, green = the web page.
 
 ## Data versioning
 
