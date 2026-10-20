@@ -36,4 +36,16 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
 
 
 def data_window(con: duckdb.DuckDBPyConnection) -> tuple:
-    return con.execute("SELECT min(date), max(date) FROM repo_daily_metrics").fetchone()
+    """(start, end) of the data, (None, None) before the first collector run.
+
+    GitHub activity counts from the day at least half of the repos have data: the events
+    feed of a quiet repo can reach back years (pip's goes to 2022), and its oldest event
+    would otherwise make the whole database look years deep. PyPI downloads count from
+    their first day.
+    """
+    return con.execute("""
+        WITH firsts AS (SELECT min(date) AS d FROM repo_daily_metrics GROUP BY repo_id)
+        SELECT least((SELECT quantile_disc(d, 0.5) FROM firsts),
+                     (SELECT min(date) FROM pypi_daily_downloads)),
+               greatest((SELECT max(date) FROM repo_daily_metrics),
+                        (SELECT max(date) FROM pypi_daily_downloads))""").fetchone()
