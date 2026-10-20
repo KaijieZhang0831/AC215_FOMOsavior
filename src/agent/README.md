@@ -150,6 +150,21 @@ docker compose run --rm agent evaluate --agent workflow   # this agent
 docker compose run --rm agent evaluate --bench benchmark/questions_ms2_kaijie.json --agent workflow --judge
 ```
 
+## Latency and comparison with plain LLMs
+
+Every response carries `trace.steps_ms` (retrieve, schema, plan, retry, query, answer); the
+CLI prints it and `agent-api` logs one line per request. To compare the agent with plain
+models on the same questions:
+
+```bash
+uv run --project src/agent --group compare --env-file .env python -m agent compare \
+  --plain gemini,gemini_search,claude,openai
+```
+
+`gemini_search` is Gemini with Google Search grounding; `claude` uses `ANTHROPIC_API_KEY` or
+Claude on Vertex AI; `openai` needs `OPENAI_API_KEY`. Results from 2026-10-19 and what they
+show are in [`evidence/`](evidence/README.md).
+
 ## Files
 
 | File | Purpose |
