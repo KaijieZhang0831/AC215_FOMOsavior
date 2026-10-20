@@ -1,0 +1,29 @@
+{
+  "session_id": "959c546f62bf",
+  "question": "What's the most popular Python package manager?",
+  "behavior": "clarify",
+  "answer": "[fake LLM] Do you mean GitHub stars or PyPI downloads, and over what time window?",
+  "definition": "",
+  "sql": "",
+  "table": null,
+  "sources": [],
+  "data_window": {
+    "start": "2026-04-01",
+    "end": "2026-10-14"
+  },
+  "error": null,
+  "trace": {
+    "model": "fake",
+    "llm_calls": 1,
+    "sql_attempts": 0,
+    "retrieved_ids": [
+      "readme:astral-sh/uv",
+      "readme:pdm-project/pdm",
+      "readme:python-poetry/poetry",
+      "hn:fake-1",
+      "hn:fake-2"
+    ],
+    "retrieval_error": null,
+    "latency_ms": 11
+  }
+}

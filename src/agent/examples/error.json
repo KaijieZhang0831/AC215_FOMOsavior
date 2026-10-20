@@ -1,0 +1,25 @@
+{
+  "session_id": "3c0e48699d45",
+  "question": "Which repos have the most stars?",
+  "behavior": "error",
+  "answer": "Sorry, I couldn't answer that: LLM call failed: RuntimeError: GCP_PROJECT is not set (set it in .env, or use FOMO_LLM=gemini or FOMO_LLM=fake)",
+  "definition": "",
+  "sql": "",
+  "table": null,
+  "sources": [],
+  "data_window": {
+    "start": "2026-04-01",
+    "end": "2026-10-14"
+  },
+  "error": "LLM call failed: RuntimeError: GCP_PROJECT is not set (set it in .env, or use FOMO_LLM=gemini or FOMO_LLM=fake)",
+  "trace": {
+    "model": "gemini-2.5-flash",
+    "llm_calls": 1,
+    "sql_attempts": 0,
+    "retrieved_ids": [
+      "docs:stars-new"
+    ],
+    "retrieval_error": null,
+    "latency_ms": 537
+  }
+}

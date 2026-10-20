@@ -1,0 +1,86 @@
+[
+  {
+    "id": "readme:astral-sh/uv",
+    "source": "github_readme",
+    "title": "astral-sh/uv README",
+    "url": "https://github.com/astral-sh/uv",
+    "repo": "astral-sh/uv",
+    "text": "uv is a Python package and project manager written in Rust. It covers installing packages, locking dependencies, managing virtual environments and Python versions, and is built to be much faster than pip.",
+    "metadata": {"fake": true}
+  },
+  {
+    "id": "readme:python-poetry/poetry",
+    "source": "github_readme",
+    "title": "python-poetry/poetry README",
+    "url": "https://github.com/python-poetry/poetry",
+    "repo": "python-poetry/poetry",
+    "text": "Poetry manages Python dependencies and packaging. Projects declare dependencies in pyproject.toml and Poetry resolves them into a lock file for reproducible installs and builds.",
+    "metadata": {"fake": true}
+  },
+  {
+    "id": "readme:pdm-project/pdm",
+    "source": "github_readme",
+    "title": "pdm-project/pdm README",
+    "url": "https://github.com/pdm-project/pdm",
+    "repo": "pdm-project/pdm",
+    "text": "PDM is a Python package and dependency manager that follows the latest packaging standards, with a lock file, scripts and plugin support.",
+    "metadata": {"fake": true}
+  },
+  {
+    "id": "readme:surrealdb/surrealdb",
+    "source": "github_readme",
+    "title": "surrealdb/surrealdb README",
+    "url": "https://github.com/surrealdb/surrealdb",
+    "repo": "surrealdb/surrealdb",
+    "text": "SurrealDB is a multi-model database written in Rust that combines document, graph and relational queries behind one query language.",
+    "metadata": {"fake": true}
+  },
+  {
+    "id": "readme:tikv/tikv",
+    "source": "github_readme",
+    "title": "tikv/tikv README",
+    "url": "https://github.com/tikv/tikv",
+    "repo": "tikv/tikv",
+    "text": "TiKV is a distributed transactional key-value database written in Rust. It was first built as the storage layer for TiDB.",
+    "metadata": {"fake": true}
+  },
+  {
+    "id": "hn:fake-1",
+    "source": "hn_story",
+    "title": "Sample HN discussion about uv",
+    "url": "https://example.com/fake/hn/1",
+    "repo": "astral-sh/uv",
+    "text": "Sample Hacker News thread: commenters compare uv's install and lock speed with pip and Poetry, and discuss migrating existing projects to it.",
+    "metadata": {"fake": true, "score": 500, "posted_at": "2026-08-01"}
+  },
+  {
+    "id": "hn:fake-2",
+    "source": "hn_story",
+    "title": "Sample HN discussion about SurrealDB",
+    "url": "https://example.com/fake/hn/2",
+    "repo": "surrealdb/surrealdb",
+    "text": "Sample Hacker News thread: commenters discuss SurrealDB's query language and how it compares with PostgreSQL for small projects.",
+    "metadata": {"fake": true, "score": 250, "posted_at": "2026-09-20"}
+  },
+  {
+    "id": "docs:stars-new",
+    "source": "docs",
+    "title": "How stars_new is computed",
+    "text": "stars_new in repo_daily_metrics is the change in a repo's star count between two consecutive days we have snapshots for. Star history only starts on the day collection started, so long windows may not have data.",
+    "metadata": {"fake": true}
+  },
+  {
+    "id": "docs:pypi-break",
+    "source": "docs",
+    "title": "PyPI download counting change",
+    "text": "From 2026-08-24 PyPI stopped counting metadata requests as downloads. Download counts before and after that date are not comparable; compare windows that are both on the same side of the break.",
+    "metadata": {"fake": true}
+  },
+  {
+    "id": "docs:active-definition",
+    "source": "docs",
+    "title": "Suggested definition of an active project",
+    "text": "Unless the user defines it, an active project is one that is not archived and had at least one push in the past 30 days.",
+    "metadata": {"fake": true}
+  }
+]

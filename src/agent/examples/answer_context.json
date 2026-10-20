@@ -1,0 +1,39 @@
+{
+  "session_id": "2bf8c63a4e5b",
+  "question": "What is uv?",
+  "behavior": "answer",
+  "answer": "[fake LLM] uv is a Python package and project manager written in Rust. It covers installing packages, locking dependencies, managing virtual environments and Python versions, and is built to be much faster than pip.",
+  "definition": "",
+  "sql": "",
+  "table": null,
+  "sources": [
+    {
+      "id": "readme:astral-sh/uv",
+      "text": "uv is a Python package and project manager written in Rust. It covers installing packages, locking dependencies, managing virtual environments and Python versions, and is built to be much faster than pip.",
+      "source": "github_readme",
+      "title": "astral-sh/uv README",
+      "url": "https://github.com/astral-sh/uv",
+      "repo": "astral-sh/uv",
+      "score": 1.0,
+      "metadata": {
+        "fake": true
+      }
+    }
+  ],
+  "data_window": {
+    "start": "2026-04-01",
+    "end": "2026-10-14"
+  },
+  "error": null,
+  "trace": {
+    "model": "fake",
+    "llm_calls": 2,
+    "sql_attempts": 0,
+    "retrieved_ids": [
+      "readme:astral-sh/uv",
+      "hn:fake-1"
+    ],
+    "retrieval_error": null,
+    "latency_ms": 11
+  }
+}

@@ -1,0 +1,80 @@
+# Command menu for the corpus module (lecture 9 style). Run from src/corpus: `just` lists recipes.
+# Every recipe is also a plain command you can copy; just only gives them names.
+
+set positional-arguments
+
+compose := "docker compose --env-file ../../.env -f docker-compose.yml"
+
+[private]
+default:
+    @just --list --unsorted
+
+# install the locked environment
+[group('setup')]
+setup:
+    uv sync --locked --group dev --group dashboard
+
+# offline tests with coverage (fake GitHub / HN, temp DuckDB); extra words go to pytest, e.g. `just test -k drift`
+[group('test')]
+test *args:
+    uv run --locked pytest --cov=corpus --cov-report=term-missing "$@"
+
+# live smoke test: one real project into a temp database, verify, delete (~5 GitHub points)
+[group('test')]
+test-live:
+    uv run --locked python -m corpus selftest
+
+# the whole pipeline once, one container per stage: select -> ingest -> process -> publish -> verify
+[group('pipeline')]
+run:
+    {{ compose }} --profile pipeline up --abort-on-container-exit --exit-code-from verify
+    {{ compose }} --profile pipeline rm -f
+
+# the unattended daily loop (+ dashboard), survives reboots
+[group('pipeline')]
+daemon:
+    {{ compose }} --profile daemon --profile dashboard up -d --build
+
+# stop daemon and dashboard; data is kept
+[group('pipeline')]
+down:
+    {{ compose }} --profile daemon --profile dashboard --profile pipeline down
+
+# one stage by name: select | ingest | process | publish | check | metrics | snapshot | status
+[group('pipeline')]
+stage name *args:
+    {{ compose }} run --rm corpus "$@"
+
+# latest pipeline metrics (coverage, balance, drift, cost)
+[group('data')]
+metrics:
+    {{ compose }} run --rm corpus metrics
+
+# current data version + the DVC commands to pin it
+[group('data')]
+snapshot:
+    {{ compose }} run --rm corpus snapshot
+
+# pin the published files with DVC and tag git with the data version (needs `dvc init` done once at the repo root);
+# the daemon does the same at the end of every cycle when CORPUS_DVC=1
+[group('data')]
+dvc-snapshot:
+    uv run --locked --group dvc python -m corpus pin --repo ../..
+
+# one-time DVC setup at the repo root: `just dvc-init gs://<bucket>/dvc`
+[group('data')]
+dvc-init remote:
+    #!/usr/bin/env sh
+    set -e
+    cd ../..
+    uv run --project src/corpus --group dvc dvc init
+    uv run --project src/corpus --group dvc dvc remote add -d corpus {{ remote }}
+    git add .dvc .dvcignore && git commit -m "dvc: init, remote {{ remote }}"
+
+# documents for the RAG team: `just export` (all) or `just export 2026-10-15` (changes since)
+[group('data')]
+export since="":
+    #!/usr/bin/env sh
+    set -e
+    if [ -n "{{ since }}" ]; then {{ compose }} run --rm corpus export --out "data/docs_since_{{ since }}.jsonl" --since "{{ since }}"; \
+    else {{ compose }} run --rm corpus export --out data/docs.jsonl; fi

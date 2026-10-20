@@ -3,70 +3,16 @@
 Builds a small synthetic snapshot with the collector's schema, so every gold SQL
 in the benchmark actually runs. No network or LLM credentials needed.
 """
-import copy
 import json
-from datetime import date, timedelta
-from pathlib import Path
+from datetime import date
 
-import duckdb
 import pytest
 
 from agent import sqlguard
 from agent.baseline import answer
 from agent.evaluate import evaluate, fill_expected, rows_match
 
-ROOT = Path(__file__).resolve().parents[3]
-SCHEMA = ROOT / "src/collector/collector/schema.sql"
-BENCH = ROOT / "benchmark/questions_ms2.json"
-
-
-@pytest.fixture(scope="module")
-def db_path(tmp_path_factory):
-    p = tmp_path_factory.mktemp("db") / "fomo.duckdb"
-    con = duckdb.connect(str(p))
-    con.execute(SCHEMA.read_text())
-    repos = [(1, "astral-sh/uv", "python-packaging", "2023-10-01"),
-             (2, "python-poetry/poetry", "python-packaging", "2018-02-28"),
-             (3, "pdm-project/pdm", "python-packaging", "2019-12-27"),
-             (10, "surrealdb/surrealdb", "rust-database", "2021-08-01"),
-             (11, "tikv/tikv", "rust-database", "2016-01-01"),
-             (12, "new/rustdb", "rust-database", "2026-03-01"),
-             (13, "old/deaddb", "rust-database", "2019-01-01")]
-    for rid, name, dom, created in repos:
-        con.execute("INSERT INTO repo_meta VALUES (?, ?, ?, 'Rust', ?, now())", [rid, name, dom, created])
-    start = date(2026, 4, 1)
-    for d in range(197):  # 2026-04-01 .. 2026-10-14
-        day = start + timedelta(days=d)
-        for rid, *_ in repos:
-            stars = 1000 * rid + d * (rid % 5 + 1)
-            con.execute("INSERT INTO repo_snapshots VALUES (?, CAST(? AS TIMESTAMP) + INTERVAL 12 HOUR, ?, ?, 0, ?, NULL)",
-                        [rid, day, stars, stars // 10, rid == 13])
-            if rid != 13 and d % (rid % 3 + 1) == 0:
-                con.execute("INSERT INTO repo_events VALUES (?, ?, 'PushEvent', NULL, NULL, ?)", [f"p{rid}-{d}", rid, day])
-            if rid in (1, 2, 3) and d % 7 == rid:
-                con.execute("INSERT INTO repo_events VALUES (?, ?, 'PullRequestEvent', 'closed', true, ?)", [f"m{rid}-{d}", rid, day])
-            if rid in (1, 10) and d % 30 == 5:
-                con.execute("INSERT INTO repo_events VALUES (?, ?, 'ReleaseEvent', 'published', NULL, ?)", [f"r{rid}-{d}", rid, day])
-        for pkg, rid in [("uv", 1), ("poetry", 2), ("pdm", 3)]:
-            con.execute("INSERT OR IGNORE INTO packages VALUES (?, ?)", [pkg, rid])
-            con.execute("INSERT INTO pypi_daily_downloads VALUES (?, ?, ?)", [pkg, day, 10000 * rid + d])
-    for sid, rid, score, day in [(100, 10, 250, "2026-09-20"), (101, 11, 80, "2026-10-01"),
-                                 (102, 1, 500, "2026-08-01"), (103, 2, 120, "2026-09-01")]:
-        con.execute("INSERT INTO hn_stories VALUES (?, ?, 't', 'u', ?, 10, ?, now())", [sid, rid, score, day])
-    con.close()
-    return p
-
-
-@pytest.fixture
-def con(db_path):
-    c = sqlguard.connect_readonly(db_path)
-    yield c
-    c.close()
-
-
-@pytest.fixture
-def bench():
-    return copy.deepcopy(json.loads(BENCH.read_text()))
+# fixtures db_path, con and bench live in conftest.py
 
 
 # ---------- guard ----------
@@ -100,7 +46,7 @@ def test_rows_match_ignores_extra_columns_and_order():
 
 def test_all_gold_sql_runs_and_gold_agent_scores_100(con, bench):
     n = fill_expected(bench, con)
-    assert n == 19
+    assert n == 24
     report = evaluate(bench, con, agent="gold")
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong

@@ -1,0 +1,5 @@
+stage     started_at           finished_at          visited  points  new   changed  data_version
+select    2026-10-20 19:13:34  2026-10-20 19:14:23       12      34     0        0  None
+ingest    2026-10-20 19:14:24  2026-10-20 19:14:53       12      32   656        0  None
+process   2026-10-20 19:14:54  2026-10-20 19:14:56        0       0     0        0  5bf828e5418f2db4
+publish   2026-10-20 19:14:56  2026-10-20 19:14:57        0       0     0        0  5bf828e5418f2db4

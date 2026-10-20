@@ -2,10 +2,15 @@
 secrets/*
 !secrets/README.md
 .env
+# local Docker Compose overrides (e.g. your own gcloud ADC mount)
+docker-compose.override.yml
+docker-compose.override.yaml
 
-# data is versioned with DVC, not git
+# data is versioned with DVC, not git (the small .dvc pointer files are what git keeps)
 data/*
 !data/.gitkeep
+!data/*.dvc
+!data/.gitignore
 *.duckdb
 *.duckdb.wal
 
@@ -21,3 +26,6 @@ __pycache__/
 
 src/rag/vector_db/
 src/rag/.venv/
+#frontend
+node_modules/
+dist/

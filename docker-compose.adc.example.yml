@@ -1,0 +1,30 @@
+# Template: let the agent container use YOUR gcloud Application Default Credentials (ADC)
+# instead of a service-account key. Compose never loads this file by itself.
+#
+# One-time setup per person (details: README, "Vertex AI authentication (ADC)"):
+#   1. gcloud auth application-default login
+#   2. copy this file to docker-compose.override.yml, which is git-ignored and loaded
+#      automatically by Compose; make any local changes there, not here:
+#        Windows PowerShell:  Copy-Item docker-compose.adc.example.yml docker-compose.override.yml
+#        macOS / Linux:       cp docker-compose.adc.example.yml docker-compose.override.yml
+#   3. on macOS / Linux, swap the two `source:` lines below
+#
+# Only the single ADC file is mounted, read-only, and only into the agent and agent-api
+# (same image): the collector never sees it. The file holds a refresh token for your Google
+# account, so never print, copy or commit it.
+services:
+  agent: &adc
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcloud/application_default_credentials.json
+    volumes:
+      - type: bind
+        # Windows: APPDATA is set by Windows itself (C:\Users\<you>\AppData\Roaming)
+        source: ${APPDATA}/gcloud/application_default_credentials.json
+        # macOS / Linux:
+        # source: ${HOME}/.config/gcloud/application_default_credentials.json
+        target: /gcloud/application_default_credentials.json
+        read_only: true
+        bind:
+          create_host_path: false   # fail clearly instead of creating an empty folder if you haven't logged in yet
+
+  agent-api: *adc   # the HTTP API for the frontend signs in the same way

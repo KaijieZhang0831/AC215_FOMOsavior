@@ -1,0 +1,14 @@
+postcheck  ok  coverage.readme                12/12 tracked projects have a README (100%)
+postcheck  ok  cursor.order                   0 cursors due before their last run
+postcheck  ok  doc.cleaned                    0 docs still contain HTML tags/comments
+postcheck  ok  doc.has_repo_and_area          0 docs without repo_id or area
+postcheck  ok  doc.hash_matches_text          0 docs whose hash does not match their text
+postcheck  ok  doc.min_length                 0 current docs shorter than 80 chars
+postcheck  ok  doc.no_future_timestamps       0 docs dated in the future
+postcheck  ok  doc.one_current_version        0 doc_ids with two current versions
+postcheck  ok  doc.version_order              0 versions closed before they opened
+postcheck  ok  rank.has_hot                   12 hot/seed projects
+postcheck  ok  rank.retention                 0 retained rows older than 365 d
+postcheck  ok  rank.top_n                     0 areas exceed top 20
+postcheck  ok  rank.velocity_measured         0 hot projects without a 30-day star count
+postcheck  ok  run.no_error                   
