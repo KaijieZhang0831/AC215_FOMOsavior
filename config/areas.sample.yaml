@@ -1,0 +1,13 @@
+# Small sample input for an end-to-end run of the corpus pipeline (two areas, top 5 projects each).
+# Used by:  FOMO_AREAS=src/corpus/examples/areas.sample.yaml FOMO_CORPUS_DB_PATH=data/sample/corpus.duckdb <pipeline command>
+# The real configuration is config/areas.yaml (63 areas); this file only differs in size.
+areas:
+  rl-embodied:
+    description: Reinforcement learning and embodied AI - RL libraries, robot learning, simulators, imitation learning
+    topics: [reinforcement-learning, robot-learning, embodied-ai]
+    seeds: [huggingface/lerobot]
+
+  llm-inference:
+    description: Running and serving LLMs - inference engines, local runtimes, quantization, model servers
+    topics: [llm-inference, llm-serving, local-llm]
+    seeds: [ggml-org/llama.cpp]
