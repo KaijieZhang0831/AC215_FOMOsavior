@@ -80,26 +80,26 @@ To work on the agent, API or frontend without any keys or collected data, use th
 
 ```mermaid
 flowchart LR
-    AY[config/areas.yaml<br/>63 areas] --> CP
-    subgraph corpus container, 5 stages, daily
-        CP[select: hot projects<br/>by stars gained in 30 d] --> IN[ingest: README,<br/>release notes, HN] --> PR[process: clean,<br/>contract, metrics, drift,<br/>data version] --> PB[publish] --> VF[verify]
+    AY["config/areas.yaml<br/>63 areas"] --> CP
+    subgraph CORPUS ["corpus container: 5 stages, daily"]
+        CP["select: hot projects<br/>by stars gained in 30 d"] --> IN["ingest: README,<br/>release notes, HN"] --> PR["process: clean,<br/>contract, metrics, drift,<br/>data version"] --> PB[publish] --> VF[verify]
     end
-    PB --> DOCS[(data/docs.jsonl<br/>data/hot.json<br/>daily ledger)]
-    DY[config/domains.yaml] --> CO
-    subgraph collector container
-        CO[scheduler -> GitHub,<br/>HN, PyPI]
+    PB --> DOCS[("data/docs.jsonl<br/>data/hot.json<br/>daily ledger")]
+    DY["config/domains.yaml"] --> CO
+    subgraph COLL ["collector container"]
+        CO["scheduler, then GitHub,<br/>HN and PyPI APIs"]
     end
-    CO --> DB[(data/fomo.duckdb)]
-    DOCS --> RI[rag index:<br/>chunk + embed] --> VDB[(data/vector_db<br/>Chroma)]
-    subgraph agent-api container
-        Q[question + session] --> RT[retrieve] --> LLM[plan: Gemini<br/>answer / partial / clarify / refuse] --> G[SQL guard<br/>read-only, 1 retry] --> ANS[answer: Gemini] --> A[AgentResponse]
-        A -. memory, 5 turns .-> Q
+    CO --> DB[("data/fomo.duckdb")]
+    DOCS --> RI["rag index:<br/>chunk + embed"] --> VDB[("data/vector_db<br/>Chroma")]
+    subgraph API ["agent-api container"]
+        Q["question + session"] --> RT[retrieve] --> LLM["plan: Gemini<br/>answer / partial / clarify / refuse"] --> G["SQL guard<br/>read-only, 1 retry"] --> ANS["answer: Gemini"] --> A[AgentResponse]
+        A -. "memory, 5 turns" .-> Q
     end
     DOCS --> RT
-    VDB -. FOMO_RETRIEVER=rag .-> RT
+    VDB -. "FOMO_RETRIEVER=rag" .-> RT
     DB --> G
-    UI[frontend container] -- POST /ask --> Q
-    B[benchmark/] --> E[agent evaluate] --> R[per-category scores]
+    UI["frontend container"] -- "POST /ask" --> Q
+    B["benchmark/"] --> E["agent evaluate"] --> R["per-category scores"]
 ```
 
 DuckDB allows one writer per file: the corpus and the collector each own a file, run and exit; `agent-api` opens `fomo.duckdb` read-only only while answering a request.
@@ -125,7 +125,27 @@ Snapshots live under `data/` (git-ignored). To keep them in a bucket: `dvc init 
 | agent: sample `AgentResponse` per behavior; latency per step and comparison with plain / search-grounded Gemini | [`src/agent/examples/`](src/agent/examples/), [`src/agent/evidence/`](src/agent/evidence/README.md) |
 | frontend: how each behavior is rendered | [`src/frontend/README.md`](src/frontend/README.md) |
 | benchmark reports | `benchmark/results/` (git-ignored; produced by `agent evaluate` and `agent compare`) |
-| stack running on the GCP VM | `slides/` (screenshots) |
+| stack running on the GCP VM | `slides/vm/` (instance list, `docker compose ps`) |
+| app mock-up / wireframe (Milestone 1, refined) and the working skeleton | `slides/` (wireframe), `src/frontend/` (skeleton over `POST /ask`) |
+
+## Deployment: GCP VM
+
+The stack runs unchanged on one Compute Engine VM (Milestone 2: screenshot of the running instance and `docker compose ps` in `slides/vm/`).
+
+```bash
+# 1. VM: Compute Engine -> Create instance: e2-medium, Debian 12, 30 GB disk, region us-east1, allow HTTP
+# 2. on the VM (SSH from the console):
+curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
+git clone -b milestone2 https://github.com/KaijieZhang0831/FOMOsavior.git && cd FOMOsavior
+cp .env.example .env && nano .env        # GITHUB_TOKEN; FOMO_LLM=fake until Vertex AI is enabled for the VM
+SAMPLE=1 ./scripts/run_all.sh            # the whole pipeline on the sample, then API + web app
+./scripts/corpus_up.sh                   # the 24 h corpus daemon + dashboard (loopback only)
+docker compose ps                        # <- screenshot
+# 3. reach the web app / API / dashboard from your laptop through an SSH tunnel (nothing is exposed publicly):
+gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501
+```
+
+Credentials on the VM: the GitHub token is in the VM's `.env` only; for Gemini, enable the Vertex AI API, give the VM's service account `roles/aiplatform.user`, set `GCP_PROJECT` and `FOMO_LLM=vertex` in `.env` (no key file: the Google client libraries use the VM identity). To pull prebuilt images instead of building on the VM, push them to Artifact Registry and set `CORPUS_IMAGE` (corpus) in `.env`.
 
 ## Credentials
 
