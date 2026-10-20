@@ -1,0 +1,6 @@
+# test and tooling artifacts of this module
+.hypothesis/
+.coverage
+.pytest_cache/
+__pycache__/
+.venv/

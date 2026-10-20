@@ -6,9 +6,11 @@ secrets/*
 docker-compose.override.yml
 docker-compose.override.yaml
 
-# data is versioned with DVC, not git
+# data is versioned with DVC, not git (the small .dvc pointer files are what git keeps)
 data/*
 !data/.gitkeep
+!data/*.dvc
+!data/.gitignore
 *.duckdb
 *.duckdb.wal
 

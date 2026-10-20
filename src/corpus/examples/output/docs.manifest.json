@@ -1,0 +1,17 @@
+{
+ "contract_invalid": 0,
+ "data_version": "5bf828e5418f2db4",
+ "docs_jsonl_sha256": "33390bb98d391702de1b7f493d1ee6ec25b8c4f9b603ea0f221d0ec5afa2eafb",
+ "files": {
+  "2026-10-20": {
+   "bytes": 1117085,
+   "contract_invalid": 0,
+   "key": "656|2026-10-20 19:14:24",
+   "n_rows": 656,
+   "sha256": "b7beee14f7e10386f2ce86ebfea2443524bb77bef4651fffd12a6bd44740c632"
+  }
+ },
+ "generated_at": "2026-10-20 15:14:56",
+ "layout": "data/docs/<day>.jsonl.gz = versions first observed that day + tombstones; current = latest event per doc_id",
+ "n_docs": 656
+}

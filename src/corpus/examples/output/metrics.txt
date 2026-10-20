@@ -1,0 +1,15 @@
+WARN  balance.max_area_share                   0.7546  <= 0.2
+ok    balance.areas_below_10_docs                   0  <= 0
+ok    balance.entropy                          0.8039  >= 0.8
+ok    coverage.readme_share                         1  >= 0.9
+ok    coverage.release_share                        1  >= 0.5
+ok    freshness.state_checked_48h_share             1  >= 0.95
+ok    quality.contract_invalid                      0  <= 0
+ok    quality.duplicate_current                     0  <= 0
+ok    quality.html_residue_rate                     0  <= 0.001
+ok    selection.burst_share                         0  <= 0.1
+info  coverage.hn_share                        0.1667  
+info  freshness.median_doc_age_days                 0  
+info  quality.versions_per_doc                      1  
+info  selection.hot_projects                       12  
+info  volume.current_docs                         656  
