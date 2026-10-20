@@ -46,7 +46,7 @@ def test_rows_match_ignores_extra_columns_and_order():
 
 def test_all_gold_sql_runs_and_gold_agent_scores_100(con, bench):
     n = fill_expected(bench, con)
-    assert n == 19
+    assert n == 24
     report = evaluate(bench, con, agent="gold")
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong

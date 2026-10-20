@@ -148,7 +148,7 @@ Repos are keyed by GitHub `repo_id`, so renames and transfers don't split histor
 
 ## Benchmark
 
-`benchmark/questions_ms2.json` — 21 questions, 3 per category: ranking/growth, activity, time-window comparison, cross-source, ambiguous (→ clarify), unanswerable (→ refuse), data-break. Each item stores the question, category, expected behavior, metric definition, gold SQL, expected result, snapshot date and `verified_by`.
+`benchmark/questions_ms2.json` — 26 questions in 8 categories: ranking/growth, activity, time-window comparison, cross-source, domain overview, ambiguous (→ clarify), unanswerable (→ refuse), data-break. Each item stores the question, category, expected behavior, metric definition, gold SQL, expected result, snapshot date and `verified_by`.
 
 Workflow:
 
