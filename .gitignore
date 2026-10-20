@@ -24,6 +24,8 @@ __pycache__/
 .venv/
 .pytest_cache/
 
+src/rag/vector_db/
+src/rag/.venv/
 #frontend
 node_modules/
 dist/
