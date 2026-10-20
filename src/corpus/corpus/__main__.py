@@ -1,13 +1,19 @@
-"""Corpus CLI.
+"""Corpus CLI. One command per pipeline stage, plus the unattended loop.
 
-  python -m corpus daemon                    the unattended loop: preflight -> rank -> run -> postcheck, once a day
-  python -m corpus check                     run the built-in checks now (--preflight / --post to pick one)
-  python -m corpus selftest [--repo o/n]     live smoke test: fetch one real project into a temp DB, verify, delete
-  python -m corpus rank                      rank today's hot projects per area -> area_member
-  python -m corpus run [--all]               fetch README / releases / HN for every tracked project that is due
+  python -m corpus select                    stage 1: which projects each area follows today (daily)
+  python -m corpus ingest [--all]            stage 2: fetch README / release notes / HN for every tracked project that is due
+  python -m corpus process                   stage 3: re-apply cleaning rules, validate the contract, metrics + drift, stamp a data version
+  python -m corpus publish                   stage 4: write docs.jsonl, hot.json, dashboard.json (+ docs.manifest.json)
+  python -m corpus daemon                    the unattended loop: preflight -> select -> ingest -> process -> postcheck -> publish, daily
+  python -m corpus check                     run the built-in checks now (--preflight / --post)
+  python -m corpus selftest [--repo o/n]     live smoke test: one real project into a temp DB, verify, delete
+  python -m corpus metrics                   print the latest metrics
+  python -m corpus snapshot                  print the current data version and the DVC commands to pin it
+  python -m corpus pin                       run them: dvc add + push, git commit + tag corpus_<version> (daemon does this with CORPUS_DVC=1)
   python -m corpus status                    hot lists, counts, last runs, coverage gaps
-  python -m corpus export --out docs.jsonl   current documents as JSONL (what the RAG layer reads)
+  python -m corpus export --out docs.jsonl   current documents as JSONL (--since for increments)
   python -m corpus export-areas --out f.yaml tracked projects per area in domains.yaml format (for the collector)
+  (rank = select, run = ingest, kept as aliases)
 
 Logs go to stdout and to <data dir>/logs/corpus.log (rotated, 10 MB x 5).
 """
@@ -20,23 +26,25 @@ import os
 import sys
 import time
 import uuid
-from datetime import timedelta
 from logging.handlers import RotatingFileHandler
 
 import yaml
 
 from . import db
+from . import metrics as metrics_mod
 from .checks import postcheck, preflight, record
 from .client import BudgetExhausted, Client, utcnow
 from .config import load_areas
 from .pipeline import SOURCES, run_all
-from .rank import members, rank_areas
 from .publish import publish
+from .rank import members, rank_areas
 from .selftest import selftest
+from .stages import process
 from .store import Counts
+from .versioning import compute_version, current_version, dvc_hint, pin_with_dvc
 
 log = logging.getLogger("corpus")
-RANK_MIN_GAP_H = 20          # a restarted daemon must not re-rank (and re-spend points) within the same day
+RANK_MIN_GAP_H = 20          # a restarted daemon must not re-select (and re-spend points) within the same day
 PUBLISH_EVERY_S = 900        # during a long fetch, republish the readers' files every 15 min
 
 
@@ -59,10 +67,12 @@ def setup_logging() -> None:
         log.warning("file logging disabled: %r", e)
 
 
-def _log_run(con, run_id, kind, started, visited, client, total, error):
-    con.execute("INSERT INTO ingest_run VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [run_id, kind, started, utcnow(), visited, client.calls, client.quota_used,
-                 total["new"], total["changed"], total["unchanged"], error])
+def _log_run(con, run_id, kind, started, visited, client, total, error, data_version=None):
+    con.execute(
+        "INSERT INTO ingest_run (run_id, kind, started_at, finished_at, repos_visited, api_calls, quota_used, "
+        "n_docs_new, n_docs_changed, n_docs_unchanged, error, data_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [run_id, kind, started, utcnow(), visited, client.calls if client else 0, client.quota_used if client else 0,
+         total["new"], total["changed"], total["unchanged"], error, data_version or current_version(con)])
 
 
 def _publish(con) -> None:
@@ -76,7 +86,9 @@ def _budget(args, env, default) -> int:
     return int(getattr(args, "budget", None) or os.environ.get(env, default))
 
 
-def cmd_rank(args, con=None) -> int:
+# ---------- stages ----------
+
+def cmd_select(args, con=None) -> int:
     own = con is None
     con = con or db.connect()
     areas = load_areas()
@@ -86,28 +98,28 @@ def cmd_rank(args, con=None) -> int:
     run_id, started = uuid.uuid4().hex[:12], utcnow()
     client = Client(con, budget=_budget(args, "CORPUS_RANK_BUDGET", 3500), keep_raw=False)
     error, summary = None, {}
-    log.info("rank %s: %d areas, top %d each, pool %d", run_id, len(areas), args.top, args.pool)
+    log.info("select %s: %d areas, top %d each, pool %d", run_id, len(areas), args.top, args.pool)
     try:
         summary = rank_areas(con, client, areas, utcnow(), top_n=args.top, pool=args.pool, log=log.info)
     except BudgetExhausted as e:
         error = str(e)
-        log.warning("rank stopped: %s", e)
-    _log_run(con, run_id, "rank", started, sum(summary.values()), client, Counts(), error)
+        log.warning("select stopped: %s", e)
+    _log_run(con, run_id, "select", started, sum(summary.values()), client, Counts(), error)
     _publish(con)
-    log.info("rank done: %d projects tracked, %d requests (%d points), waited %.0f s for rate limits",
+    log.info("select done: %d projects tracked, %d requests (%d points), waited %.0f s for rate limits",
              len(members(con, areas)), client.calls, client.quota_used, client.waited_s)
     if own:
         con.close()
     return 0
 
 
-def cmd_run(args, con=None) -> int:
+def cmd_ingest(args, con=None) -> int:
     own = con is None
     con = con or db.connect()
     areas = load_areas()
     names = members(con, areas)
     if not names:
-        log.error("no tracked projects yet: run `corpus rank` first")
+        log.error("no tracked projects yet: run `corpus select` first")
         if own:
             con.close()
         return 1
@@ -115,7 +127,7 @@ def cmd_run(args, con=None) -> int:
     run_id, started = uuid.uuid4().hex[:12], utcnow()
     client = Client(con, budget=_budget(args, "CORPUS_RUN_BUDGET", 4000), keep_raw=not args.no_raw)
     total, visited, error = Counts(), 0, None
-    log.info("run %s: %d projects, sources %s, budget %d", run_id, len(names), ",".join(sources), client.budget)
+    log.info("ingest %s: %d projects, sources %s, budget %d", run_id, len(names), ",".join(sources), client.budget)
     _publish(con)
     last_pub = time.monotonic()
 
@@ -129,16 +141,119 @@ def cmd_run(args, con=None) -> int:
         total, visited = run_all(con, client, names, utcnow(), sources, args.all, log=log.info, on_progress=progress)
     except BudgetExhausted as e:
         error = str(e)
-        log.warning("run stopped: %s (cursors keep the progress; the next cycle continues)", e)
-    _log_run(con, run_id, "fetch", started, visited, client, total, error)
+        log.warning("ingest stopped: %s (cursors keep the progress; the next cycle continues)", e)
+    _log_run(con, run_id, "ingest", started, visited, client, total, error)
     _publish(con)
-    log.info("run done: %d projects, %d requests (%d points), docs +%d ~%d =%d, rate limit left %s, waited %.0f s",
+    log.info("ingest done: %d projects, %d requests (%d points), docs +%d ~%d =%d, rate limit left %s, waited %.0f s",
              visited, client.calls, client.quota_used, total["new"], total["changed"], total["unchanged"],
              client.rate_limit_left, client.waited_s)
     if own:
         con.close()
     return 0
 
+
+def cmd_process(args, con=None) -> int:
+    own = con is None
+    con = con or db.connect()
+    run_id, started = uuid.uuid4().hex[:12], utcnow()
+    log.info("process %s", run_id)
+    res = process(con, run_id, db.DB_PATH.parent)
+    counts = Counts()
+    counts["changed"], counts["unchanged"] = res["changed"], res["unchanged"]
+    _log_run(con, run_id, "process", started, 0, None, counts, None, res["version"])
+    bad = [m for m in res["metrics"] if m.ok is False and m.severity == "error"]
+    if own:
+        con.close()
+    return 1 if bad or res["contract_invalid"] else 0
+
+
+def cmd_publish(args, con=None) -> int:
+    own = con is None
+    con = con or db.connect()
+    run_id, started = uuid.uuid4().hex[:12], utcnow()
+    publish(con, db.DB_PATH.parent)
+    _log_run(con, run_id, "publish", started, 0, None, Counts(), None)
+    if own:
+        con.close()
+    return 0
+
+
+# ---------- loop ----------
+
+def _last_select_age_h(con) -> float | None:
+    row = con.execute("SELECT max(finished_at) FROM ingest_run WHERE kind IN ('select', 'rank') AND error IS NULL").fetchone()
+    return None if not row or row[0] is None else (utcnow() - row[0]).total_seconds() / 3600
+
+
+def cycle(args) -> bool:
+    """One unattended cycle. Returns True when every error-severity check passed."""
+    con = db.connect()
+    run_id = "cycle-" + uuid.uuid4().hex[:8]
+    try:
+        areas = load_areas()
+        client = Client(con, budget=10, keep_raw=False)
+        if not record(con, run_id, preflight(con, client, areas, db.DB_PATH), "preflight"):
+            log.error("preflight failed; skipping this cycle")
+            return False
+        age = _last_select_age_h(con)
+        if args.force_rank or age is None or age >= RANK_MIN_GAP_H:
+            cmd_select(args, con)
+        else:
+            log.info("select skipped: last successful select %.1f h ago", age)
+        cmd_ingest(args, con)
+        cmd_process(args, con)
+        ok = record(con, run_id, postcheck(con, top_n=args.top), "postcheck")
+        _publish(con)
+        _pin(con)
+        return ok
+    finally:
+        con.close()
+
+
+def _pin(con) -> None:
+    """End of a cycle: pin the published files with DVC + git when CORPUS_DVC=1 (every cycle = one dataset version)."""
+    if os.environ.get("CORPUS_DVC", "0") != "1":
+        return
+    version = current_version(con)
+    if not version:
+        return
+    repo_root = os.environ.get("CORPUS_REPO", str(db.DB_PATH.parent.parent))
+    res = pin_with_dvc(repo_root, version, git_push=os.environ.get("CORPUS_DVC_GIT_PUSH", "0") == "1")
+    (log.info if res["status"] == "ok" else log.warning)("dvc pin %s: %s", res["status"], res["detail"])
+
+
+def cmd_pin(args) -> int:
+    con = db.connect()
+    version = current_version(con)
+    con.close()
+    if not version:
+        print("no data version yet: run `corpus process` first")
+        return 1
+    res = pin_with_dvc(args.repo, version, push_data=not args.no_push, git_push=args.git_push)
+    print(f"{res['status']}: {res['detail']}")
+    return 0 if res["status"] != "failed" else 1
+
+
+def cmd_daemon(args) -> int:
+    """preflight -> select -> ingest -> process -> postcheck -> publish, then sleep until the next cycle. Forever."""
+    interval = float(args.interval_hours) * 3600
+    runs = 0
+    while True:
+        started = time.monotonic()
+        try:
+            ok = cycle(args)
+            log.info("cycle %d finished in %.0f s, checks %s", runs + 1, time.monotonic() - started, "ok" if ok else "with failures")
+        except Exception as e:  # noqa: BLE001 - a failed cycle must not kill the loop
+            log.exception("cycle failed: %r", e)
+        runs += 1
+        if args.max_runs and runs >= args.max_runs:
+            return 0
+        wait = max(interval - (time.monotonic() - started), 60)
+        log.info("next cycle in %.1f h", wait / 3600)
+        time.sleep(wait)
+
+
+# ---------- inspection ----------
 
 def cmd_check(args) -> int:
     con = db.connect()
@@ -158,54 +273,28 @@ def cmd_selftest(args) -> int:
     return 0 if selftest(args.repo, keep=args.keep) else 1
 
 
-def _last_rank_age_h(con) -> float | None:
-    row = con.execute("SELECT max(finished_at) FROM ingest_run WHERE kind = 'rank' AND error IS NULL").fetchone()
-    return None if not row or row[0] is None else (utcnow() - row[0]).total_seconds() / 3600
-
-
-def cycle(args) -> bool:
-    """One unattended cycle. Returns True when every error-severity check passed."""
+def cmd_metrics(_args) -> int:
     con = db.connect()
-    run_id = "cycle-" + uuid.uuid4().hex[:8]
-    try:
-        areas = load_areas()
-        client = Client(con, budget=10, keep_raw=False)
-        if not record(con, run_id, preflight(con, client, areas, db.DB_PATH), "preflight"):
-            log.error("preflight failed; skipping this cycle")
-            return False
-        age = _last_rank_age_h(con)
-        if args.force_rank or age is None or age >= RANK_MIN_GAP_H:
-            cmd_rank(args, con)
-        else:
-            log.info("rank skipped: last successful rank %.1f h ago", age)
-        cmd_run(args, con)
-        ok = record(con, run_id, postcheck(con, top_n=args.top), "postcheck")
-        _publish(con)
-        return ok
-    finally:
-        con.close()
+    rows = con.execute("""SELECT name, value, target, ok, severity FROM metric
+                          WHERE measured_at = (SELECT max(measured_at) FROM metric) ORDER BY ok NULLS LAST, name""").fetchall()
+    if not rows:
+        print("no metrics yet: run `corpus process`")
+    for name, value, target, ok, sev in rows:
+        flag = "ok " if ok else ("FAIL" if ok is False and sev == "error" else "WARN" if ok is False else "    ")
+        print(f"{flag:<5} {name:<36} {value if value is None else f'{value:.4g}':>10}  {target or ''}")
+    con.close()
+    return 0
 
 
-def cmd_daemon(args) -> int:
-    """preflight -> rank -> run -> postcheck, then sleep until the next cycle. Forever.
-
-    A failed step is logged and the loop continues; nothing is ever deleted.
-    """
-    interval = float(args.interval_hours) * 3600
-    runs = 0
-    while True:
-        started = time.monotonic()
-        try:
-            ok = cycle(args)
-            log.info("cycle %d finished in %.0f s, checks %s", runs + 1, time.monotonic() - started, "ok" if ok else "with failures")
-        except Exception as e:  # noqa: BLE001 - a failed cycle must not kill the loop
-            log.exception("cycle failed: %r", e)
-        runs += 1
-        if args.max_runs and runs >= args.max_runs:
-            return 0
-        wait = max(interval - (time.monotonic() - started), 60)
-        log.info("next cycle in %.1f h", wait / 3600)
-        time.sleep(wait)
+def cmd_snapshot(_args) -> int:
+    con = db.connect()
+    info = compute_version(con)
+    stored = current_version(con)
+    print(f"data version {info['version']}  ({info['n_docs']} docs, {info['n_projects']} projects)"
+          + ("" if stored == info["version"] else f"  [not yet recorded: last recorded {stored}; run `corpus process`]"))
+    print(dvc_hint(info["version"]))
+    con.close()
+    return 0
 
 
 def cmd_status(args) -> int:
@@ -221,12 +310,12 @@ def cmd_status(args) -> int:
             print(f"    {str(rank or 'seed'):>4}  {repo:<42} {stars or 0:>7}  +{s30 or 0:<5} {'BURST' if burst else ''}")
     n_hot = con.execute("SELECT count(*) FROM area_member WHERE status IN ('hot','seed')").fetchone()[0]
     n_ret = con.execute("SELECT count(*) FROM area_member WHERE status = 'retained'").fetchone()[0]
-    print(f"\n{n_hot} hot/seed + {n_ret} retained projects tracked")
-    for t in ["raw_fetch", "doc", "doc_current", "source_cursor", "ingest_run", "health_check"]:
+    print(f"\n{n_hot} hot/seed + {n_ret} retained projects tracked; data version {current_version(con)}")
+    for t in ["raw_fetch", "doc", "doc_current", "source_cursor", "ingest_run", "health_check", "metric"]:
         print(f"{t:<16} {con.execute(f'SELECT count(*) FROM {t}').fetchone()[0]:>8} rows")
-    for row in con.execute("SELECT kind, finished_at, quota_used, n_docs_new, n_docs_changed, error FROM ingest_run "
-                           "ORDER BY started_at DESC LIMIT 3").fetchall():
-        print(f"last {row[0]:<6} {row[1]}  points {row[2]}  +{row[3]} ~{row[4]}  {row[5] or ''}")
+    for row in con.execute("SELECT kind, finished_at, quota_used, n_docs_new, n_docs_changed, data_version, error FROM ingest_run "
+                           "ORDER BY started_at DESC LIMIT 4").fetchall():
+        print(f"last {row[0]:<8} {row[1]}  points {row[2]}  +{row[3]} ~{row[4]}  v={row[5]}  {row[6] or ''}")
     failed = con.execute("SELECT name, detail FROM health_check WHERE NOT ok AND checked_at = (SELECT max(checked_at) FROM health_check)").fetchall()
     print(f"last checks: {'all ok' if not failed else failed}")
     print("\ncurrent docs per type:")
@@ -254,7 +343,7 @@ def cmd_export(args) -> int:
             rec["meta"] = json.loads(rec["meta"]) if rec.get("meta") else {}
             f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
             n += 1
-    log.info("wrote %d docs to %s", n, args.out)
+    log.info("wrote %d docs to %s (data version %s)", n, args.out, current_version(con))
     return 0
 
 
@@ -279,30 +368,34 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init").set_defaults(fn=lambda a: (db.connect().close(), 0)[1])
 
-    def rank_args(sp):
+    def select_args(sp):
         sp.add_argument("--top", type=int, default=20, help="hot projects kept per area")
         sp.add_argument("--pool", type=int, default=40, help="candidates measured per area (GitHub points)")
+        sp.add_argument("--areas", help="comma-separated subset of areas (default: all)")
 
-    def run_args(sp):
+    def ingest_args(sp):
         sp.add_argument("--all", action="store_true", help="ignore the schedule, refresh everything")
         sp.add_argument("--source", help="comma-separated subset of: " + ",".join(SOURCES))
         sp.add_argument("--budget", type=int, help="max GitHub points per step (the client waits for hourly resets anyway)")
         sp.add_argument("--no-raw", action="store_true", help="do not keep raw API payloads")
 
-    k = sub.add_parser("rank")
-    rank_args(k)
-    k.add_argument("--budget", type=int)
-    k.add_argument("--areas", help="comma-separated subset of areas to rank (default: all)")
-    k.set_defaults(fn=cmd_rank)
-    r = sub.add_parser("run")
-    run_args(r)
-    r.set_defaults(fn=cmd_run)
+    for name in ("select", "rank"):
+        k = sub.add_parser(name)
+        select_args(k)
+        k.add_argument("--budget", type=int)
+        k.set_defaults(fn=cmd_select)
+    for name in ("ingest", "run"):
+        r = sub.add_parser(name)
+        ingest_args(r)
+        r.set_defaults(fn=cmd_ingest)
+    sub.add_parser("process").set_defaults(fn=cmd_process)
+    sub.add_parser("publish").set_defaults(fn=cmd_publish)
     d = sub.add_parser("daemon")
-    rank_args(d)
-    run_args(d)
+    select_args(d)
+    ingest_args(d)
     d.add_argument("--interval-hours", type=float, default=24.0, help="time between the starts of two cycles")
     d.add_argument("--max-runs", type=int, default=0, help="stop after N cycles (0 = forever)")
-    d.add_argument("--force-rank", action="store_true", help="rank even if the last rank was < 20 h ago")
+    d.add_argument("--force-rank", action="store_true", help="select even if the last select was < 20 h ago")
     d.set_defaults(fn=cmd_daemon)
     c = sub.add_parser("check")
     c.add_argument("--preflight", action="store_true")
@@ -313,6 +406,13 @@ def main(argv=None) -> int:
     t.add_argument("--repo", default="astral-sh/uv")
     t.add_argument("--keep", action="store_true", help="keep the temp database for inspection")
     t.set_defaults(fn=cmd_selftest)
+    sub.add_parser("metrics").set_defaults(fn=cmd_metrics)
+    sub.add_parser("snapshot").set_defaults(fn=cmd_snapshot)
+    pn = sub.add_parser("pin", help="dvc add + push, git commit + tag corpus_<version> (what the daemon does with CORPUS_DVC=1)")
+    pn.add_argument("--repo", default=os.environ.get("CORPUS_REPO", str(db.DB_PATH.parent.parent)))
+    pn.add_argument("--no-push", action="store_true", help="skip dvc push")
+    pn.add_argument("--git-push", action="store_true", help="also git push --atomic the commit and the tag")
+    pn.set_defaults(fn=cmd_pin)
     s = sub.add_parser("status")
     s.add_argument("--top", type=int, default=10, help="rows shown per area")
     s.set_defaults(fn=cmd_status)

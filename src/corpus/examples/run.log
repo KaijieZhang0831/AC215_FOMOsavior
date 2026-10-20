@@ -1,0 +1,59 @@
+2026-10-20 15:13:34 INFO    corpus: select 697347c7615e: 2 areas, top 5 each, pool 10
+2026-10-20 15:14:00 INFO    corpus:   rl-embodied              40 candidates -> 6 hot; top: RLinf/RLinf (+253), isaac-sim/IsaacLab (+222), Farama-Foundation/Gymnasium (+159)
+2026-10-20 15:14:23 INFO    corpus:   llm-inference            51 candidates -> 6 hot; top: flashinfer-ai/flashinfer (+270), ray-project/ray (+266), youssofal/MTPLX (+228)
+2026-10-20 15:14:23 INFO    corpus.publish: published ledger (0 day files), docs.jsonl (0 current docs, 0 failed the contract), hot.json, dashboard.json; data version None; 0.0 s
+2026-10-20 15:14:23 INFO    corpus: select done: 12 projects tracked, 34 requests (34 points), waited 0 s for rate limits
+2026-10-20 15:14:24 INFO    corpus: ingest 8d8d291a10c0: 12 projects, sources readme,release,hn, budget 300
+2026-10-20 15:14:24 INFO    corpus.publish: published ledger (0 day files), docs.jsonl (0 current docs, 0 failed the contract), hot.json, dashboard.json; data version None; 0.0 s
+2026-10-20 15:14:29 INFO    corpus:   DLR-RM/stable-baselines3                 +31 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:30 INFO    corpus:   Farama-Foundation/Gymnasium              +22 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:31 INFO    corpus:   huggingface/lerobot                      +12 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:32 INFO    corpus:   isaac-sim/IsaacLab                       +27 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:34 INFO    corpus:   RLinf/RLinf                              +5 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:35 INFO    corpus:   Unity-Technologies/ml-agents             +64 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:38 INFO    corpus:   flashinfer-ai/flashinfer                 +101 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:46 INFO    corpus:   ggml-org/llama.cpp                       +105 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:47 INFO    corpus:   gpustack/gpustack                        +29 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:50 INFO    corpus:   raullenchai/Rapid-MLX                    +102 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:51 INFO    corpus:   ray-project/ray                          +101 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:53 INFO    corpus:   youssofal/MTPLX                          +57 ~0 =0  readme:ok release:ok hn:ok
+2026-10-20 15:14:53 INFO    corpus.publish: published ledger (1 day files), docs.jsonl (656 current docs, 0 failed the contract), hot.json, dashboard.json; data version None; 0.2 s
+2026-10-20 15:14:53 INFO    corpus: ingest done: 12 projects, 59 requests (32 points), docs +656 ~0 =0, rate limit left 4969, waited 0 s
+2026-10-20 15:14:54 INFO    corpus: process 722cc2505af0
+2026-10-20 15:14:56 INFO    corpus.stages: process: reclean changed 0, unchanged 656, dropped 0
+2026-10-20 15:14:56 INFO    corpus.stages: metrics: 15 metrics, 1 outside target: balance.max_area_share=0.755 (<= 0.2)
+2026-10-20 15:14:56 INFO    corpus.stages: data version 5bf828e5418f2db4: 656 docs, 12 projects
+2026-10-20 15:14:57 INFO    corpus.publish: published ledger (1 day files), docs.jsonl (656 current docs, 0 failed the contract), hot.json, dashboard.json; data version 5bf828e5418f2db4; 0.1 s
+2026-10-20 15:15:00 INFO    corpus.checks: check rank.has_hot                 ok   12 hot/seed projects
+2026-10-20 15:15:00 INFO    corpus.checks: check rank.top_n                   ok   0 areas exceed top 20
+2026-10-20 15:15:00 INFO    corpus.checks: check rank.retention               ok   0 retained rows older than 365 d
+2026-10-20 15:15:00 INFO    corpus.checks: check rank.velocity_measured       ok   0 hot projects without a 30-day star count
+2026-10-20 15:15:00 INFO    corpus.checks: check doc.one_current_version      ok   0 doc_ids with two current versions
+2026-10-20 15:15:00 INFO    corpus.checks: check doc.min_length               ok   0 current docs shorter than 80 chars
+2026-10-20 15:15:00 INFO    corpus.checks: check doc.has_repo_and_area        ok   0 docs without repo_id or area
+2026-10-20 15:15:00 INFO    corpus.checks: check doc.no_future_timestamps     ok   0 docs dated in the future
+2026-10-20 15:15:00 INFO    corpus.checks: check doc.hash_matches_text        ok   0 docs whose hash does not match their text
+2026-10-20 15:15:00 INFO    corpus.checks: check doc.cleaned                  ok   0 docs still contain HTML tags/comments
+2026-10-20 15:15:00 INFO    corpus.checks: check doc.version_order            ok   0 versions closed before they opened
+2026-10-20 15:15:00 INFO    corpus.checks: check coverage.readme              ok   12/12 tracked projects have a README (100%)
+2026-10-20 15:15:00 INFO    corpus.checks: check cursor.order                 ok   0 cursors due before their last run
+2026-10-20 15:15:00 INFO    corpus.checks: check run.no_error                 ok   
+2026-10-20 15:15:00 INFO    corpus: checks passed
+WARN  balance.max_area_share                   0.7546  <= 0.2
+ok    balance.areas_below_10_docs                   0  <= 0
+ok    balance.entropy                          0.8039  >= 0.8
+ok    coverage.readme_share                         1  >= 0.9
+ok    coverage.release_share                        1  >= 0.5
+ok    freshness.state_checked_48h_share             1  >= 0.95
+ok    quality.contract_invalid                      0  <= 0
+ok    quality.duplicate_current                     0  <= 0
+ok    quality.html_residue_rate                     0  <= 0.001
+ok    selection.burst_share                         0  <= 0.1
+      coverage.hn_share                        0.1667  
+      freshness.median_doc_age_days                 0  
+      quality.versions_per_doc                      1  
+      selection.hot_projects                       12  
+      volume.current_docs                         656  
+exit=0
+
+[exited with code 0]

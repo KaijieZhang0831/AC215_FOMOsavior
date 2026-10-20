@@ -397,7 +397,8 @@ def test_publish_and_read_api(con, tmp_path):
     con.execute("INSERT INTO area_member VALUES ('python-packaging', 'astral-sh/uv', 'hot', 1, 90000, 1114, false, 'Rust', 'd', ?, ?, ?)", [NOW, NOW, NOW])
     out = tmp_path / "pub"
     dash = publish(con, out)                          # the database stays open and locked, as under the daemon
-    assert {p.name for p in out.iterdir()} == {"dashboard.json", "hot.json", "docs.jsonl"}
+    assert {p.name for p in out.iterdir()} == {"dashboard.json", "hot.json", "docs.jsonl", "docs.manifest.json", "docs"}
+    assert api.version(data_dir=out)["n_docs"] == 3
     assert dash["metrics"]["docs"] == 3 and dash["metrics"]["hot"] == 1 and dash["hot"]["python-packaging"][0]["repo_name"] == "astral-sh/uv"
     assert {d["doc_type"] for d in dash["docs_by_type"]} == {"readme", "release_note", "hn_story"}
     assert dash["docs_per_day"][0]["n"] == 3 and dash["runs"] == []
@@ -408,6 +409,168 @@ def test_publish_and_read_api(con, tmp_path):
     assert api.docs(since="2030-01-01", data_dir=out) == []
     assert api.hot("python-packaging", data_dir=out)[0]["repo_name"] == "astral-sh/uv"
     assert len(api.hot(data_dir=out)) == 1
+
+
+def test_drift_math():
+    from corpus.metrics import entropy_norm, jsd, psi
+    same = {"a": 0.5, "b": 0.5}
+    assert jsd(same, same) == pytest.approx(0.0, abs=1e-9)
+    assert jsd({"a": 1.0}, {"b": 1.0}) == pytest.approx(1.0, abs=1e-6)          # disjoint -> maximal
+    assert 0.1 < jsd({"a": 0.5, "b": 0.5}, {"a": 0.9, "b": 0.1}) < 0.5
+    assert psi(same, same) == pytest.approx(0.0, abs=1e-6)
+    assert psi({"a": 0.9, "b": 0.1}, {"a": 0.5, "b": 0.5}) > 0.2                 # a real shift trips the PSI threshold
+    assert entropy_norm({"a": 0.25, "b": 0.25, "c": 0.25, "d": 0.25}) == pytest.approx(1.0)
+    assert entropy_norm({"a": 0.97, "b": 0.01, "c": 0.01, "d": 0.01}) < 0.2
+
+
+def test_metrics_balance_and_drift(con):
+    from corpus.metrics import compute
+    run_all(con, Client(con, token="", session=FakeSession()), UV, NOW, log=lambda s: None)
+    con.execute("INSERT INTO area_member VALUES ('python-packaging', 'astral-sh/uv', 'hot', 1, 90000, 1114, false, 'Rust', 'd', ?, ?, ?)", [NOW, NOW, NOW])
+    m1 = {m.name: m for m in compute(con, "r1", NOW)}
+    assert m1["coverage.readme_share"].value == 1.0 and m1["coverage.readme_share"].ok is True
+    assert m1["balance.max_area_share"].value == 1.0 and m1["balance.max_area_share"].ok is False   # one area holds everything
+    assert "drift.area_share_jsd" not in m1                                                           # no baseline yet
+    # plant a second area with many docs: the area distribution shifts, drift metrics appear and fire
+    for i in range(30):
+        con.execute("INSERT INTO doc VALUES (?, 'readme', 'github', NULL, ?, ?, 'other-area', 't', ?, 'en', 100, ?, ?, NULL, ?, NULL, '{}')",
+                    [f"gh_readme:{1000 + i}", 1000 + i, f"o/r{i}", "x" * 100, NOW, NOW + timedelta(hours=1), hashlib.sha256(("x" * 100).encode()).hexdigest()])
+    m2 = {m.name: m for m in compute(con, "r2", NOW + timedelta(hours=2))}
+    assert m2["drift.area_share_jsd"].value > 0.1 and m2["drift.area_share_jsd"].ok is False
+    assert m2["balance.max_area_share"].value < 1.0
+    assert con.execute("SELECT count(DISTINCT run_id) FROM metric").fetchone()[0] == 2
+    assert con.execute("SELECT count(*) FROM distribution WHERE run_id = 'r2' AND dimension = 'area_share'").fetchone()[0] == 2
+
+
+def test_contract_accepts_real_docs_and_rejects_bad_ones(con):
+    from corpus.contract import validate
+    run_all(con, Client(con, token="", session=FakeSession()), UV, NOW, log=lambda s: None)
+    cur = con.execute("SELECT * FROM doc WHERE valid_to IS NULL")
+    cols = [c[0] for c in cur.description]
+    recs = [dict(zip(cols, r)) for r in cur.fetchall()]
+    for r in recs:
+        r["meta"] = json.loads(r["meta"])
+        assert validate(r) is None, validate(r)
+    bad = dict(recs[0]); bad["content_hash"] = "0" * 64
+    assert "content_hash" in validate(bad)
+    bad = dict(recs[0]); bad["text"] = "short"; bad["n_chars"] = 5
+    assert validate(bad) is not None
+    bad = dict(recs[0]); bad["doc_id"] = "weird:1"
+    assert "doc_id" in validate(bad)
+
+
+def test_data_version_is_content_based(con, tmp_path):
+    from corpus.versioning import compute_version, record_version
+    run_all(con, Client(con, token="", session=FakeSession()), UV, NOW, log=lambda s: None)
+    v1 = compute_version(con)
+    assert len(v1["version"]) == 16 and v1["n_docs"] == 3
+    assert compute_version(con)["version"] == v1["version"]                      # deterministic
+    record_version(con, v1, tmp_path, NOW)
+    assert (tmp_path / "versions" / f"{v1['version']}.json").exists()
+    con.execute("INSERT INTO doc VALUES ('hn_story:999', 'hn_story', 'hn', NULL, 42, 'astral-sh/uv', 'python-packaging', 't', ?, 'en', 100, ?, ?, NULL, ?, NULL, '{}')",
+                ["y" * 100, NOW, NOW, hashlib.sha256(("y" * 100).encode()).hexdigest()])
+    assert compute_version(con)["version"] != v1["version"]                      # any change -> new version
+
+
+def test_pin_with_dvc_runs_the_lecture_flow(tmp_path, monkeypatch):
+    from corpus import versioning
+    from types import SimpleNamespace
+    (tmp_path / ".dvc").mkdir()
+    (tmp_path / "data" / "docs").mkdir(parents=True)
+    for f in ("hot.json", "docs.manifest.json"):
+        (tmp_path / "data" / f).write_text("x", encoding="utf-8")
+    import shutil
+    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+    fake_run = lambda cmd: (calls.append(cmd), SimpleNamespace(returncode=0, stdout="", stderr=""))[1]  # noqa: E731
+    res = versioning.pin_with_dvc(tmp_path, "abc123", run=fake_run)
+    assert res["status"] == "ok" and [c[:2] for c in calls] == [["dvc", "add"], ["dvc", "push"], ["git", "add"], ["git", "commit"], ["git", "tag"]]
+    assert calls[0][2:] == ["data/docs", "data/hot.json", "data/docs.manifest.json"] and calls[-1][2:4] == ["-a", "corpus_abc123"]
+    # a second run on unchanged data: git says nothing to commit, which is fine
+    fake_run2 = lambda cmd: SimpleNamespace(returncode=1 if cmd[:2] == ["git", "commit"] else 0, stdout="nothing to commit", stderr="")  # noqa: E731
+    assert versioning.pin_with_dvc(tmp_path, "abc123", run=fake_run2)["status"] == "ok"
+    # not initialised -> skipped with a reason, never an exception
+    (tmp_path / ".dvc").rmdir()
+    assert versioning.pin_with_dvc(tmp_path, "abc123", run=fake_run)["status"] == "skipped"
+
+
+def test_process_recleans_validates_and_versions(con, tmp_path, monkeypatch):
+    from corpus import stages
+    run_all(con, Client(con, token="", session=FakeSession()), UV, NOW, log=lambda s: None)
+    con.execute("INSERT INTO area_member VALUES ('python-packaging', 'astral-sh/uv', 'hot', 1, 90000, 1114, false, 'Rust', 'd', ?, ?, ?)", [NOW, NOW, NOW])
+    res = stages.process(con, "p1", tmp_path, NOW + timedelta(hours=1))
+    assert res["changed"] == 0 and res["unchanged"] == 3 and res["contract_invalid"] == 0 and len(res["version"]) == 16
+    # a new cleaning rule (here: drop a word) must produce new versions without touching the network
+    monkeypatch.setattr(stages, "clean_md", lambda t: t.replace("Install", "Setup"))
+    res2 = stages.process(con, "p2", tmp_path, NOW + timedelta(hours=2))
+    assert res2["changed"] == 1 and res2["version"] != res["version"]
+    assert con.execute("SELECT count(*) FROM doc WHERE doc_id = 'gh_readme:42'").fetchone()[0] == 2
+    assert con.execute("SELECT count(*) FROM data_version").fetchone()[0] == 2
+
+
+def test_publish_excludes_contract_failures(con, tmp_path):
+    from corpus.publish import publish
+    run_all(con, Client(con, token="", session=FakeSession()), UV, NOW, log=lambda s: None)
+    con.execute("UPDATE doc SET content_hash = repeat('0', 64) WHERE doc_id = 'gh_readme:42'")   # corrupt one record
+    dash = publish(con, tmp_path)
+    assert dash["metrics"]["contract_invalid"] == 1
+    manifest = json.loads((tmp_path / "docs.manifest.json").read_text(encoding="utf-8"))
+    assert manifest["n_docs"] == 2 and manifest["contract_invalid"] == 1 and len(manifest["docs_jsonl_sha256"]) == 64
+    assert sum(1 for _ in open(tmp_path / "docs.jsonl", encoding="utf-8")) == 2
+
+
+def test_daily_ledger_is_append_only_and_rebuilds_current_state(con, tmp_path):
+    """The DVC-tracked layout: one file per day, never rewritten once the day is over, current = fold of all days."""
+    import gzip
+    from corpus import api
+    from corpus.publish import publish
+    fake = FakeSession()
+    day1 = datetime(2026, 10, 16, 12, 0, 0)
+    run_all(con, Client(con, token="", session=fake), UV, day1, log=lambda s: None)
+    publish(con, tmp_path)
+    f1 = tmp_path / "docs" / "2026-10-16.jsonl.gz"
+    assert f1.exists() and sum(1 for _ in gzip.open(f1, "rt", encoding="utf-8")) == 3
+    bytes_day1 = f1.read_bytes()
+    assert publish(con, tmp_path) and f1.read_bytes() == bytes_day1          # republishing unchanged data: identical bytes
+
+    # day 3: the README changes (new version + tombstone of the old one), one story is dropped
+    fake.head_oid, fake.readme = "eee555", README + "\n## Changed\n\nnew section\n"
+    day3 = datetime(2026, 10, 18, 9, 0, 0)
+    run_all(con, Client(con, token="", session=fake), UV, day3, log=lambda s: None)
+    con.execute("UPDATE doc SET valid_to = ? WHERE doc_id = 'hn_story:101' AND valid_to IS NULL", [day3])
+    publish(con, tmp_path)
+    assert f1.read_bytes() == bytes_day1                                      # the old day's file did not change
+    events = [json.loads(l) for l in gzip.open(tmp_path / "docs" / "2026-10-18.jsonl.gz", "rt", encoding="utf-8")]
+    kinds = [("tomb" if e.get("tombstone") else "doc", e["doc_id"]) for e in events]
+    assert ("doc", "gh_readme:42") in kinds and ("tomb", "gh_readme:42") in kinds and ("tomb", "hn_story:101") in kinds
+
+    current = {d["doc_id"]: d for d in api.docs(data_dir=tmp_path)}
+    assert set(current) == {"gh_readme:42", "gh_release:42:0.9.0"} and "Changed" in current["gh_readme:42"]["text"]
+    flat = {json.loads(l)["doc_id"] for l in open(tmp_path / "docs.jsonl", encoding="utf-8")}
+    assert flat == set(current)                                               # ledger fold == flat current file
+    assert [d["doc_id"] for d in api.docs(since="2026-10-17", data_dir=tmp_path)] == ["gh_readme:42"]
+    manifest = api.version(data_dir=tmp_path)
+    assert set(manifest["files"]) == {"2026-10-16", "2026-10-18"} and manifest["files"]["2026-10-18"]["n_rows"] == 3
+
+
+from hypothesis import given, settings, strategies as st  # noqa: E402
+
+
+@settings(max_examples=200, deadline=None)
+@given(st.text(min_size=0, max_size=400))
+def test_clean_md_is_idempotent_and_leaves_no_html(text):
+    from corpus.clean import clean_md, has_html_residue
+    once = clean_md(text)
+    assert clean_md(once) == once                       # cleaning twice changes nothing
+    assert not has_html_residue(once)                   # no complete tag or comment survives
+
+
+def test_residue_definition_matches_cleaner():
+    from corpus.clean import clean_md, has_html_residue
+    assert has_html_residue('<img src="a" alt="x > y">') and has_html_residue("<!-- note -->")
+    assert not has_html_residue("`<imgui_internal.h>` and `<!--` as a marker")     # content, not residue
+    assert "<img" not in clean_md('see <img src="a" alt="x > y"> here')              # '>' inside a quoted attribute
+    assert "<img" not in clean_md("<i<img x>mg y>")                                  # removing one tag exposed another
 
 
 def test_daemon_runs_sleeps_and_survives_failures(monkeypatch):

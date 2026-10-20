@@ -1,11 +1,16 @@
-# Corpus services, self-contained. Run from the repo root:
-#   docker compose -f src/corpus/docker-compose.yml run --rm corpus <command>
-#   docker compose -f src/corpus/docker-compose.yml --profile daemon --profile dashboard up -d
+# Corpus services, self-contained. Run from the repo root, always with --env-file .env so that variables
+# like CORPUS_IMAGE are read from the root .env (compose would otherwise look for src/corpus/.env):
+#   docker compose -f src/corpus/docker-compose.yml --profile pipeline up        one full pass: select -> ingest -> process -> publish -> verify
+#   docker compose -f src/corpus/docker-compose.yml --profile daemon up -d       the same, unattended, every 24 h
+#   docker compose -f src/corpus/docker-compose.yml --profile dashboard up -d    http://localhost:8501
+#   docker compose -f src/corpus/docker-compose.yml run --rm corpus <command>     any single command
 # or just ./scripts/corpus_up.sh. Shares only data/ and config/ with the rest of the repo.
+# One image, one container per stage; each stage logs the data version it produced (ingest_run.data_version).
 name: fomo-corpus
 
 x-corpus: &corpus
   build: .
+  image: ${CORPUS_IMAGE:-fomo-corpus:local}       # on GCP: the Artifact Registry image, e.g. us-central1-docker.pkg.dev/<project>/fomo/corpus:v1
   env_file: ../../.env
   environment:
     FOMO_CORPUS_DB_PATH: /app/data/corpus.duckdb   # own file: never competes with the collector for DuckDB's write lock
@@ -17,25 +22,70 @@ x-corpus: &corpus
     - ../../secrets:/secrets:ro
 
 services:
-  corpus:                      # one-off commands: rank | run | check | selftest | status | export | export-areas
+  corpus:                      # one-off commands: select | ingest | process | publish | check | selftest | metrics | snapshot | status | export
     <<: *corpus
     command: ["status"]
 
-  corpus-daemon:               # the unattended loop: preflight -> rank -> run -> postcheck, once a day, survives reboots
+  # ---- the pipeline, one container per stage, chained; `--profile pipeline up` runs them in order ----
+  select:
+    <<: *corpus
+    profiles: [pipeline]
+    command: ["select"]
+  ingest:
+    <<: *corpus
+    profiles: [pipeline]
+    command: ["ingest"]
+    depends_on:
+      select: { condition: service_completed_successfully }
+  process:
+    <<: *corpus
+    profiles: [pipeline]
+    command: ["process"]
+    depends_on:
+      ingest: { condition: service_completed_successfully }
+  publish:
+    <<: *corpus
+    profiles: [pipeline]
+    command: ["publish"]
+    depends_on:
+      process: { condition: service_completed_successfully }
+  verify:
+    <<: *corpus
+    profiles: [pipeline]
+    command: ["check", "--post"]
+    depends_on:
+      publish: { condition: service_completed_successfully }
+
+  corpus-daemon:               # unattended: preflight -> select -> ingest -> process -> postcheck -> publish (-> dvc pin), daily; survives reboots
     <<: *corpus
     profiles: [daemon]
     command: ["daemon", "--interval-hours", "24"]
+    environment:
+      FOMO_CORPUS_DB_PATH: /app/data/corpus.duckdb
+      FOMO_AREAS: /app/config/areas.yaml
+      GITHUB_TOKEN_FILE: /secrets/github_token
+      CORPUS_REPO: /app/repo
+      # CORPUS_DVC=1 in .env: every cycle ends with dvc add/push + git commit/tag corpus_<version>;
+      # CORPUS_DVC_GIT_PUSH=1 also pushes the commit and tag (needs push rights). Both default to 0.
+      # GCS credentials for `dvc push`: on a GCP VM the VM's service account is used automatically;
+      # elsewhere put GOOGLE_APPLICATION_CREDENTIALS=/secrets/<key>.json in .env
+    volumes:
+      - ../../data:/app/data
+      - ../../config:/app/config:ro
+      - ../../secrets:/secrets:ro
+      - ../..:/app/repo                              # the git repo with .dvc/, for the pin step
     restart: unless-stopped
 
-  corpus-dashboard:            # reads data/dashboard.json only; http://localhost:8501
+  corpus-dashboard:            # reads data/dashboard.json only; http://localhost:8501 (on a VM: through an SSH tunnel)
     build: .
+    image: ${CORPUS_IMAGE:-fomo-corpus:local}
     profiles: [dashboard]
     environment:
       FOMO_CORPUS_DB_PATH: /app/data/corpus.duckdb
     volumes:
       - ../../data:/app/data:ro
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"  # loopback only: never exposed to the internet, even on a VM with a public IP
     entrypoint: ["streamlit", "run", "src/corpus/dashboard/app.py", "--server.address", "0.0.0.0",
                  "--server.port", "8501", "--server.headless", "true", "--browser.gatherUsageStats", "false"]
     restart: unless-stopped

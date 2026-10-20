@@ -82,7 +82,7 @@ CREATE TABLE IF NOT EXISTS source_cursor (
     PRIMARY KEY (source, scope_id)
 );
 
--- One row per run (rank or fetch).
+-- One row per run (select/rank, fetch/ingest, process, publish).
 CREATE TABLE IF NOT EXISTS ingest_run (
     run_id        TEXT PRIMARY KEY,
     kind          TEXT,                            -- rank | fetch
@@ -107,6 +107,38 @@ CREATE TABLE IF NOT EXISTS health_check (
     severity      TEXT NOT NULL,                   -- error | warn
     detail        TEXT
 );
+
+-- Quantitative pipeline metrics, one row per metric per run (trendable). ok is NULL for informational ones.
+CREATE TABLE IF NOT EXISTS metric (
+    run_id        TEXT NOT NULL,
+    measured_at   TIMESTAMP NOT NULL,
+    name          TEXT NOT NULL,                   -- coverage.readme_share, balance.max_area_share, drift.area_share_jsd, ...
+    value         DOUBLE,
+    target        TEXT,                            -- e.g. ">= 0.9"
+    ok            BOOLEAN,
+    severity      TEXT                             -- error | warn | info
+);
+
+-- Distributions measured per run; the previous run's rows are the drift baseline for the next one.
+CREATE TABLE IF NOT EXISTS distribution (
+    run_id        TEXT NOT NULL,
+    measured_at   TIMESTAMP NOT NULL,
+    dimension     TEXT NOT NULL,                   -- area_share | doc_type_share | lang_share | n_chars | stars_30d
+    bucket        TEXT NOT NULL,
+    share         DOUBLE,
+    n             BIGINT
+);
+
+-- Dataset versions: sha256 over the sorted (doc_id, content_hash) pairs of all current documents.
+CREATE TABLE IF NOT EXISTS data_version (
+    version       TEXT PRIMARY KEY,
+    created_at    TIMESTAMP NOT NULL,
+    n_docs        BIGINT,
+    n_projects    BIGINT,
+    manifest      JSON
+);
+
+ALTER TABLE ingest_run ADD COLUMN IF NOT EXISTS data_version TEXT;
 
 -- ---------- views ----------
 

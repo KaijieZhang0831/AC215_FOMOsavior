@@ -5,8 +5,9 @@
 # From Python instead:  from corpus.api import docs, hot
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ -f .env ] || cp .env.example .env
 if [ $# -ge 1 ]; then
-  docker compose -f src/corpus/docker-compose.yml run --rm corpus export --out "data/docs_since_$1.jsonl" --since "$1"
+  docker compose --env-file .env -f src/corpus/docker-compose.yml run --rm corpus export --out "data/docs_since_$1.jsonl" --since "$1"
 else
-  docker compose -f src/corpus/docker-compose.yml run --rm corpus export --out data/docs.jsonl
+  docker compose --env-file .env -f src/corpus/docker-compose.yml run --rm corpus export --out data/docs.jsonl
 fi

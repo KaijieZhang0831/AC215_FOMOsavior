@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .clean import RESIDUE
 from .client import Client, utcnow
 from .config import Area
 from .store import MIN_CHARS
@@ -86,7 +87,7 @@ def postcheck(con, now: datetime | None = None, top_n: int | None = None) -> lis
     out.append(Check("doc.no_future_timestamps", future == 0, f"{future} docs dated in the future"))
     bad_hash = one("SELECT count(*) FROM doc WHERE valid_to IS NULL AND content_hash != sha256(text)")
     out.append(Check("doc.hash_matches_text", bad_hash == 0, f"{bad_hash} docs whose hash does not match their text"))
-    html = one("SELECT count(*) FROM doc WHERE valid_to IS NULL AND (text LIKE '%<img %' OR text LIKE '%<!--%')")
+    html = one("SELECT count(*) FROM doc WHERE valid_to IS NULL AND regexp_matches(text, ?, 'si')", RESIDUE.pattern)
     out.append(Check("doc.cleaned", html == 0, f"{html} docs still contain HTML tags/comments", "warn"))
     closed = one("SELECT count(*) FROM doc WHERE valid_to IS NOT NULL AND valid_to < valid_from")
     out.append(Check("doc.version_order", closed == 0, f"{closed} versions closed before they opened"))

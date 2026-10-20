@@ -10,26 +10,34 @@ if (-not ($inEnv -or $inFile)) {
     exit 1
 }
 New-Item -ItemType Directory -Force data\logs | Out-Null
+$dc = @("compose", "--env-file", ".env", "-f", "src/corpus/docker-compose.yml")
 
-Write-Host "== building the corpus image"
-docker compose -f src/corpus/docker-compose.yml build corpus
+if (Select-String -Path .env -Pattern '^CORPUS_IMAGE=.+' -Quiet) {
+    Write-Host "== pulling the corpus image from CORPUS_IMAGE"
+    docker @dc pull corpus
+    $build = @()
+} else {
+    Write-Host "== building the corpus image"
+    docker @dc build corpus
+    $build = @("--build")
+}
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "== preflight (config, token, GitHub API, quota, disk, schema)"
-docker compose -f src/corpus/docker-compose.yml run --rm corpus check --preflight
+docker @dc run --rm corpus check --preflight
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "== live smoke test (one real project into a temp database, verify, delete)"
-docker compose -f src/corpus/docker-compose.yml run --rm corpus selftest
+docker @dc run --rm corpus selftest
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "== starting the daemon and the dashboard"
-docker compose -f src/corpus/docker-compose.yml --profile daemon --profile dashboard up -d --build corpus-daemon corpus-dashboard
+docker @dc --profile daemon --profile dashboard up -d @build corpus-daemon corpus-dashboard
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host ""
 Write-Host "running."
 Write-Host "  dashboard : http://localhost:8501"
-Write-Host "  logs      : docker compose -f src/corpus/docker-compose.yml logs -f corpus-daemon   (also data\logs\corpus.log)"
-Write-Host "  status    : docker compose -f src/corpus/docker-compose.yml run --rm corpus status"
-Write-Host "  stop      : docker compose -f src/corpus/docker-compose.yml --profile daemon --profile dashboard stop corpus-daemon corpus-dashboard"
+Write-Host "  logs      : docker compose --env-file .env -f src/corpus/docker-compose.yml logs -f corpus-daemon   (also data\logs\corpus.log)"
+Write-Host "  status    : docker compose --env-file .env -f src/corpus/docker-compose.yml run --rm corpus status"
+Write-Host "  stop      : docker compose --env-file .env -f src/corpus/docker-compose.yml --profile daemon --profile dashboard down"

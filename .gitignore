@@ -3,9 +3,11 @@ secrets/*
 !secrets/README.md
 .env
 
-# data is versioned with DVC, not git
+# data is versioned with DVC, not git (the small .dvc pointer files are what git keeps)
 data/*
 !data/.gitkeep
+!data/*.dvc
+!data/.gitignore
 *.duckdb
 *.duckdb.wal
 

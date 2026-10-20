@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import db
 from .checks import Check, postcheck
+from .clean import has_html_residue
 from .client import Client, utcnow
 from .pipeline import run_repo
 from .sources.repo import refresh_repos
@@ -42,8 +43,7 @@ def selftest(repo: str = DEFAULT_REPO, session=None, keep: bool = False) -> bool
         checks.append(Check("readme.present", rd is not None, "" if rd else "no README document"))
         if rd:
             text = rd[0]
-            checks.append(Check("readme.cleaned", "<img" not in text and "<!--" not in text and "shields.io" not in text,
-                                f"{rd[1]} chars"))
+            checks.append(Check("readme.cleaned", not has_html_residue(text) and "shields.io" not in text, f"{rd[1]} chars"))
             checks.append(Check("readme.min_length", rd[1] >= MIN_CHARS))
             checks.append(Check("readme.fields", rd[2] is not None and rd[3] and rd[4] and rd[5] == "selftest",
                                 "event_time, hash, repo_id, area"))
