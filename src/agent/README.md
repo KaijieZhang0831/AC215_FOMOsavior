@@ -91,9 +91,12 @@ empty question). `GET /health` reports which LLM, retriever and database are in 
 ### RAG (`src/rag`) → agent
 
 `FOMO_RETRIEVER=rag` calls `rag.retrieve.retrieve(query, top_k)` in process and maps each
-result (`text`, `source` file, `section`, cosine `distance`) to a `Chunk`: `score = 1 -
-distance`, title `file > section`, and an id derived from the content, since the results
-carry none. The agent needs the `rag` package for this, e.g.
+result (`text`, `source`, `section`, cosine `distance`) to a `Chunk`: `score = 1 -
+distance`, title `source > section`, and an id derived from the content, since the results
+carry none. The index also stores each chunk's document fields (`doc_id`, `title`,
+`source_url`, `repo_name`, ...); if `retrieve()` passes them on, they become the chunk's
+title, link and repo, so the frontend can link each source. The agent needs the `rag`
+package for this, e.g.
 
 ```bash
 FOMO_CHROMA_PATH=src/rag/vector_db FOMO_RETRIEVER=rag \
