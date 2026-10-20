@@ -47,18 +47,21 @@ def _client(provider: str):
     )
 
 
-def complete(prompt: str, provider: str | None = None) -> str:
+def complete(prompt: str, provider: str | None = None, json_mode: bool = True) -> str:
     provider = provider or provider_name()
     if provider == "fake":
         from .fake_llm import complete as fake
         return fake(prompt)
     if provider not in PROVIDERS:
         raise ValueError(f"unknown FOMO_LLM {provider!r} ({' | '.join(PROVIDERS)})")
+    # keep a reference: the SDK closes its HTTP connection when the Client is garbage-collected,
+    # so `_client(provider).models.generate_content(...)` fails with "client has been closed"
+    client = _client(provider)
     # Gemini 3.x ignores temperature/top_p/top_k, so none are set; thinking_level stays at the model default.
-    resp = _client(provider).models.generate_content(
+    resp = client.models.generate_content(
         model=model_name(provider),
         contents=prompt,
-        config={"response_mime_type": "application/json"},
+        config={"response_mime_type": "application/json"} if json_mode else {},
     )
     return resp.text
 

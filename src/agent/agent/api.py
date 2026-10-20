@@ -12,6 +12,7 @@ still get its write lock between requests.
 """
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import closing
 from pathlib import Path
@@ -24,6 +25,8 @@ from . import llm as llm_mod, sqlguard, workflow
 from .contracts import AgentResponse, AskRequest
 from .memory import SessionMemory
 from .retrieval import Retriever, get_retriever
+
+log = logging.getLogger("agent.api")
 
 
 def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = None,
@@ -53,8 +56,11 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
             return AgentResponse(session_id=req.session_id or "", question=req.question, behavior="error",
                                  answer="The database is not available right now.", error=f"database: {e}")
         with closing(con):
-            return workflow.run(req.question, con, llm=llm, retriever=retriever, memory=memory,
+            resp = workflow.run(req.question, con, llm=llm, retriever=retriever, memory=memory,
                                 session_id=req.session_id, today=workflow.today_from_env(), model=model)
+        log.info("ask session=%s behavior=%s total_ms=%d steps_ms=%s", resp.session_id, resp.behavior,
+                 resp.trace.latency_ms, resp.trace.steps_ms)
+        return resp
 
     @app.delete("/sessions/{session_id}")
     def forget(session_id: str) -> dict:

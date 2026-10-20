@@ -6,6 +6,7 @@
   python -m agent chat                       multi-turn session in the terminal (short-term memory)
   python -m agent serve [--port 8000]        HTTP API for the frontend (see api.py)
   python -m agent evaluate [--fill-expected [--overwrite]] [--agent baseline|workflow|gold]
+  python -m agent compare [--plain gemini,claude,openai]   agent vs plain LLMs, latency per step
   python -m agent fake-db [--out data/fake.duckdb]   synthetic snapshot for offline work
 
 Config comes from the environment: FOMO_DB_PATH, FOMO_LLM, FOMO_RETRIEVER (see README).
@@ -43,8 +44,9 @@ def print_response(r: AgentResponse) -> None:
         print("sources: " + ", ".join(c.id for c in r.sources))
     if r.error:
         print(f"error:    {r.error}")
+    steps = " ".join(f"{k}={v}" for k, v in r.trace.steps_ms.items())
     print(f"[data {r.data_window.start}..{r.data_window.end} | model {r.trace.model} | "
-          f"{r.trace.llm_calls} LLM calls | {r.trace.latency_ms} ms]")
+          f"{r.trace.llm_calls} LLM calls | {r.trace.latency_ms} ms: {steps}]")
 
 
 def cmd_ask(args) -> int:
@@ -83,9 +85,12 @@ def cmd_chat(_args) -> int:
 
 
 def cmd_serve(args) -> int:
+    import logging
+
     import uvicorn
 
     from .api import create_app
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     uvicorn.run(create_app(), host=args.host, port=args.port)
     return 0
 
@@ -123,6 +128,10 @@ def main(argv=None) -> int:
     e.add_argument("--bench", help="benchmark file (default benchmark/questions_ms2.json)")
     e.add_argument("--judge", action="store_true", help="rubric benchmarks: grade answers with the LLM")
     e.set_defaults(fn=evaluate.main)
+    c = sub.add_parser("compare", help="agent vs plain LLMs + latency per step (needs the compare group)")
+    c.add_argument("--plain", help="comma-separated: gemini,claude,openai (default: all three)")
+    c.add_argument("--questions", help="JSON list of questions (default: the built-in set)")
+    c.set_defaults(fn=lambda a: __import__("agent.compare", fromlist=["main"]).main(a))
     f = sub.add_parser("fake-db")
     f.add_argument("--out", default="data/fake.duckdb")
     f.add_argument("--schema", help="collector schema.sql (default: from this checkout)")
