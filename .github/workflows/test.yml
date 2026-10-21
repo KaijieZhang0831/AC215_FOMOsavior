@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, milestone2]
   pull_request:
 
 jobs:
@@ -10,10 +10,20 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [collector, corpus, agent]
+        service: [corpus, rag, agent]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Run tests
         working-directory: src/${{ matrix.service }}
         run: uv run --locked pytest -q tests
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate the stack definition (no credentials needed)
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+          docker compose --profile pipeline --profile daemon --profile dashboard config --services

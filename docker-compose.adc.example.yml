@@ -10,7 +10,7 @@
 #   3. on macOS / Linux, swap the two `source:` lines below
 #
 # Only the single ADC file is mounted, read-only, and only into the agent and agent-api
-# (same image): the collector never sees it. The file holds a refresh token for your Google
+# (same image): no other service sees it. The file holds a refresh token for your Google
 # account, so never print, copy or commit it.
 services:
   agent: &adc

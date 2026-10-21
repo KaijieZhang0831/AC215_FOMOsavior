@@ -1,204 +1,149 @@
-# FOMOsavior (WIP)
+# FOMOsavior
 
 **Know what's actually trending before you jump in.**
 
-Developers and researchers have difficulty getting a reliable, verifiable answer to open-ended questions about a fast-changing open-source ecosystem, such as which projects in a given area are growing fastest and which are still active. We are building an agent, inside a rule-based harness, that answers such questions with verifiable results over regularly collected and cached GitHub and Hacker News data: it recognizes vague metrics such as "recent," "active," or "popular" and asks the user or states the definition it uses, backs every answer with the SQL it ran and the time window it covered, and says so when the data cannot support an answer instead of guessing.
+An agent that answers "what is hot in area X, and is project Y still alive?" with verifiable results over GitHub and
+Hacker News data it collects itself every day. Vague metrics ("popular", "active") get a stated definition or a
+clarifying question; every answer carries the SQL it ran, the time window and the documents it cited; when the data
+cannot answer, it says so.
 
-Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
+Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 2 branch: `milestone2`
 
----
+## Run it (one command)
 
-## Quick start (from a fresh clone)
-
-Prerequisites: Docker with Compose v2.
-
-```bash
-git clone https://github.com/KaijieZhang0831/FOMOsavior.git
-cd FOMOsavior
-
-# 1. credentials (both are git-ignored; see "Credentials" below)
-cp .env.example .env                  # Windows PowerShell: Copy-Item .env.example .env
-#    add GITHUB_TOKEN (collector) and GCP_PROJECT (agent) to .env;
-#    for the agent's Vertex AI access, set up ADC (see "Vertex AI authentication (ADC)" below)
-
-# 2. build the containers
-docker compose build
-
-# 3. collect data (first run fetches every repo in config/domains.yaml)
-docker compose run --rm collector run
-docker compose run --rm collector status
-
-# 4. ask a question / run the benchmark / start the API for the frontend
-docker compose run --rm agent ask "Which Rust database projects gained the most stars in the past 30 days?"
-docker compose run --rm agent evaluate
-docker compose up agent-api           # http://localhost:8000/docs
-```
-
-To work on the agent, API or frontend without any keys or collected data, use the offline mode (synthetic database, fake LLM, sample retrieval) described in [`src/agent/README.md`](src/agent/README.md).
-
-### Credentials
-
-`.env` and `secrets/` are git-ignored: never commit real values. Create `.env` from the template, then fill it in:
-
-```powershell
-Copy-Item .env.example .env           # Windows PowerShell
-```
+Needs Docker with Compose v2 and a GitHub token. Google credentials are optional: without them the agent uses its
+offline fake LLM, so the whole stack still comes up.
 
 ```bash
-cp .env.example .env                  # macOS / Linux
+git clone -b milestone2 https://github.com/KaijieZhang0831/FOMOsavior.git && cd FOMOsavior
+cp .env.example .env            # put GITHUB_TOKEN in it (git-ignored)
+SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on http://localhost:3000
+./scripts/run_all.sh            # the real thing: 63 areas (first corpus pass 1-2 h)
 ```
 
-Compose reads `.env` automatically and passes each service only the variables it uses; a variable set in your shell overrides `.env`. `.env` is optional: without it Compose still validates and builds, and a missing credential is passed as empty, never as a placeholder.
+`run_all.sh` (Windows: `.\scripts\run_all.ps1`) builds every image and runs, each step in its own container:
+corpus `select → ingest → process → publish → verify` (publish also exports `data/fomo.duckdb`, the metrics
+database the agent queries), then `rag index`, then a dated data snapshot, then `agent-api` + `frontend` stay up.
+`docker compose --profile pipeline up` is the same chain as compose dependencies; `docker compose down` stops
+everything. Run any piece alone with `docker compose run --rm <service> <command>`; each service README lists its
+commands.
 
-| Service | Variables from `.env` | Google credentials |
-|---|---|---|
-| `collector` | `GITHUB_TOKEN`, `MAX_API_CALLS_PER_RUN` | – |
-| `agent`, `agent-api` | `GCP_PROJECT`, `GCP_LOCATION`, `LLM_MODEL`; `FOMO_LLM`, `GEMINI_API_KEY`, `FOMO_RETRIEVER`, `FOMO_RETRIEVER_URL` (see [`src/agent/README.md`](src/agent/README.md)) | your ADC file via `docker-compose.override.yml` (or a key at `secrets/llm-service-account.json`); none with `FOMO_LLM=gemini` or `fake` |
+## What is inside
 
-| Command | Needs |
-|---|---|
-| `docker compose config`, `docker compose build` | no credentials |
-| `collector init`, `collector status`, `--help` on either service | nothing: local DuckDB only, no network calls |
-| `agent evaluate --agent gold`, `agent evaluate --fill-expected` | no credentials (no LLM call), but collected data in `data/fomo.duckdb`; run `--fill-expected` only on the frozen snapshot (see Benchmark) |
-| `collector run` | GitHub: `GITHUB_TOKEN` (HN and PyPI need no key). Without it the run is unauthenticated, 60 requests/hour (the last line prints `rate limit left`), and repos over the limit fail with an error per repo |
-| `agent ask`, `agent evaluate`, `agent-api` | GCP: `GCP_PROJECT` and Google credentials (ADC, see below); Vertex AI calls are billed. Without them every answer is an error, with no fallback answer. `FOMO_LLM=gemini` needs only `GEMINI_API_KEY`; `FOMO_LLM=fake` needs nothing (offline mode) |
+Layout follows the course [project-setup-template](https://github.com/dlops-io/project-setup-template/tree/milestone2):
+one folder per service under `src/`, each with `Dockerfile`, uv `pyproject.toml` + `uv.lock`, `README.md`, `tests/`;
+one root `docker-compose.yml`. No PostgreSQL / Chroma server containers: the data layer is DuckDB files and Chroma's
+embedded mode under `data/`.
 
-### Vertex AI authentication (ADC)
-
-The agent signs in to Vertex AI as you, through Application Default Credentials (ADC), so nobody needs a service-account key. One-time setup per person:
-
-1. Install the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install).
-2. Log in and choose the project (the team project or your own; your account needs the Vertex AI User role, `roles/aiplatform.user`, on it), then put the same ID in `.env` as `GCP_PROJECT`:
-
-   ```bash
-   gcloud auth application-default login
-   gcloud config set project <project-id>
-   gcloud auth application-default set-quota-project <project-id>
-   ```
-
-3. Create your personal Compose override from the template. Compose loads `docker-compose.override.yml` automatically, and it is git-ignored, so your local paths stay on your machine:
-
-   ```powershell
-   Copy-Item docker-compose.adc.example.yml docker-compose.override.yml   # Windows PowerShell
-   ```
-
-   ```bash
-   cp docker-compose.adc.example.yml docker-compose.override.yml          # macOS / Linux
-   ```
-
-   On macOS / Linux, swap the two `source:` lines as the file explains. The override mounts only the ADC file, read-only, into `agent` and `agent-api`; the collector never gets it. Until you have logged in, agent commands fail with a bind-mount error instead of creating an empty folder.
-4. Check the setup without printing any secret:
-
-   ```bash
-   docker compose config --quiet    # no output means the configuration is valid
-   docker compose run --rm --entrypoint python agent -c "import os, google.auth; c, _ = google.auth.default(); print(os.environ['GOOGLE_APPLICATION_CREDENTIALS'], type(c).__name__)"
-   ```
-
-   The second command prints the credential path and `Credentials` without contacting Google. Don't share the output of a plain `docker compose config`: it contains your `.env` values.
-
-To use another setup (for example a service-account key in `secrets/`), rename or delete your `docker-compose.override.yml`, or run Compose with only the base file: `docker compose -f docker-compose.yml ...` (an explicit `-f` skips the override).
-
-Never commit the ADC file or a service-account key. The ADC file holds a long-lived refresh token that acts as you, with all your permissions; a key acts as its service account. Anyone holding either can use the project and its billing, and git history keeps them even after deletion. `.gitignore` covers `.env`, `secrets/` and `docker-compose.override.yml`, but `git add -f` would bypass it.
-
-**Windows note.** On one Windows setup (Docker Desktop, Compose v5.6, buildx v0.37), `docker compose build` failed with `additional privileges requested: pass "--allow=fs.read=src\agent\Dockerfile"` when the terminal's working directory used a lowercase drive letter (`c:\...`); the same command from the usual `C:\...` path worked. This was specific to that environment, not a general Docker limitation. If you see it, `cd` to the uppercase path and retry.
-
-## Architecture
+| Template role | Service | Contributor | Does | In → out |
+|---|---|---|---|---|
+| data-collector + data-processor | [`src/corpus`](src/corpus/README.md) | Kaijie | daily: hot projects of 63 areas (stars gained in 30 d), their README / release notes / HN threads; clean, contract, metrics + drift, data version; exports the metrics database | `config/areas.yaml` → `data/docs.jsonl`, `hot.json`, daily ledger, `fomo.duckdb` |
+| data-processor | [`src/rag`](src/rag/README.md) | Monica | chunk, embed (MiniLM), Chroma store, retrieve | `docs.jsonl` → `data/vector_db`; query → chunks |
+| api-service | [`src/agent`](src/agent/README.md) | Nick, Zun (LLM) | retrieve → plan (Gemini 3.8 Flash) → SQL guard → answer → memory | `POST /ask` → `AgentResponse` |
+| frontend-app | [`src/frontend`](src/frontend/README.md) | Ivy | one page: question, answer / clarify / refuse cards, evidence panel | user → `POST /ask` |
+| – | [`benchmark/`](benchmark/README.md) | whole team | two question sets + scorer | questions → `benchmark/results/` |
 
 ```mermaid
-flowchart LR
-    subgraph collector container
-        S[scheduler<br/>rule-based v1] --> GH[GitHub API<br/>repo state + events]
-        GH --> HN[HN Algolia API]
-        PY[pypistats.org]
+flowchart TB
+    classDef cfg fill:#e5e7eb,stroke:#6b7280,color:#111827
+    classDef svc fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef data fill:#fde68a,stroke:#d97706,color:#111827
+    classDef llm fill:#ede9fe,stroke:#7c3aed,color:#111827
+    classDef ui fill:#d1fae5,stroke:#059669,color:#111827
+    classDef box fill:#f8fafc,stroke:#94a3b8,color:#334155
+
+    AY[areas.yaml]:::cfg --> CORPUS
+    subgraph CORPUS ["corpus: once a day"]
+        direction LR
+        CP[select]:::svc --> IN[ingest]:::svc --> PR[process]:::svc --> PB[publish]:::svc --> VF[verify]:::svc
     end
-    GH & HN & PY --> DB[(DuckDB<br/>data/fomo.duckdb<br/>versioned with DVC)]
-    GH --> LOG[(ingestion_log)]
-    LOG -. MS3 training data .-> S
-    subgraph agent container
-        Q[question + session] --> RT[retrieve<br/>RAG context] --> LLM[plan: Gemini<br/>answer / clarify / refuse] --> G[SQL guard<br/>read-only, 1 retry] --> ANS[answer: Gemini] --> A[answer + SQL + table + sources]
-        A -. short-term memory .-> Q
+    CORPUS --> DOCS[("docs.jsonl: texts<br/>hot.json: top projects per area")]:::data
+    CORPUS --> DB[("fomo.duckdb<br/>metrics views")]:::data
+    DOCS --> RI[rag index]:::svc --> VDB[("vector_db")]:::data
+    subgraph API ["agent-api"]
+        direction LR
+        RT[retrieve]:::svc --> PL[plan]:::llm --> G[SQL guard]:::svc --> AN[answer]:::llm
     end
-    DB --> G
-    UI[frontend] -- POST /ask --> Q
-    B[benchmark/questions_ms2.json] --> E[evaluate] --> R[per-category accuracy]
-    A --> E
+    DOCS -- "agent sends keyword search ↑<br/>matching texts come back ↓" --> API
+    VDB -. "agent sends vector query ↑<br/>top-k chunks come back ↓" .-> API
+    DB -- "agent sends SQL ↑<br/>rows come back ↓ (stars, releases, HN)" --> API
+    UI[frontend]:::ui <-- "POST /ask → · ← AgentResponse" --> API
+    DB --> EV[evaluate]:::svc --> RS[("results")]:::data
+    class CORPUS,API box
 ```
 
-| Container | What it does | Input → output |
+Grey = config files, blue = containers, yellow = data under `data/`, purple = Gemini calls, green = the web page. The agent has two inputs from the same corpus: **text** (docs.jsonl / hot.json, via retrieval) for "what is X / what is hot", and **numbers** (fomo.duckdb, via SQL it writes itself) for "how many stars / releases / since when".
+
+## Data versioning
+
+| Data | Versioned how | Read by |
 |---|---|---|
-| `collector` | Batch job. The scheduler picks which repos are due (under an API-call budget), fetches repo state and new events from GitHub, matching HN stories, and PyPI downloads. Logs every fetch to `ingestion_log`. | `config/domains.yaml` + APIs → `data/fomo.duckdb` |
-| `agent` | NL→SQL agent workflow (retrieval, plan, guarded SQL with one retry, answer step, short-term memory), the one-call baseline it is compared against, and the benchmark runner. Opens the DB **read-only** with external file access disabled. | question + DB → behavior (answer/clarify/refuse/error), answer text, SQL, table, sources |
-| `agent-api` | Same image as `agent`, serving `POST /ask` for the frontend. Contract and examples: [`src/agent/README.md`](src/agent/README.md). | HTTP JSON in → `AgentResponse` JSON out |
+| corpus documents | daily ledger `data/docs/<day>.jsonl.gz` (append-only, dated) + `data_version` = sha256 of all current (doc_id, content_hash), stamped in every published file; `CORPUS_DVC=1` pins each cycle with DVC + git tag | rag-index, agent |
+| `fomo.duckdb` (metrics), `hot.json`, manifest, `vector_db` | `fomo.duckdb` is rebuilt by the corpus at every publish and records the `data_version` it came from (`export_meta`); `scripts/snapshot.sh` → `data/snapshots/<UTC time>/` with `VERSION.json` (sha256 per file, corpus `data_version`, git commit, which container reads what); taken at the end of every `run_all.sh`; `--list` shows them | agent-api (SQL), rag (query) |
+| benchmark sets | git (`version`, `snapshot_date` in the file) | agent evaluate |
 
-The collector and `agent` are run-to-completion jobs: DuckDB allows one writer at a time, so the collector runs, writes and exits; the agent only reads. `agent-api` holds a read-only connection only while answering a request. In deployment the collector becomes a scheduled Cloud Run Job.
+Snapshots stay under `data/` (git-ignored); `dvc add data/snapshots/<time> && dvc push` keeps them in a bucket.
 
-## Data model
+## Evidence
 
-`src/collector/collector/schema.sql` defines raw tables (written by the collector) and a **semantic layer of views** — the only thing the LLM sees and the benchmark is written against:
+corpus full sample run (log, input, outputs, metrics): [`src/corpus/examples/`](src/corpus/examples/README.md) ·
+rag retrieval example: [`src/rag/retrieval_example.txt`](src/rag/retrieval_example.txt) ·
+agent responses per behavior, latency per step, comparison with plain / search-grounded Gemini:
+[`src/agent/examples/`](src/agent/examples/), [`src/agent/evidence/`](src/agent/evidence/README.md) ·
+VM screenshots, wireframe and slides: [`slides/`](slides/README.md).
 
-| View | Meaning |
-|---|---|
-| `repos` | latest state per repo: stars_total, archived, domain, created_at |
-| `repo_daily_metrics` | per repo per day: stars_new, forks_new, pushes, prs_merged, releases |
-| `hn_stories` | HN stories linking to a repo (score at fetch time) |
-| `packages`, `pypi_daily_downloads` | PyPI package ↔ repo, daily downloads without mirrors |
-| `data_breaks` | known measurement changes the agent must respect (PyPI 2026-08-24, GH Archive 2025-05-23) |
+## Credentials
 
-Repos are keyed by GitHub `repo_id`, so renames and transfers don't split history. Stars per day are derived from consecutive snapshots, so history starts when we start collecting (backfill: see TODO).
+`.env` and `secrets/` are git-ignored. `GITHUB_TOKEN` (corpus) goes in `.env`. Gemini: either your own
+gcloud login mounted read-only through `docker-compose.override.yml` (copy `docker-compose.adc.example.yml`), or
+`GEMINI_API_KEY`, or `FOMO_LLM=fake` for offline work; on the GCP VM the VM's service account is used, no file at
+all. Per-service details and the step-by-step login: [`docs/credentials.md`](docs/credentials.md).
+
+## GCP VM
+
+```bash
+# Compute Engine -> e2-medium, Debian 12, 30 GB; then on the VM:
+curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
+git clone -b milestone2 https://github.com/KaijieZhang0831/FOMOsavior.git && cd FOMOsavior
+cp .env.example .env && nano .env && SAMPLE=1 ./scripts/run_all.sh && ./scripts/corpus_up.sh   # 24 h daemon + dashboard
+docker compose ps                                                                               # screenshot -> slides/vm/
+gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
+```
 
 ## Benchmark
 
-`benchmark/questions_ms2.json` — 26 questions in 8 categories: ranking/growth, activity, time-window comparison, cross-source, domain overview, ambiguous (→ clarify), unanswerable (→ refuse), data-break. Each item stores the question, category, expected behavior, metric definition, gold SQL, expected result, snapshot date and `verified_by`.
-
-Workflow:
+Question sets, formats, scoring and versioning: [`benchmark/README.md`](benchmark/README.md). The gold-SQL sets are
+`benchmark/questions_ms2.json` (21 questions, 3 per category) and `benchmark/questions_ms2_zun.json` (5 more by Zun
+Cao, same format and scoring: filter + sort + LIMIT, GROUP BY with a conditional count, per-package peak day, a
+three-table join with a ratio, a window-function share change). `evaluate` reads one file per run, so each set is
+filled and scored on its own with `--bench` and nothing is counted twice. Questions that need forks, pushes, merged
+PRs or PyPI downloads, which the corpus's metrics export does not collect yet, carry a `disabled` reason and are
+skipped (6 of the 21; 4 of the 5, only `ovw_001` is active). The gold SQL has only been run on the synthetic test
+snapshot, and `expected_result` is still `TODO` in both: nothing is verified on real data yet.
 
 ```bash
-# 1. freeze the snapshot: dvc add data/fomo.duckdb && git commit && dvc push
-# 2. run the gold SQL on it to fill expected_result
+# on the frozen snapshot: fill expected_result once per gold-SQL file, then two members verify and sign verified_by
 docker compose run --rm agent evaluate --fill-expected
-# 3. two team members check every expected_result by hand and add their names to verified_by
-# 4. score the agent (results go to benchmark/results/)
+docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json --fill-expected
+# score the agent (one report per file in benchmark/results/)
 docker compose run --rm agent evaluate
+docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json
 ```
 
-Scoring is by execution result, not SQL text, reported per category. `--agent gold` runs the gold SQL as the agent — a sanity check that should score 100%.
+## Tests
 
-## Data versioning (DVC)
+`cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`): corpus 30, rag 3, agent 73.
+CI (`.github/workflows/test.yml`) runs all three and validates the compose stack on every pull request.
 
-```bash
-dvc init
-dvc remote add -d gcs gs://<bucket>/dvc
-dvc add data/fomo.duckdb      # creates data/fomo.duckdb.dvc -> commit that file
-git add data/fomo.duckdb.dvc .dvc/config && git commit -m "snapshot 2026-10-15"
-dvc push
-```
+## Milestone 2 checklist
 
-## Development
+- [x] every component containerized (Dockerfile, uv pyproject, README, tests); one root compose; one-command pipeline
+- [x] data versioning: ledger + `data_version`, dated snapshots with hashes, DVC hooks
+- [x] evidence per container; RAG retrieval example; agent latency per step and plain-LLM comparison
+- [x] app skeleton: React frontend over `POST /ask`
+- [ ] VM screenshot in `slides/vm/`; wireframe and slides in `slides/`
+- [ ] gold answers verified by hand (`benchmark/questions_ms2.json`)
 
-Each service is a uv project with its own lockfile and tests:
-
-```bash
-cd src/collector && uv run pytest -q tests   # fake GitHub API, temp DuckDB
-cd src/agent && uv run pytest -q tests       # scripted LLMs, API, synthetic snapshot; all 19 gold SQL queries run
-```
-
-Tests run in CI on every push (`.github/workflows/test.yml`).
-
-## Status and TODO
-
-- [x] Repo skeleton, docker-compose, secrets handling
-- [x] Collector: GitHub snapshots + incremental events, HN, PyPI; rule-based scheduler; ingestion log
-- [x] Schema + semantic-layer views; data-break registry
-- [x] Baseline agent + SQL guard; benchmark runner with per-category scores
-- [x] Agent workflow (retrieval hook, plan, SQL retry, answer step, short-term memory) + `POST /ask` API; offline mode with fake LLM / retrieval / data
-- [ ] Run the workflow with real Gemini credentials; plug in the real RAG retriever
-- [ ] Freeze first snapshot with DVC; fill + verify expected results (2 people per item)
-- [ ] Run the baseline on the benchmark and record numbers
-- [ ] Star-history backfill (GitHub star-history endpoint / GH Archive before 2025-05)
-- [ ] deps.dev collector
-- [ ] Review the Rust database seed list in `config/domains.yaml`
-- [ ] MS3: harness (clarification step, result validator, data-break check, refusal path)
-- [ ] MS3: trained model — refresh-scheduler classifier on `ingestion_log` (or LoRA NL→SQL)
-- [ ] Deploy collector as a scheduled Cloud Run Job
-
-Known limitations: the GitHub events API returns only the latest 300 events per repo, so very active repos can lose events between polls (`gap_detected` in `ingestion_log` records when this happens; the scheduler then polls that repo more often). HN matching only catches stories that link directly to the GitHub repo.
+Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
+a service with `repo_name` / `source_url` in results, chunk-size comparison; freeze a DVC snapshot on GCS; MS3:
+learned refresh scheduler, Cloud Run jobs for the daily pipeline.

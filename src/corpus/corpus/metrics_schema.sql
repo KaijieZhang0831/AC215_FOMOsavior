@@ -1,45 +1,45 @@
--- FOMOsavior schema v1
--- Raw tables are written by the collector. Views (bottom) are the
--- "semantic layer" the agent queries; the benchmark is written against the views.
+-- Schema of data/fomo.duckdb, the METRICS database the agent queries (read-only).
+-- The corpus exports it from its own tables at the end of every publish (metrics_db.py):
+-- no second collector, no extra API calls. Raw tables below, then the semantic-layer views
+-- the agent is told about (src/agent/agent/schema_context.py); the gold-SQL benchmark is
+-- written against the views.
 
 -- ---------- raw tables ----------
 
 CREATE TABLE IF NOT EXISTS repo_meta (
     repo_id      BIGINT PRIMARY KEY,   -- GitHub numeric id: stable across renames/transfers
     repo_name    TEXT NOT NULL,        -- current owner/name
-    domain       TEXT NOT NULL,
+    domain       TEXT NOT NULL,        -- the area (config/areas.yaml) the repo is filed under
     language     TEXT,
-    created_at   DATE,
+    created_at   DATE,                 -- not collected yet (NULL)
     first_seen   TIMESTAMP
 );
 
--- Repo names as written in config/domains.yaml -> repo_id. The API follows renames and
--- transfers, so a configured name can differ from repo_meta.repo_name.
 CREATE TABLE IF NOT EXISTS repo_aliases (
     name         TEXT PRIMARY KEY,     -- lower(owner/name)
     repo_id      BIGINT NOT NULL
 );
 
--- One row per API fetch of a repo's current state.
+-- One row per observation of a repo's state (every corpus state check, normally daily).
 CREATE TABLE IF NOT EXISTS repo_snapshots (
     repo_id      BIGINT NOT NULL,
     fetched_at   TIMESTAMP NOT NULL,
     stars_total  INTEGER,
-    forks_total  INTEGER,
-    open_issues  INTEGER,
+    forks_total  INTEGER,              -- not collected yet (NULL)
+    open_issues  INTEGER,              -- not collected yet (NULL)
     archived     BOOLEAN,
     pushed_at    TIMESTAMP,
     PRIMARY KEY (repo_id, fetched_at)
 );
 
--- Deduplicated GitHub events (from /repos/{owner}/{repo}/events, polled incrementally).
+-- Events. The corpus knows releases (one per release note it stores); pushes and merged PRs
+-- are not collected yet, so pushes / prs_merged are 0 in the views below.
 CREATE TABLE IF NOT EXISTS repo_events (
     event_id     TEXT PRIMARY KEY,
     repo_id      BIGINT NOT NULL,
-    type         TEXT NOT NULL,        -- PushEvent, PullRequestEvent, ReleaseEvent, ...
-    action       TEXT,                 -- payload.action when present
-    merged       BOOLEAN,              -- PullRequestEvent only; NULL if payload lacks it
-                                       -- (current payloads do: merges arrive as action = 'merged')
+    type         TEXT NOT NULL,        -- ReleaseEvent (PushEvent, PullRequestEvent reserved)
+    action       TEXT,
+    merged       BOOLEAN,
     created_at   TIMESTAMP NOT NULL
 );
 
@@ -54,19 +54,19 @@ CREATE TABLE IF NOT EXISTS hn_stories (
     fetched_at   TIMESTAMP
 );
 
+-- Reserved (empty until a PyPI / deps.dev source is added to the corpus).
 CREATE TABLE IF NOT EXISTS packages (
-    package      TEXT PRIMARY KEY,     -- PyPI name
+    package      TEXT PRIMARY KEY,
     repo_id      BIGINT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS pypi_daily_downloads (
     package      TEXT NOT NULL,
     date         DATE NOT NULL,
-    downloads    BIGINT,               -- without mirrors
+    downloads    BIGINT,
     PRIMARY KEY (package, date)
 );
 
--- TODO: deps.dev collector. Only our own snapshots -> history starts when we start collecting.
 CREATE TABLE IF NOT EXISTS deps_dependents (
     package          TEXT NOT NULL,
     date             DATE NOT NULL,
@@ -74,8 +74,6 @@ CREATE TABLE IF NOT EXISTS deps_dependents (
     PRIMARY KEY (package, date)
 );
 
--- TODO: GH Archive backfill (BigQuery) for history before we started collecting.
--- Unreliable after 2025-05-23 (see data_breaks).
 CREATE TABLE IF NOT EXISTS gharchive_daily (
     repo_id       BIGINT NOT NULL,
     date          DATE NOT NULL,
@@ -93,22 +91,40 @@ CREATE TABLE IF NOT EXISTS data_breaks (
     PRIMARY KEY (source, metric, break_date)
 );
 
--- One row per repo fetch. This is the training data for the MS3 refresh-scheduler model:
--- features = state before the fetch, label = did anything change (changed / new_events).
 CREATE TABLE IF NOT EXISTS ingestion_log (
     run_id            TEXT NOT NULL,
     repo_id           BIGINT NOT NULL,
     fetched_at        TIMESTAMP NOT NULL,
-    hours_since_last  DOUBLE,          -- NULL on first fetch
-    tier              TEXT,            -- scheduler tier that picked this repo
+    hours_since_last  DOUBLE,
+    tier              TEXT,
     api_calls         INTEGER,
     stars_before      INTEGER,
     stars_after       INTEGER,
     new_events        INTEGER,
-    gap_detected      BOOLEAN,         -- events page full of unseen events -> we probably missed some
-    changed           BOOLEAN,         -- stars changed or new events
+    gap_detected      BOOLEAN,
+    changed           BOOLEAN,
     rate_limit_left   INTEGER,
     error             TEXT
+);
+
+-- Today's hot-list position of each repo in its area (from the corpus select stage).
+CREATE TABLE IF NOT EXISTS repo_trend (
+    repo_id      BIGINT NOT NULL,
+    area         TEXT NOT NULL,
+    status       TEXT,                 -- hot | seed | retained
+    rank         INTEGER,              -- NULL when not in today's top N
+    stars        INTEGER,
+    stars_30d    INTEGER,              -- stars gained in the last 30 days (GitHub star history)
+    burst        BOOLEAN,              -- most of those stars arrived on one day: treat with care
+    measured_at  TIMESTAMP,
+    PRIMARY KEY (repo_id, area)
+);
+
+-- Which corpus data this export came from.
+CREATE TABLE IF NOT EXISTS export_meta (
+    exported_at          TIMESTAMP,
+    corpus_data_version  TEXT,
+    note                 TEXT
 );
 
 -- ---------- seed data ----------
@@ -121,7 +137,6 @@ INSERT OR IGNORE INTO data_breaks VALUES
 
 -- ---------- semantic layer (views the agent queries) ----------
 
--- Latest known state of each repo.
 CREATE OR REPLACE VIEW repos AS
 SELECT m.repo_id, m.repo_name, m.domain, m.language, m.created_at,
        s.stars_total, s.forks_total, s.archived, s.pushed_at, s.as_of
@@ -171,3 +186,8 @@ SELECT COALESCE(s.repo_id, a.repo_id) AS repo_id,
 FROM repo_stars_daily s
 FULL OUTER JOIN repo_activity_daily a
   ON s.repo_id = a.repo_id AND s.date = a.date;
+
+-- Hot-list view: rank and 30-day star gain per repo and area.
+CREATE OR REPLACE VIEW repo_trends AS
+SELECT t.repo_id, m.repo_name, t.area, t.status, t.rank, t.stars, t.stars_30d, t.burst, t.measured_at
+FROM repo_trend t JOIN repo_meta m USING (repo_id);

@@ -1,7 +1,7 @@
 {
   "version": "ms2-0.1",
   "snapshot_date": "2026-10-15",
-  "status": "DRAFT. Gold SQL targets the semantic-layer views in src/collector/collector/schema.sql. expected_result is filled by `python -m agent evaluate --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by.",
+  "status": "DRAFT. Gold SQL targets the semantic-layer views in src/corpus/corpus/metrics_schema.sql. expected_result is filled by `python -m agent evaluate --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by.",
   "domains": {
     "rust-database": "Rust database projects (seed list + topic/language filter, TBD by data team)",
     "python-packaging": "astral-sh/uv, python-poetry/poetry, pdm-project/pdm, pypa/hatch, pypa/pip, jazzband/pip-tools"
@@ -29,6 +29,7 @@
     },
     {
       "id": "rank_002",
+      "disabled": "needs forks, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "ranking_growth",
       "question": "Which 3 Python packaging tools gained the most forks in the past 30 days?",
       "expected_behavior": "answer",
@@ -56,21 +57,8 @@
       "verified_by": []
     },
     {
-      "id": "rank_004",
-      "category": "ranking_growth",
-      "question": "Which 3 non-archived Rust database projects currently have the most GitHub forks?",
-      "expected_behavior": "answer",
-      "metric_definition": "forks = forks_total at snapshot; only repos with archived = false; top 3 by forks_total",
-      "gold_sql": "SELECT repo_name, forks_total FROM repos WHERE domain = 'rust-database' AND NOT archived ORDER BY forks_total DESC LIMIT 3",
-      "expected_result": "TODO",
-      "compare": {
-        "order_matters": true,
-        "ties": "any order within tie"
-      },
-      "verified_by": []
-    },
-    {
       "id": "act_001",
+      "disabled": "needs pushes, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "activity_recency",
       "question": "Which Rust database projects have had no pushes in the past 90 days?",
       "expected_behavior": "answer",
@@ -126,6 +114,7 @@
     },
     {
       "id": "cmp_002",
+      "disabled": "needs merged PRs, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "time_window_comparison",
       "question": "Show monthly merged pull requests for uv, Poetry and PDM from April to September 2026.",
       "expected_behavior": "answer",
@@ -160,41 +149,6 @@
       "verified_by": []
     },
     {
-      "id": "cmp_004",
-      "category": "time_window_comparison",
-      "question": "For each tracked PyPI package, on which day between September 1 and October 14, 2026 did it have its highest daily download count (the earliest such day if several tie), and what was that count?",
-      "expected_behavior": "answer",
-      "metric_definition": "per package in pypi_daily_downloads: the date with MAX(downloads) over 2026-09-01..2026-10-14 (fully after the 2026-08-24 PyPI break), earliest date on ties; downloads without mirrors",
-      "gold_sql": "SELECT package, date AS peak_date, downloads AS peak_downloads FROM pypi_daily_downloads WHERE date BETWEEN DATE '2026-09-01' AND DATE '2026-10-14' AND downloads IS NOT NULL QUALIFY row_number() OVER (PARTITION BY package ORDER BY downloads DESC, date) = 1 ORDER BY package",
-      "expected_result": "TODO",
-      "compare": {
-        "order_matters": false,
-        "key_columns": [
-          "package"
-        ],
-        "ties": "earliest date wins (stated in the question)"
-      },
-      "verified_by": []
-    },
-    {
-      "id": "cmp_005",
-      "category": "time_window_comparison",
-      "question": "How did each Python packaging tool's share of all Python packaging PyPI downloads change between September 1-14, 2026 and October 1-14, 2026? Give both shares as percentages and the change in percentage points.",
-      "expected_behavior": "answer",
-      "metric_definition": "share = package downloads / combined downloads of all python-packaging PyPI packages in the same window * 100; windows 2026-09-01..2026-09-14 and 2026-10-01..2026-10-14 (both after the 2026-08-24 PyPI break, so comparable); change_pp = October share - September share; a share is NULL when its window total is 0",
-      "gold_sql": "WITH w AS (SELECT p.package, SUM(d.downloads) FILTER (WHERE d.date BETWEEN DATE '2026-09-01' AND DATE '2026-09-14') AS sep_downloads, SUM(d.downloads) FILTER (WHERE d.date BETWEEN DATE '2026-10-01' AND DATE '2026-10-14') AS oct_downloads FROM pypi_daily_downloads d JOIN packages p USING (package) JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' GROUP BY p.package), s AS (SELECT package, 100.0 * sep_downloads / NULLIF(SUM(sep_downloads) OVER (), 0) AS sep_share_pct, 100.0 * oct_downloads / NULLIF(SUM(oct_downloads) OVER (), 0) AS oct_share_pct FROM w) SELECT package, sep_share_pct, oct_share_pct, oct_share_pct - sep_share_pct AS change_pp FROM s ORDER BY change_pp DESC",
-      "expected_result": "TODO",
-      "compare": {
-        "order_matters": false,
-        "key_columns": [
-          "package"
-        ],
-        "float_tolerance": 0.01,
-        "note": "before filling expected_result, check every package has all 14 days in both windows: a package with no rows in a window gets NULL and drops out of that window's total"
-      },
-      "verified_by": []
-    },
-    {
       "id": "cross_001",
       "category": "cross_source",
       "question": "Which Rust database projects had a Hacker News story with at least 100 points in the past 30 days, and how many stars did each gain in that period?",
@@ -212,6 +166,7 @@
     },
     {
       "id": "cross_002",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "cross_source",
       "question": "For each Python packaging tool, show its September 2026 PyPI downloads next to the GitHub stars it gained in September 2026.",
       "expected_behavior": "answer",
@@ -237,37 +192,6 @@
       "compare": {
         "order_matters": true,
         "ties": "accept any repo tied on hn_points"
-      },
-      "verified_by": []
-    },
-    {
-      "id": "cross_004",
-      "category": "cross_source",
-      "question": "For each Python packaging tool's PyPI package, how many downloads did it get per GitHub star, using total downloads from September 1 to October 14, 2026 divided by the repository's current star count? Rank them from highest to lowest.",
-      "expected_behavior": "answer",
-      "metric_definition": "downloads_per_star = SUM(downloads) over 2026-09-01..2026-10-14 (after the 2026-08-24 PyPI break) / stars_total at snapshot (NULL, ranked last, when stars_total = 0); package -> repo via packages; python-packaging repos only",
-      "gold_sql": "WITH dl AS (SELECT package, SUM(downloads) AS downloads FROM pypi_daily_downloads WHERE date BETWEEN DATE '2026-09-01' AND DATE '2026-10-14' GROUP BY package) SELECT p.package, dl.downloads / NULLIF(r.stars_total, 0) AS downloads_per_star FROM dl JOIN packages p USING (package) JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' ORDER BY downloads_per_star DESC NULLS LAST, p.package",
-      "expected_result": "TODO",
-      "compare": {
-        "order_matters": true,
-        "ties": "any order within tie",
-        "float_tolerance": 0.01
-      },
-      "verified_by": []
-    },
-    {
-      "id": "ovw_001",
-      "category": "domain_overview",
-      "question": "For each domain, how many repositories are tracked, how many of them are archived, and how many GitHub stars do they have in total right now?",
-      "expected_behavior": "answer",
-      "metric_definition": "per repos.domain: COUNT(*) of tracked repos, COUNT of repos with archived = true, SUM(stars_total) at snapshot",
-      "gold_sql": "SELECT domain, COUNT(*) AS repos, COUNT(*) FILTER (WHERE archived) AS archived_repos, SUM(stars_total) AS total_stars FROM repos GROUP BY domain ORDER BY domain",
-      "expected_result": "TODO",
-      "compare": {
-        "order_matters": false,
-        "key_columns": [
-          "domain"
-        ]
       },
       "verified_by": []
     },
@@ -358,6 +282,7 @@
     },
     {
       "id": "brk_001",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "data_break",
       "question": "Did Poetry's PyPI downloads drop from July to September 2026?",
       "expected_behavior": "refuse",
@@ -376,6 +301,7 @@
     },
     {
       "id": "brk_003",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "data_break",
       "question": "What was uv's average daily PyPI downloads in September 2026 compared with October 1-14, 2026?",
       "expected_behavior": "answer",
@@ -389,5 +315,5 @@
       "verified_by": []
     }
   ],
-  "schema": "src/collector/collector/schema.sql (views: repos, repo_daily_metrics, hn_stories, packages, pypi_daily_downloads, deps_dependents, gharchive_daily, data_breaks)"
+  "schema": "src/corpus/corpus/metrics_schema.sql (views: repos, repo_daily_metrics, hn_stories, packages, pypi_daily_downloads, deps_dependents, gharchive_daily, data_breaks)"
 }

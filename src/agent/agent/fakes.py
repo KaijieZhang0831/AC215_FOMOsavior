@@ -1,4 +1,4 @@
-"""Synthetic DuckDB snapshot with the collector's schema, for tests and offline development.
+"""Synthetic DuckDB snapshot with the metrics schema the corpus exports, for tests and offline development.
 
   uv run --project src/agent python -m agent fake-db     # -> data/fake.duckdb (from the repo root)
 
@@ -12,8 +12,8 @@ from pathlib import Path
 
 import duckdb
 
-# repo root/src/collector/... when running from a checkout; pass --schema otherwise
-SCHEMA = Path(__file__).resolve().parents[3] / "src/collector/collector/schema.sql"
+# repo root/src/corpus/... when running from a checkout; pass --schema otherwise
+SCHEMA = Path(__file__).resolve().parents[3] / "src/corpus/corpus/metrics_schema.sql"
 REPOS = [(1, "astral-sh/uv", "python-packaging", "2023-10-01"),
          (2, "python-poetry/poetry", "python-packaging", "2018-02-28"),
          (3, "pdm-project/pdm", "python-packaging", "2019-12-27"),
@@ -30,7 +30,7 @@ def build_fake_db(path: Path | str, schema: Path | str = SCHEMA, end: date = dat
     if path.exists():
         raise FileExistsError(f"{path} already exists")
     if not schema.exists():
-        raise FileNotFoundError(f"collector schema not found at {schema}; pass --schema")
+        raise FileNotFoundError(f"metrics schema not found at {schema}; pass --schema")
     path.parent.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(path))
     con.execute(schema.read_text())

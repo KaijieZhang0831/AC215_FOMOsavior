@@ -1,7 +1,7 @@
 """DuckDB connection + schema setup.
 
-The corpus has its own file (data/corpus.duckdb) so it never competes with the
-collector for DuckDB's single writer lock. Like the collector it runs as a batch job.
+The corpus owns data/corpus.duckdb (its only writer); the agent reads data/fomo.duckdb,
+a metrics database the corpus exports from these tables (metrics_db.py). Both run as batch jobs.
 """
 from __future__ import annotations
 

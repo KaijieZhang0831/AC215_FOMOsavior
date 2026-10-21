@@ -99,10 +99,16 @@ def _jsonable(rows):
     return [[_norm(v, 6) for v in r] for r in rows]
 
 
+def active(bench: dict) -> list[dict]:
+    """The questions to run: a question with a "disabled" reason (e.g. its metric is not
+    collected yet) stays in the file but is skipped."""
+    return [q for q in bench["questions"] if not q.get("disabled")]
+
+
 def fill_expected(bench: dict, con, overwrite: bool = False) -> int:
     n = 0
     targets = []
-    for q in bench["questions"]:
+    for q in active(bench):
         if "gold_sql" in q:
             targets.append(q)
         targets += q.get("interpretations", [])
@@ -141,7 +147,7 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
     today = date.fromisoformat(bench["snapshot_date"]) + timedelta(days=1 if is_rubric else 0)
     per_cat = defaultdict(lambda: Counter())
     items = []
-    for q in bench["questions"]:
+    for q in active(bench):
         if agent == "gold":
             a = gold_agent(q, con)
         elif agent == "workflow":
@@ -159,7 +165,8 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
         items.append(item)
     report = {"agent": agent, "run_at": datetime.now().isoformat(timespec="seconds"),
               "benchmark": bench.get("version"), "scoring": "behavior + rubric" if is_rubric else "result rows",
-              "per_category": {c: dict(v) for c, v in per_cat.items()}, "items": items}
+              "per_category": {c: dict(v) for c, v in per_cat.items()}, "items": items,
+              "skipped": [{"id": q["id"], "reason": q["disabled"]} for q in bench["questions"] if q.get("disabled")]}
     if is_rubric and judge_llm is not None:
         report["rubric"] = rubric.summarize(items)
     return report
@@ -177,6 +184,8 @@ def print_report(report: dict) -> None:
     scored = tot["correct"] + tot["wrong"]
     print(f"{'TOTAL':<24}{tot['correct']:>8}{tot['wrong']:>7}{tot['unlabeled']:>11}"
           f"{(tot['correct'] / scored if scored else 0):>7.0%}")
+    if report.get("skipped"):
+        print(f"skipped {len(report['skipped'])} disabled: " + ", ".join(s["id"] for s in report["skipped"]))
     if report.get("rubric"):
         print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'red flags':>11}")
         for c, v in report["rubric"].items():

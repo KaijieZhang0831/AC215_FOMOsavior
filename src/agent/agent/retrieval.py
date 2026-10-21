@@ -48,29 +48,40 @@ def _clip(text: str, n: int = MAX_CHARS) -> str:
     return text if len(text) <= n else text[:n].rsplit(" ", 1)[0] + " …"
 
 
+def _doc_fields(d: dict) -> dict:
+    """Chunk fields from a src/corpus document's fields (src/rag stores missing ones as "")."""
+    meta = {k: d[k] for k in ("domain", "doc_type", "event_time", "lang") if d.get(k) not in (None, "")}
+    meta["origin"] = d.get("source")
+    return {"source": d.get("doc_type") or "doc", "title": d.get("title") or None,
+            "url": d.get("source_url") or None, "repo": d.get("repo_name") or None, "metadata": meta}
+
+
 def to_chunk(d: dict) -> Chunk:
     """Map the retrieval formats in this repo onto Chunk:
 
       - Chunk itself (fake_chunks.json, HTTP services that follow the contract)
       - src/corpus docs.jsonl records: doc_id, doc_type, source (github|hn), source_url,
         repo_name, domain, title, text, event_time, ...
-      - src/rag retrieve() results: text, source (knowledge file), section, distance
-        (cosine distance, lower = closer); they carry no id, so one is derived from the content
+      - src/rag retrieve() results: text, source, section, distance (cosine distance, lower
+        = closer); they carry no id, so one is derived from the content. src/rag's index also
+        stores each chunk's document fields (doc_id, title, source_url, repo_name, ...): if
+        retrieve() passes them on, they become the chunk's title, link and repo
     """
-    if "doc_id" in d:
-        meta = {k: d[k] for k in ("domain", "doc_type", "event_time", "lang") if d.get(k) is not None}
-        meta["origin"] = d.get("source")
-        return Chunk(id=d["doc_id"], text=_clip(d.get("text") or ""), source=d.get("doc_type") or "doc",
-                     title=d.get("title"), url=d.get("source_url"), repo=d.get("repo_name"), metadata=meta)
-    if "section" in d or "distance" in d:
+    if "section" in d or "distance" in d:  # before doc_id: rag results can carry the document's fields
         file, section = d.get("source") or "rag", d.get("section") or ""
-        cid = (d.get("id") or d.get("chunk_id")
-               or "rag:" + hashlib.sha1(f"{file}|{section}|{d['text']}".encode()).hexdigest()[:12])
         dist = d.get("distance")
         score = d["score"] if d.get("score") is not None else (None if dist is None else round(1 - float(dist), 4))
-        return Chunk(id=cid, text=_clip(d["text"]), source="knowledge",
-                     title=f"{file} > {section}" if section else file, score=score,
-                     metadata={"file": file, "section": section, "distance": dist})
+        fields = (_doc_fields(d) if d.get("doc_id")
+                  else {"source": "knowledge", "title": None, "url": None, "repo": None, "metadata": {"file": file}})
+        name = fields["title"] or fields["repo"] or file
+        fields["title"] = f"{name} > {section}" if section else name
+        fields["metadata"].update(section=section, distance=dist)
+        # one document has many chunks, so the id comes from the content even when doc_id is known
+        digest = hashlib.sha1(f"{file}|{section}|{d['text']}".encode()).hexdigest()[:12]
+        cid = d.get("id") or d.get("chunk_id") or f"{d.get('doc_id') or 'rag'}:{digest}"
+        return Chunk(id=cid, text=_clip(d["text"]), score=score, **fields)
+    if "doc_id" in d:
+        return Chunk(id=d["doc_id"], text=_clip(d.get("text") or ""), **_doc_fields(d))
     return Chunk.model_validate(d)
 
 

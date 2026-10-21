@@ -91,7 +91,16 @@ flowchart LR
 ## Change what is followed
 
 Edit `config/areas.yaml`: one line of description, 3–5 GitHub topics, optional seed repos. Restart the
-daemon. `export-areas` writes the tracked projects in `domains.yaml` shape for the collector.
+daemon.
+
+## Metrics database for the agent
+
+Every `publish` (and `corpus export-metrics`) also writes **`data/fomo.duckdb`** from the tables above, with the
+semantic-layer views the agent's SQL is written against (`metrics_schema.sql`): `repos` (latest state per repo),
+`repo_daily_metrics` (stars_new per day from the daily state checks, releases per day from the release notes),
+`repo_trends` (today's rank, stars_30d and burst per area), `hn_stories`, `data_breaks`; `export_meta` records the
+corpus `data_version` it came from. Written to a temp file and swapped in atomically, so `agent-api` can keep
+opening it read-only. Not collected yet, so empty or 0: PyPI downloads, forks, pushes and merged PRs.
 
 ## Test
 

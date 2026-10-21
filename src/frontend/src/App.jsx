@@ -16,7 +16,7 @@ import EvidencePanel from "./components/EvidencePanel.jsx";
 import RefusalCard from "./components/RefusalCard.jsx";
 import ErrorCard from "./components/ErrorCard.jsx";
 
-// Tracked domains (from config/domains.yaml). Fixed, so it lives outside the component.
+// Tracked domains (static for now; the corpus follows 63 areas, see config/areas.yaml). Lives outside the component.
 const DOMAINS = [
   { id: "rust-database", name: "Rust databases", repo_count: 11 },
   { id: "python-packaging", name: "Python packaging", repo_count: 6 },

@@ -1,16 +1,27 @@
-# collector and agent are run-to-completion jobs; agent-api is the server the frontend calls:
-#   docker compose up agent-api frontend           # web app on http://localhost:3000
-#   docker compose run --rm collector run          # refresh data (scheduler decides what)
-#   docker compose run --rm agent ask "..."        # ask one question
-#   docker compose run --rm agent evaluate         # score the agent on the benchmark
-#   docker compose up agent-api                    # HTTP API on http://localhost:8000 (docs at /docs)
-# DuckDB allows one writer and no readers alongside it. agent-api only opens the database
-# (read-only) while it answers a request, so the collector can run while the API is up;
-# if the two collide, the collector fails with a lock error and can simply be rerun.
+# FOMOsavior local stack. Every service is a container built from src/<service>/Dockerfile.
 #
-# Settings come from .env (optional, git-ignored; copy .env.example), which Compose reads
-# automatically. Each service gets only the variables it uses. A missing credential is passed
-# as empty, never as a placeholder (see README "Credentials" for what each command needs).
+#   ./scripts/run_all.sh                      the whole pipeline, one command: corpus (select -> ingest -> process ->
+#                                             publish -> verify) -> rag index -> agent-api + frontend
+#   docker compose --profile pipeline up      the same chain through compose dependencies (exit when rag-index is done)
+#   docker compose up -d agent-api frontend   serve what is already in data/: web app on http://localhost:3000
+#   docker compose run --rm corpus status     one corpus command (select | ingest | process | publish | check | metrics ...)
+#   docker compose run --rm rag query "..."   retrieve from the vector store built by rag-index
+#   docker compose run --rm agent ask "..."   ask one question; `agent evaluate` scores the benchmark
+#
+# Template mapping (course project-setup-template, milestone2 branch):
+#   data-collector  = corpus (select, ingest)                  data-processor = corpus (process, publish) + rag
+#   api-service     = agent-api                                frontend-app   = frontend
+# No PostgreSQL / Chroma server containers: the data layer is DuckDB files in data/ and Chroma's embedded
+# (persistent-directory) mode in data/vector_db, so the stack needs nothing but these images.
+#
+# Settings come from .env (optional, git-ignored; copy .env.example), which Compose reads automatically.
+# Each service gets only the variables it uses. A missing credential is passed as empty, never as a placeholder
+# (see README "Credentials"). The corpus writes data/corpus.duckdb and exports data/fomo.duckdb (the metrics views
+# the agent queries) atomically; agent-api opens that file read-only per request.
+
+include:
+  - path: src/corpus/docker-compose.yml       # corpus, select, ingest, process, publish, verify (profile pipeline),
+                                              # corpus-daemon (profile daemon), corpus-dashboard (profile dashboard)
 
 x-agent: &agent
   build: ./src/agent
@@ -25,7 +36,7 @@ x-agent: &agent
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     FOMO_RETRIEVER: ${FOMO_RETRIEVER:-none}     # none | fake | corpus | rag | http
     FOMO_RETRIEVER_URL: ${FOMO_RETRIEVER_URL:-}
-    FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus daemon publishes docs.jsonl / hot.json
+    FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus publishes docs.jsonl / hot.json
     FOMO_TODAY: ${FOMO_TODAY:-}
   volumes:
     - ./data:/app/data            # opened read-only by the agent
@@ -33,18 +44,25 @@ x-agent: &agent
     - ./config:/app/config:ro     # areas.yaml descriptions for FOMO_RETRIEVER=corpus
     - ./secrets:/secrets:ro
 
+x-rag: &rag
+  build: ./src/rag
+  environment:
+    FOMO_CHROMA_PATH: /app/vector_db
+  volumes:
+    - ./data:/app/data:ro                 # docs.jsonl published by the corpus
+    - ./data/vector_db:/app/vector_db     # the Chroma store (git-ignored with the rest of data/)
+
 services:
-  collector:
-    build: ./src/collector
-    environment:
-      FOMO_DB_PATH: /app/data/fomo.duckdb
-      FOMO_DOMAINS: /app/config/domains.yaml
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # empty: unauthenticated GitHub API, 60 requests/hour
-      MAX_API_CALLS_PER_RUN: ${MAX_API_CALLS_PER_RUN:-500}
-    volumes:
-      - ./data:/app/data            # DuckDB file lives on the host, versioned with DVC
-      - ./config:/app/config:ro     # curated domain list
-    command: ["run"]
+  rag:                              # one-off commands: index [--input ...] | query "<question>" [--top-k N]
+    <<: *rag
+    command: ["--help"]
+
+  rag-index:                        # pipeline step: (re)build the vector store from the corpus's docs.jsonl
+    <<: *rag
+    profiles: [pipeline]
+    command: ["index", "--input", "${FOMO_CORPUS_DIR:-/app/data}/docs.jsonl"]
+    depends_on:
+      verify: { condition: service_completed_successfully }
 
   agent:
     <<: *agent
@@ -55,14 +73,16 @@ services:
     command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
     ports:
       - "${AGENT_API_PORT:-8000}:8000"   # set AGENT_API_PORT if 8000 is taken on your machine
+    restart: unless-stopped
 
   frontend:
     build:
       context: ./src/frontend
       args:
-        # the browser on your machine calls the agent API, so this is localhost
-        VITE_API_URL: http://localhost:${AGENT_API_PORT:-8000}
+        # the browser on your machine calls the agent API, so this is localhost (on a VM: the VM's address)
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:${AGENT_API_PORT:-8000}}
     ports:
       - "${FRONTEND_PORT:-3000}:80"   # open http://localhost:3000
     depends_on:
       - agent-api
+    restart: unless-stopped

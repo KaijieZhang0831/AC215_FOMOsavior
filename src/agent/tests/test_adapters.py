@@ -12,12 +12,14 @@ from contextlib import contextmanager
 from datetime import date
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import duckdb
 import pytest
 
 from agent.evaluate import evaluate
+from agent.fakes import SCHEMA, build_fake_db
 from agent.retrieval import CorpusRetriever, HttpRetriever, RagRetriever, get_retriever, to_chunk
 from agent.rubric import is_rubric
-from agent.schema_context import describe
+from agent.schema_context import data_window, describe
 from agent.workflow import run
 
 TODAY = date(2026, 10, 15)
@@ -75,6 +77,21 @@ def test_rag_result_maps_to_chunk_with_a_stable_id():
 
 def test_rag_result_keeps_an_id_if_one_is_added_later():
     assert to_chunk({**RAG_RESULT, "chunk_id": "abc123"}).id == "abc123"
+
+
+def test_rag_result_with_its_document_fields_gets_link_and_repo():
+    # what src/rag's index stores per chunk (rag/index.py), in case retrieve() passes it on
+    d = {"text": "Repository: astral-sh/uv\n\npip install uv", "source": "github", "section": "Installation",
+         "distance": 0.2, "doc_id": "gh_readme:1", "doc_type": "readme", "title": "uv README",
+         "source_url": "https://github.com/astral-sh/uv", "repo_id": 1, "repo_name": "astral-sh/uv",
+         "domain": "python-tooling", "event_time": "", "content_hash": "abc", "chunk_index": 0}
+    c = to_chunk(d)
+    assert (c.source, c.title, c.url, c.repo, c.score) == (
+        "readme", "uv README > Installation", "https://github.com/astral-sh/uv", "astral-sh/uv", 0.8)
+    assert c.metadata["origin"] == "github" and "event_time" not in c.metadata  # "" means missing
+    other = to_chunk({**d, "section": "Usage", "text": "uv run app.py", "source_url": ""})
+    assert c.id.startswith("gh_readme:1:") and other.id != c.id  # one id per chunk, not per document
+    assert other.url is None
 
 
 def test_corpus_doc_maps_to_chunk_and_is_clipped():
@@ -190,6 +207,31 @@ def test_partial_answers_and_passes_the_limits_to_the_answer_step(con):
 
 def test_describe_lists_domains_from_the_data(con):
     assert "Domains in the database (repos.domain): python-packaging, rust-database." in describe(con)
+
+
+def test_data_window_is_not_stretched_by_one_repo_with_old_events(tmp_path):
+    # a quiet repo's GitHub events feed can reach back years (pip's goes to 2022)
+    path = build_fake_db(tmp_path / "fomo.duckdb")
+    with duckdb.connect(str(path)) as c:
+        c.execute("INSERT INTO repo_events VALUES ('old', 13, 'PushEvent', NULL, NULL, '2022-07-18')")
+        assert c.execute("SELECT min(date) FROM repo_daily_metrics").fetchone()[0] == date(2022, 7, 18)
+        assert data_window(c) == (date(2026, 4, 1), date(2026, 10, 14))
+    with duckdb.connect() as empty:
+        empty.execute(SCHEMA.read_text())
+        assert data_window(empty) == (None, None)  # before the first export
+
+
+def test_describe_says_which_metrics_are_not_collected(con, tmp_path):
+    # the corpus's export (src/corpus/corpus/metrics_db.py) has releases, but no pushes, merged PRs or PyPI yet
+    assert "repo_daily_metrics.prs_merged" not in describe(con)
+    path = build_fake_db(tmp_path / "fomo.duckdb")
+    with duckdb.connect(str(path)) as c:
+        c.execute("DELETE FROM repo_events WHERE type <> 'ReleaseEvent'")
+        c.execute("DELETE FROM pypi_daily_downloads")
+        line = next(s for s in describe(c).splitlines() if s.startswith("Not collected"))
+    for name in ("pypi_daily_downloads", "repo_daily_metrics.pushes", "repo_daily_metrics.prs_merged"):
+        assert name in line
+    assert "repo_daily_metrics.releases" not in line and "never report them as 0" in line
 
 
 # ---------- rubric benchmark (Kaijie) ----------

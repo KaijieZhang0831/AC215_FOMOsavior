@@ -9,6 +9,7 @@ from agent.fakes import build_fake_db
 
 ROOT = Path(__file__).resolve().parents[3]
 BENCH = ROOT / "benchmark/questions_ms2.json"
+BENCH_ZUN = ROOT / "benchmark/questions_ms2_zun.json"  # Zun Cao's extra gold-SQL questions, same format
 AGENT_ENV = ["FOMO_LLM", "GEMINI_API_KEY", "FOMO_RETRIEVER", "FOMO_RETRIEVER_URL", "FOMO_FAKE_CHUNKS",
              "FOMO_CORPUS_DIR", "FOMO_AREAS", "FOMO_TODAY", "LLM_MODEL", "GCP_LOCATION"]
 
@@ -36,3 +37,8 @@ def con(db_path):
 @pytest.fixture
 def bench():
     return copy.deepcopy(json.loads(BENCH.read_text()))
+
+
+@pytest.fixture
+def bench_zun():
+    return copy.deepcopy(json.loads(BENCH_ZUN.read_text()))

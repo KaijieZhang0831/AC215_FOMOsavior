@@ -1,0 +1,5 @@
+# shell scripts must keep LF endings so they run on Linux VMs even when checked out on Windows
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf

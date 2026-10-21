@@ -12,6 +12,7 @@
   python -m corpus pin                       run them: dvc add + push, git commit + tag corpus_<version> (daemon does this with CORPUS_DVC=1)
   python -m corpus status                    hot lists, counts, last runs, coverage gaps
   python -m corpus export --out docs.jsonl   current documents as JSONL (--since for increments)
+  python -m corpus export-metrics            rebuild data/fomo.duckdb, the metrics views the agent queries (publish does this too)
   python -m corpus export-areas --out f.yaml tracked projects per area in domains.yaml format (for the collector)
   (rank = select, run = ingest, kept as aliases)
 
@@ -32,6 +33,7 @@ import yaml
 
 from . import db
 from . import metrics as metrics_mod
+from . import metrics_db
 from .checks import postcheck, preflight, record
 from .client import BudgetExhausted, Client, utcnow
 from .config import load_areas
@@ -80,6 +82,16 @@ def _publish(con) -> None:
         publish(con, db.DB_PATH.parent)
     except Exception as e:  # noqa: BLE001 - readers keep the previous files
         log.warning("publish failed: %r", e)
+    _export_metrics(con)
+
+
+def _export_metrics(con) -> None:
+    """data/fomo.duckdb, the metrics database the agent queries, rebuilt from the corpus tables."""
+    try:
+        counts = metrics_db.build(con, db.DB_PATH.parent / "fomo.duckdb")
+        log.info("metrics db: %s", counts)
+    except Exception as e:  # noqa: BLE001 - the previous export stays in place
+        log.warning("metrics export failed: %r", e)
 
 
 def _budget(args, env, default) -> int:
@@ -172,6 +184,7 @@ def cmd_publish(args, con=None) -> int:
     con = con or db.connect()
     run_id, started = uuid.uuid4().hex[:12], utcnow()
     publish(con, db.DB_PATH.parent)
+    _export_metrics(con)
     _log_run(con, run_id, "publish", started, 0, None, Counts(), None)
     if own:
         con.close()
@@ -347,6 +360,14 @@ def cmd_export(args) -> int:
     return 0
 
 
+def cmd_export_metrics(args) -> int:
+    con = db.connect()
+    counts = metrics_db.build(con, args.out)
+    con.close()
+    print(f"wrote {args.out}: " + ", ".join(f"{k}={v}" for k, v in counts.items()))
+    return 0
+
+
 def cmd_export_areas(args) -> int:
     """Tracked projects per area in the collector's domains.yaml shape, so the two can be kept in step."""
     con = db.connect()
@@ -421,6 +442,9 @@ def main(argv=None) -> int:
     e.add_argument("--since", help="only docs observed at/after this ISO timestamp (incremental pull)")
     e.add_argument("--type", help="comma-separated doc types")
     e.set_defaults(fn=cmd_export)
+    em = sub.add_parser("export-metrics", help="rebuild data/fomo.duckdb (the metrics views the agent queries) from the corpus tables")
+    em.add_argument("--out", default=str(db.DB_PATH.parent / "fomo.duckdb"))
+    em.set_defaults(fn=cmd_export_metrics)
     x = sub.add_parser("export-areas")
     x.add_argument("--out", default="data/domains_auto.yaml")
     x.set_defaults(fn=cmd_export_areas)

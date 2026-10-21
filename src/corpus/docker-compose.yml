@@ -5,16 +5,20 @@
 #   docker compose -f src/corpus/docker-compose.yml --profile dashboard up -d    http://localhost:8501
 #   docker compose -f src/corpus/docker-compose.yml run --rm corpus <command>     any single command
 # or just ./scripts/corpus_up.sh. Shares only data/ and config/ with the rest of the repo.
+# The root docker-compose.yml `include`s this file, so from the repo root the same services are available
+# without -f (e.g. `docker compose run --rm corpus status`, `docker compose --profile pipeline up`).
 # One image, one container per stage; each stage logs the data version it produced (ingest_run.data_version).
 name: fomo-corpus
 
 x-corpus: &corpus
   build: .
   image: ${CORPUS_IMAGE:-fomo-corpus:local}       # on GCP: the Artifact Registry image, e.g. us-central1-docker.pkg.dev/<project>/fomo/corpus:v1
-  env_file: ../../.env
+  env_file:
+    - path: ../../.env
+      required: false                               # the stack must validate and build without a .env
   environment:
-    FOMO_CORPUS_DB_PATH: /app/data/corpus.duckdb   # own file: never competes with the collector for DuckDB's write lock
-    FOMO_AREAS: /app/config/areas.yaml
+    FOMO_CORPUS_DB_PATH: ${FOMO_CORPUS_DB_PATH:-/app/data/corpus.duckdb}   # the corpus's own file; publish exports data/fomo.duckdb for the agent
+    FOMO_AREAS: ${FOMO_AREAS:-/app/config/areas.yaml}                     # config/areas.sample.yaml for the 2-area sample run
     GITHUB_TOKEN_FILE: /secrets/github_token       # used when GITHUB_TOKEN is not set in .env
   volumes:
     - ../../data:/app/data

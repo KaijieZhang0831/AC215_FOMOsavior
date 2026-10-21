@@ -7,8 +7,8 @@
 
 Agent-level problems (no LLM credentials, SQL that keeps failing, missing database)
 come back as 200 with behavior "error", so the frontend handles one response shape.
-The database is opened read-only per request and closed again, so the collector can
-still get its write lock between requests.
+The database is opened read-only per request and closed again, so the corpus can
+swap in a new export between requests.
 """
 from __future__ import annotations
 

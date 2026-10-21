@@ -14,11 +14,14 @@ real output; only `docs.sample.jsonl` is shortened (five documents, text cut at 
 | `output/metrics.txt` | the 15 metrics the process stage computed (one expected warning: with only 2 areas one area holds 75 % of the documents) |
 | `output/health_check.txt` | the 7 preflight and 14 postcheck invariants |
 
-Reproduce it (needs `GITHUB_TOKEN` in `.env`; writes to `data/sample/`, never to the real corpus):
+Reproduce it (needs `GITHUB_TOKEN` in `.env`; writes to `data/sample/`, never to the real corpus). The same
+input is checked in as `config/areas.sample.yaml` so the containers can read it:
 
 ```bash
-export FOMO_AREAS=src/corpus/examples/areas.sample.yaml FOMO_CORPUS_DB_PATH=data/sample/corpus.duckdb
-docker compose --env-file .env -f src/corpus/docker-compose.yml --profile pipeline up --abort-on-container-exit --exit-code-from verify
+SAMPLE=1 ./scripts/run_all.sh                      # corpus pipeline + rag index + API + web app, on the sample
+# or only the corpus stages:
+export FOMO_AREAS=/app/config/areas.sample.yaml FOMO_CORPUS_DB_PATH=/app/data/sample/corpus.duckdb
+for s in select ingest process publish; do docker compose run --rm corpus $s; done; docker compose run --rm corpus check --post
 ```
 
 The result: 12 projects selected, 656 documents (12 READMEs, 639 release notes, 5 HN threads), data version

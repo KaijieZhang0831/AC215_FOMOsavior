@@ -11,7 +11,7 @@ def build_index(
     overlap: int = 150,
 ) -> int:
     """
-    Load cleaned documents produced by the collector,
+    Load cleaned documents produced by the corpus,
     chunk them, and index them in Chroma.
     """
 
