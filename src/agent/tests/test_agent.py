@@ -46,10 +46,14 @@ def test_rows_match_ignores_extra_columns_and_order():
 
 def test_all_gold_sql_runs_and_gold_agent_scores_100(con, bench):
     n = fill_expected(bench, con)
-    assert n == 24
+    assert n == 15  # 24 gold SQL targets, minus 9 in disabled questions
     report = evaluate(bench, con, agent="gold")
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong
+    assert len(report["skipped"]) == 10
+    for q in bench["questions"]:  # disabled questions keep SQL that runs, for when their data is collected
+        if q.get("disabled") and q.get("gold_sql"):
+            sqlguard.run(con, q["gold_sql"])
 
 
 def test_baseline_with_fake_llm(con, bench):
