@@ -1,0 +1,171 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>FOMOsavior mock-up</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--border:#2a2f3a;--text:#e6e8ec;--muted:#8a93a3;--accent:#5b8def;--warn:#e5a54b;--danger:#e0645c;--ok:#4fb98a;--plan:#c58af9}
+*{box-sizing:border-box}body{margin:0;background:#e9ebef;font-family:-apple-system,"Segoe UI",Roboto,Helvetica,sans-serif;color:var(--text)}
+.frame{width:1440px;padding:28px;background:#e9ebef;display:flex;flex-direction:column;gap:14px}
+.frame-title{color:#1b1f27;font-size:22px;font-weight:700;display:flex;justify-content:space-between;align-items:baseline}
+.frame-title span{font-size:15px;font-weight:500;color:#555d6b}
+.app{background:var(--bg);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden}
+.hdr{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border);padding-bottom:12px}
+.logo{font-weight:700;font-size:20px}.tag{color:var(--muted);font-size:14px;margin-left:10px}
+.grid{display:grid;grid-template-columns:230px 1fr 360px;gap:14px;flex:1;min-height:0}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px}
+.card h4{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.muted{color:var(--muted)}.small{font-size:12px}
+.btn{border:1px solid var(--border);border-radius:8px;padding:7px 12px;font-size:13px;color:var(--text);background:transparent}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.input{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:15px}
+.row{display:flex;gap:8px;align-items:center}
+.chip{border:1px solid var(--border);border-radius:999px;padding:4px 10px;font-size:12px;color:var(--muted)}
+.chip.sel{border-color:var(--warn);color:var(--warn)}
+.dom{border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
+.dom.a{border-color:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border)}th{color:var(--muted);font-weight:500}
+.sql{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;font:12px ui-monospace,Menlo,monospace;color:#c6ccd6;white-space:pre}
+.label{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
+.callout{position:absolute;width:30px;height:30px;border-radius:50%;background:var(--plan);color:#1b1030;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 0 0 4px rgba(197,138,249,.25)}
+.callout.built{background:var(--ok);box-shadow:0 0 0 4px rgba(79,185,138,.25);color:#06210f}
+.legend{display:flex;gap:18px;color:#1b1f27;font-size:14px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:50%;margin-right:6px;vertical-align:-2px}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;color:#1b1f27;font-size:13.5px;line-height:1.4}
+.notes div{background:#fff;border-radius:8px;padding:10px 12px}
+.notes b{color:#1b1f27}
+.plan-box{outline:2px dashed var(--plan);outline-offset:3px}
+.bar{height:10px;border-radius:5px;background:var(--accent)}
+.thinking{display:flex;gap:6px;align-items:center;font-size:13px}
+.step{padding:3px 8px;border-radius:6px;font-size:12px;border:1px solid var(--border)}
+.step.done{border-color:var(--ok);color:var(--ok)}.step.now{border-color:var(--accent);color:var(--accent)}
+</style></head><body>
+
+<!-- FRAME 1: answer -->
+<div class="frame" id="f1">
+ <div class="frame-title">1 · Ask → verifiable answer <span>FOMOsavior app mock-up · refined from the Milestone 1 wireframe · placeholder data</span></div>
+ <div class="legend"><span><i style="background:var(--ok)"></i>Built in MS2 skeleton (src/frontend)</span><span><i style="background:var(--plan)"></i>Planned (MS3–MS5), dashed outline</span></div>
+ <div class="app">
+  <div class="hdr"><div><span class="logo">FOMOsavior</span><span class="tag">Know what’s actually trending before you jump in</span></div><div class="row"><span class="btn plan-box">History</span><span class="btn">New chat</span></div></div>
+  <div class="grid">
+   <div class="col">
+    <div class="card"><h4>Areas</h4>
+     <div class="dom a">Python packaging<div class="muted small">tracked · updated Oct 14</div></div>
+     <div class="dom">Reinforcement learning<div class="muted small">tracked · updated Oct 14</div></div>
+     <div class="dom">LLM agents<div class="muted small">hot list · Oct 16</div></div>
+     <div class="dom">Rust databases<div class="muted small">tracked · updated Oct 14</div></div>
+     <div class="muted small">+ more areas</div>
+    </div>
+    <div class="card plan-box"><h4>Data freshness</h4><div class="small">Snapshot <b>2026-10-14</b><br>Hot list <b>2026-10-16</b><br><span class="muted">Chroma index v1</span></div></div>
+   </div>
+   <div class="col">
+    <div class="card"><div class="row"><div class="input">Has uv overtaken Poetry this year?</div><span class="btn primary">Ask</span></div>
+     <div class="row" style="margin-top:10px;flex-wrap:wrap"><span class="chip">What’s hot in LLM agents?</span><span class="chip">Is stable-baselines3 still maintained?</span><span class="chip">Which RL project grew fastest?</span></div></div>
+    <div class="card"><div class="label" style="color:var(--muted)">Answer</div>
+     <div style="font-size:16px;line-height:1.5">Yes, by attention: over the past 12 months uv gained <b>[N]</b> stars vs <b>[N]</b> for Poetry, and its developers shipped <b>[N]</b> releases vs <b>[N]</b>. Poetry is still maintained, but the growth has moved to uv.</div>
+     <div class="muted small" style="margin-top:6px">Metric: stars gained, releases · window 2025-10-15 → 2026-10-14</div>
+     <div class="plan-box" style="margin-top:12px;background:var(--bg);border-radius:8px;padding:10px">
+      <div class="small muted" style="margin-bottom:8px">Stars gained per month</div>
+      <svg width="100%" height="120" viewBox="0 0 600 120"><polyline fill="none" stroke="#5b8def" stroke-width="3" points="0,100 50,95 100,88 150,80 200,70 250,62 300,50 350,44 400,35 450,30 500,22 550,18 600,12"/><polyline fill="none" stroke="#e5a54b" stroke-width="3" points="0,70 50,72 100,74 150,73 200,76 250,78 300,77 350,80 400,82 450,81 500,84 550,85 600,86"/><text x="540" y="12" fill="#5b8def" font-size="13">uv</text><text x="520" y="100" fill="#e5a54b" font-size="13">poetry</text></svg>
+     </div>
+     <table style="margin-top:10px"><tr><th>project</th><th>stars gained</th><th>releases</th><th>flag</th></tr><tr><td>astral-sh/uv</td><td>[N]</td><td>[N]</td><td></td></tr><tr><td>python-poetry/poetry</td><td>[N]</td><td>[N]</td><td></td></tr></table>
+    </div>
+   </div>
+   <div class="col">
+    <div class="card"><h4>How this was measured</h4>
+     <div class="small" style="line-height:1.7"><span class="muted">Definition</span> stars gained = SUM(stars_gained)<br><span class="muted">Data window</span> 2025-10-15 → 2026-10-14<br><span class="muted">Latency</span> [N] s</div>
+     <div class="small muted" style="margin:8px 0 4px">▾ SQL</div><div class="sql">SELECT repo, SUM(stars_gained)
+FROM star_daily
+WHERE repo IN ('astral-sh/uv',
+  'python-poetry/poetry') …</div>
+     <div class="small muted" style="margin:10px 0 4px">Sources</div><div class="small">readme: astral-sh/uv · readme: python-poetry/poetry</div>
+    </div>
+    <div class="card plan-box"><h4>Time per step</h4>
+     <div class="small" style="display:grid;grid-template-columns:90px 1fr 40px;gap:6px;align-items:center">
+      <span>retrieval</span><div class="bar" style="width:20%"></div><span>[s]</span>
+      <span>SQL gen</span><div class="bar" style="width:60%"></div><span>[s]</span>
+      <span>query</span><div class="bar" style="width:10%"></div><span>[s]</span>
+      <span>answer</span><div class="bar" style="width:45%"></div><span>[s]</span></div></div>
+    <div class="card plan-box"><h4>Was this helpful?</h4><div class="row"><span class="btn">Yes</span><span class="btn">No, because…</span></div><div class="muted small" style="margin-top:6px">logged for evaluation</div></div>
+   </div>
+  </div>
+  <div class="callout built" style="left:227px;top:65px">1</div>
+  <div class="callout built" style="left:971px;top:65px">2</div>
+  <div class="callout built" style="left:971px;top:185px">3</div>
+  <div class="callout " style="left:959px;top:321px">4</div>
+  <div class="callout built" style="left:1345px;top:65px">5</div>
+  <div class="callout " style="left:1348px;top:337px">6</div>
+  <div class="callout " style="left:230px;top:375px">7</div>
+ </div>
+ <div class="notes">
+  <div><b>1 Areas</b> tracked areas and when each was refreshed. <b>2 Question box</b> with example questions. <b>3 Answer card</b> answer text, metric, window, result table.</div>
+  <div><b>4 Trend chart</b> (planned): star history per project, burst days marked, so the user sees the trend, not one number.</div>
+  <div><b>5 Evidence panel</b> definition, data window, SQL (toggle), sources. <b>6 Time per step</b> (planned, from agent trace) and feedback. <b>7 Data freshness</b> (planned): snapshot + index version.</div>
+ </div>
+</div>
+
+<!-- FRAME 2: clarify -->
+<div class="frame" id="f2">
+ <div class="frame-title">2 · Vague question → clarify → answer <span>the agent asks one question with options; the reply continues the same session</span></div>
+ <div class="legend"><span><i style="background:var(--ok)"></i>Built in MS2 skeleton</span><span><i style="background:var(--plan)"></i>Planned, dashed outline</span></div>
+ <div class="app">
+  <div class="hdr"><div><span class="logo">FOMOsavior</span><span class="tag">Know what’s actually trending before you jump in</span></div><div class="row"><span class="btn">New chat</span></div></div>
+  <div class="grid" style="grid-template-columns:1fr 1fr">
+   <div class="col">
+    <div class="card"><div class="row"><div class="input">Which projects grew steadily over the past 3 months?</div><span class="btn primary">Ask</span></div></div>
+    <div class="card" style="border:1px dashed var(--warn)"><div class="label" style="color:var(--warn)">Needs clarification</div>
+     <div style="font-size:16px;line-height:1.5">What should count as <b>steady</b>?</div>
+     <div class="row plan-box" style="margin-top:12px;flex-wrap:wrap;padding:6px;border-radius:8px"><span class="chip sel">gained stars every month</span><span class="chip">gained stars every week</span><span class="chip">no single big spike</span></div>
+     <div class="muted small" style="margin-top:10px">Or reply in the box above. The agent remembers this conversation (session_id).</div></div>
+    <div class="card plan-box"><h4>Conversation</h4><div class="small" style="line-height:1.8"><span class="muted">You</span> Which projects grew steadily…<br><span class="muted">Agent</span> What should count as steady?<br><span class="muted">You</span> gained stars every month</div></div>
+   </div>
+   <div class="col">
+    <div class="card"><div class="label" style="color:var(--muted)">Answer</div>
+     <div style="font-size:16px;line-height:1.5">Using “gained stars in each of the last three months”, the projects that grew the most are [project] ([N] stars), [project] ([N]) and [project] ([N]).</div>
+     <div class="muted small" style="margin-top:6px">Metric: stars gained, every 30-day block &gt; 0 · window 2026-07-17 → 2026-10-14</div>
+     <table style="margin-top:10px"><tr><th>project</th><th>Jul–Aug</th><th>Aug–Sep</th><th>Sep–Oct</th><th>total</th></tr><tr><td>[project]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N]</td></tr><tr><td>[project]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N]</td></tr><tr><td>[project]</td><td>[N]</td><td>[N]</td><td>[N]</td><td>[N]</td></tr></table></div>
+    <div class="card plan-box"><h4>While you wait</h4><div class="thinking"><span class="step done">retrieve</span>→<span class="step done">plan</span>→<span class="step now">SQL</span>→<span class="step">answer</span></div><div class="muted small" style="margin-top:6px">real LLM calls take seconds; show progress instead of a frozen page</div></div>
+   </div>
+  </div>
+  <div class="callout built" style="left:663px;top:151px">1</div>
+  <div class="callout " style="left:653px;top:216px">2</div>
+  <div class="callout " style="left:667px;top:309px">3</div>
+  <div class="callout " style="left:1348px;top:321px">4</div>
+ </div>
+ <div class="notes">
+  <div><b>1 Clarify card</b> (built): the agent’s question from <code>answer</code>; the user replies and <code>session_id</code> keeps context.</div>
+  <div><b>2 Option chips</b> (planned): one click instead of typing. <b>3 Conversation</b> (planned): short history of this session.</div>
+  <div><b>4 Progress steps</b> (planned): retrieval → plan → SQL → answer while the agent works.</div>
+ </div>
+</div>
+
+<!-- FRAME 3: refuse / partial / error -->
+<div class="frame" id="f3">
+ <div class="frame-title">3 · When the data can’t (fully) answer <span>refuse, partial and error states are designed, not left to chance</span></div>
+ <div class="legend"><span><i style="background:var(--ok)"></i>Built in MS2 skeleton</span><span><i style="background:var(--plan)"></i>Planned, dashed outline</span></div>
+ <div class="app">
+  <div class="hdr"><div><span class="logo">FOMOsavior</span><span class="tag">Know what’s actually trending before you jump in</span></div><div class="row"><span class="btn">New chat</span></div></div>
+  <div class="grid" style="grid-template-columns:1fr 1fr 1fr">
+   <div class="col"><div class="card"><div class="input" style="font-size:14px">How many companies use vLLM in production?</div></div>
+    <div class="card" style="border:1px dashed var(--danger)"><div class="label" style="color:var(--danger)">Can’t answer this one</div>
+     <div style="font-size:15px;line-height:1.5">Our data has no record of who uses a project. We only have public activity (stars, code changes, releases) and Hacker News discussion.</div>
+     <div class="plan-box" style="margin-top:12px;padding:8px;border-radius:8px"><div class="small muted" style="margin-bottom:6px">Closest we can show</div><span class="chip">vLLM activity, past 90 days</span></div></div></div>
+   <div class="col"><div class="card"><div class="input" style="font-size:14px">uv vs Poetry: differences and advantages?</div></div>
+    <div class="card"><div class="label" style="color:var(--muted)">Partial answer</div>
+     <div style="font-size:15px;line-height:1.5">In our data uv gained [N] stars vs [N] and shipped [N] releases vs [N]. Feature differences come from their READMEs (sources); whether one is “better” is not something activity data can show.</div>
+     <div class="plan-box" style="margin-top:12px;padding:8px;border-radius:8px;font-size:13px"><div class="small muted">What the data can’t tell</div>speed, quality, user satisfaction</div></div></div>
+   <div class="col"><div class="card"><div class="input" style="font-size:14px">Which RL project grew fastest?</div></div>
+    <div class="card" style="border-color:var(--danger)"><div class="label" style="color:var(--danger)">Something went wrong</div>
+     <div style="font-size:15px;line-height:1.5;color:var(--danger)">The database is not available right now.</div>
+     <div class="small muted" style="margin-top:8px">▸ Details</div>
+     <div class="row plan-box" style="margin-top:10px;padding:6px;border-radius:8px"><span class="btn">Try again</span></div></div></div>
+  </div>
+  <div class="callout built" style="left:437px;top:149px">1</div>
+  <div class="callout built" style="left:891px;top:149px">2</div>
+  <div class="callout built" style="left:1344px;top:149px">3</div>
+ </div>
+ <div class="notes">
+  <div><b>1 Refuse</b> (built): says why, in plain words. Planned: a one-click “closest we can show”.</div>
+  <div><b>2 Partial</b> (built as answer card): measurable part answered; planned: an explicit “what the data can’t tell” box.</div>
+  <div><b>3 Error</b> (built): same response shape, so the page never breaks; details behind a toggle. Planned: retry.</div>
+ </div>
+</div>
+</body></html>
