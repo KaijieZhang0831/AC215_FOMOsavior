@@ -82,7 +82,19 @@ Grey = config files, blue = containers, yellow = data under `data/`, purple = Ge
 | `fomo.duckdb` (metrics), `hot.json`, manifest, `vector_db` | `fomo.duckdb` is rebuilt by the corpus at every publish and records the `data_version` it came from (`export_meta`); `scripts/snapshot.sh` → `data/snapshots/<UTC time>/` with `VERSION.json` (sha256 per file, corpus `data_version`, git commit, which container reads what); taken at the end of every `run_all.sh`; `--list` shows them | agent-api (SQL), rag (query) |
 | benchmark sets | git (`version`, `snapshot_date` in the file) | agent evaluate |
 
-Snapshots stay under `data/` (git-ignored); `dvc add data/snapshots/<time> && dvc push` keeps them in a bucket.
+**On GCP.** Everything lands in one bucket, `gs://fomosavior-dvc-508704` (us-east1, same region as the VM, public
+access blocked; the VM's service account writes to it, no key file):
+
+| Prefix | What | Written by |
+|---|---|---|
+| `dvc/` | DVC remote: the corpus's daily ledger, `hot.json` and manifest, content-addressed | the corpus daemon on the VM, every 24 h (`CORPUS_DVC=1`): `dvc add` → `dvc push` → git commit + tag `corpus_<data_version>` |
+| `rag/` | dated tarballs of the Chroma vector store (`vector_db_<UTC time>.tar.gz`) | after a `rag index` run |
+| `sample/<UTC time>/` | the complete sample pipeline run: `docs.jsonl`, `hot.json`, `fomo.duckdb`, manifest, logs | after `SAMPLE=1 ./scripts/run_all.sh` |
+| `snapshots/` | `scripts/snapshot.sh` output (`VERSION.json` + hashed files) | after a full `run_all.sh` |
+
+Any corpus version comes back with `git checkout corpus_<data_version> && dvc pull` in the VM's checkout (the
+daemon's commits and tags stay on the VM unless `CORPUS_DVC_GIT_PUSH=1`). Set up on 2026-10-21: bucket,
+`dvc init`, `dvc remote add -d gcs gs://fomosavior-dvc-508704/dvc`, `CORPUS_DVC=1` in the VM's `.env`.
 
 ## Evidence
 
@@ -159,7 +171,7 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 ## Milestone 2 checklist
 
 - [x] every component containerized (Dockerfile, uv pyproject, README, tests); one root compose; one-command pipeline
-- [x] data versioning: ledger + `data_version`, dated snapshots with hashes, DVC hooks
+- [x] data versioning: ledger + `data_version`, dated snapshots with hashes, DVC remote on GCS (`gs://fomosavior-dvc-508704`) pinned daily by the VM daemon
 - [x] evidence per container; RAG retrieval example; agent latency per step and plain-LLM comparison
 - [x] app skeleton: React frontend over `POST /ask`
 - [x] stack running on a GCP VM (`fomo-ms2`, us-east1-b): screenshots in `slides_n_screenshots/vm/`
@@ -168,5 +180,5 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 - [ ] gold answers verified by hand on a frozen snapshot (`benchmark/questions_ms2.json`, `questions_ms2_zun.json`)
 
 Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
-a service with `repo_name` / `source_url` in results, chunk-size comparison; freeze a DVC snapshot on GCS; MS3:
+a service with `repo_name` / `source_url` in results, chunk-size comparison; version the vector store with DVC too; MS3:
 learned refresh scheduler, Cloud Run jobs for the daily pipeline.
