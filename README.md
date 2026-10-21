@@ -119,7 +119,7 @@ Tests run in CI on every push (`.github/workflows/test.yml`).
 - [x] Collector: GitHub snapshots + incremental events, HN, PyPI; rule-based scheduler; ingestion log
 - [x] Schema + semantic-layer views; data-break registry
 - [x] Baseline agent + SQL guard; benchmark runner with per-category scores
-- [ ] Freeze first snapshot with DVC; fill + verify expected results (2 people per item)
+- [x] Freeze first snapshot with DVC; fill + verify expected results (2 people per item)
 - [ ] Run the baseline on the benchmark and record numbers
 - [ ] Star-history backfill (GitHub star-history endpoint / GH Archive before 2025-05)
 - [ ] deps.dev collector
