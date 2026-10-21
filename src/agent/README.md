@@ -1,7 +1,7 @@
 # agent
 
 Answers questions about the tracked open-source projects with verifiable results: every
-number comes from a read-only SQL query over the collector's DuckDB snapshot or from a
+number comes from a read-only SQL query over the metrics database the corpus exports or from a
 retrieved document (e.g. the corpus's hot lists), and every answer carries the SQL, the
 metric definition, the data window and the sources it used.
 
@@ -46,7 +46,7 @@ needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `FOMO_DB_PATH` | `data/fomo.duckdb` | DuckDB snapshot, opened read-only |
+| `FOMO_DB_PATH` | `data/fomo.duckdb` | metrics database exported by the corpus, opened read-only |
 | `FOMO_LLM` | `vertex` | `vertex` \| `gemini` \| `fake` |
 | `LLM_MODEL` | `gemini-3.8-flash` | model for vertex / gemini |
 | `GCP_PROJECT`, `GCP_LOCATION` | –, `global` | Vertex AI project and endpoint |
@@ -107,12 +107,13 @@ If RAG becomes a service instead, `FOMO_RETRIEVER=http` posts `{"query", "k"}` t
 `{FOMO_RETRIEVER_URL}/retrieve` and accepts `{"chunks": [...]}`, `{"results": [...]}` or a
 bare list, in the `Chunk` shape or the current `rag.retrieve` shape.
 
-### Data (`src/collector`, `src/corpus`) → agent
+### Data (`src/corpus`) → agent
 
-- **Metrics**: the agent reads the collector's semantic-layer views
-  (`src/collector/collector/schema.sql`: `repos`, `repo_daily_metrics`, `hn_stories`,
-  `packages`, `pypi_daily_downloads`, `data_breaks`, …) and tells the LLM which domains
-  are in the data (`agent/schema_context.py`). New views must be added there too.
+- **Metrics**: the agent reads the semantic-layer views of `data/fomo.duckdb`, which the corpus
+  exports from its own tables at the end of every publish (`src/corpus/corpus/metrics_schema.sql`:
+  `repos`, `repo_daily_metrics`, `repo_trends`, `hn_stories`, `packages`, `pypi_daily_downloads`,
+  `data_breaks`, …) and tells the LLM which domains are in the data (`agent/schema_context.py`).
+  New views must be added there too.
 - **Documents and hot lists**: `FOMO_RETRIEVER=corpus` reads the files the corpus daemon
   publishes (never its database): `docs.jsonl` (READMEs, release notes, HN threads; one
   chunk per document, `id = doc_id`, clipped to 1,500 characters) and `hot.json` (one

@@ -22,10 +22,11 @@ SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on
 ```
 
 `run_all.sh` (Windows: `.\scripts\run_all.ps1`) builds every image and runs, each step in its own container:
-corpus `select → ingest → process → publish → verify`, then `collector run`, then `rag index`, then a dated data
-snapshot, then `agent-api` + `frontend` stay up. `docker compose --profile pipeline up` is the same chain as
-compose dependencies; `docker compose down` stops everything. Run any piece alone with
-`docker compose run --rm <service> <command>`; each service README lists its commands.
+corpus `select → ingest → process → publish → verify` (publish also exports `data/fomo.duckdb`, the metrics
+database the agent queries), then `rag index`, then a dated data snapshot, then `agent-api` + `frontend` stay up.
+`docker compose --profile pipeline up` is the same chain as compose dependencies; `docker compose down` stops
+everything. Run any piece alone with `docker compose run --rm <service> <command>`; each service README lists its
+commands.
 
 ## What is inside
 
@@ -36,8 +37,7 @@ embedded mode under `data/`.
 
 | Template role | Service | Contributor | Does | In → out |
 |---|---|---|---|---|
-| data-collector + data-processor | [`src/corpus`](src/corpus/README.md) | Kaijie | daily: hot projects of 63 areas (stars gained in 30 d), their README / release notes / HN threads; clean, contract, metrics + drift, data version | `config/areas.yaml` → `data/docs.jsonl`, `hot.json`, daily ledger |
-| data-collector | [`src/collector`](src/collector/README.md) | scaffold | repo metrics: stars, events, HN, PyPI | `config/domains.yaml` → `data/fomo.duckdb` |
+| data-collector + data-processor | [`src/corpus`](src/corpus/README.md) | Kaijie | daily: hot projects of 63 areas (stars gained in 30 d), their README / release notes / HN threads; clean, contract, metrics + drift, data version; exports the metrics database | `config/areas.yaml` → `data/docs.jsonl`, `hot.json`, daily ledger, `fomo.duckdb` |
 | data-processor | [`src/rag`](src/rag/README.md) | Monica | chunk, embed (MiniLM), Chroma store, retrieve | `docs.jsonl` → `data/vector_db`; query → chunks |
 | api-service | [`src/agent`](src/agent/README.md) | Nick, Zun (LLM) | retrieve → plan (Gemini 3.8 Flash) → SQL guard → answer → memory | `POST /ask` → `AgentResponse` |
 | frontend-app | [`src/frontend`](src/frontend/README.md) | Ivy | one page: question, answer / clarify / refuse cards, evidence panel | user → `POST /ask` |
@@ -58,7 +58,7 @@ flowchart TB
         CP[select]:::svc --> IN[ingest]:::svc --> PR[process]:::svc --> PB[publish]:::svc --> VF[verify]:::svc
     end
     CORPUS --> DOCS[("docs.jsonl<br/>hot.json")]:::data
-    DY[domains.yaml]:::cfg --> CO[collector]:::svc --> DB[("fomo.duckdb")]:::data
+    CORPUS --> DB[("fomo.duckdb<br/>metrics views")]:::data
     DOCS --> RI[rag index]:::svc --> VDB[("vector_db")]:::data
     subgraph API ["agent-api"]
         direction LR
@@ -79,7 +79,7 @@ Grey = config files, blue = containers, yellow = data under `data/`, purple = Ge
 | Data | Versioned how | Read by |
 |---|---|---|
 | corpus documents | daily ledger `data/docs/<day>.jsonl.gz` (append-only, dated) + `data_version` = sha256 of all current (doc_id, content_hash), stamped in every published file; `CORPUS_DVC=1` pins each cycle with DVC + git tag | rag-index, agent |
-| `fomo.duckdb`, `hot.json`, manifest, `vector_db` | `scripts/snapshot.sh` → `data/snapshots/<UTC time>/` with `VERSION.json` (sha256 per file, corpus `data_version`, git commit, which container reads what); taken at the end of every `run_all.sh`; `--list` shows them | agent-api (SQL), rag (query) |
+| `fomo.duckdb` (metrics), `hot.json`, manifest, `vector_db` | `fomo.duckdb` is rebuilt by the corpus at every publish and records the `data_version` it came from (`export_meta`); `scripts/snapshot.sh` → `data/snapshots/<UTC time>/` with `VERSION.json` (sha256 per file, corpus `data_version`, git commit, which container reads what); taken at the end of every `run_all.sh`; `--list` shows them | agent-api (SQL), rag (query) |
 | benchmark sets | git (`version`, `snapshot_date` in the file) | agent evaluate |
 
 Snapshots stay under `data/` (git-ignored); `dvc add data/snapshots/<time> && dvc push` keeps them in a bucket.
@@ -94,7 +94,7 @@ VM screenshots, wireframe and slides: [`slides/`](slides/README.md).
 
 ## Credentials
 
-`.env` and `secrets/` are git-ignored. `GITHUB_TOKEN` (corpus, collector) goes in `.env`. Gemini: either your own
+`.env` and `secrets/` are git-ignored. `GITHUB_TOKEN` (corpus) goes in `.env`. Gemini: either your own
 gcloud login mounted read-only through `docker-compose.override.yml` (copy `docker-compose.adc.example.yml`), or
 `GEMINI_API_KEY`, or `FOMO_LLM=fake` for offline work; on the GCP VM the VM's service account is used, no file at
 all. Per-service details and the step-by-step login: [`docs/credentials.md`](docs/credentials.md).
@@ -112,8 +112,8 @@ gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501
 
 ## Tests
 
-`cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`): collector 7, corpus 29, rag 3, agent 56.
-CI (`.github/workflows/test.yml`) runs all four and validates the compose stack on every pull request.
+`cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`): corpus 30, rag 3, agent 73.
+CI (`.github/workflows/test.yml`) runs all three and validates the compose stack on every pull request.
 
 ## Milestone 2 checklist
 
@@ -124,6 +124,6 @@ CI (`.github/workflows/test.yml`) runs all four and validates the compose stack 
 - [ ] VM screenshot in `slides/vm/`; wireframe and slides in `slides/`
 - [ ] gold answers verified by hand (`benchmark/questions_ms2.json`)
 
-Next: feed the corpus's 63-area project lists to the collector (`corpus export-areas`) so SQL questions cover every
-area; RAG as a service with `repo_name` / `source_url` in results, chunk-size comparison; freeze a DVC snapshot on
-GCS; MS3: learned refresh scheduler on `ingestion_log`, Cloud Run jobs for the daily pipelines.
+Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
+a service with `repo_name` / `source_url` in results, chunk-size comparison; freeze a DVC snapshot on GCS; MS3:
+learned refresh scheduler, Cloud Run jobs for the daily pipeline.

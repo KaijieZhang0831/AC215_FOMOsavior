@@ -18,7 +18,7 @@ Reproduce it (needs `GITHUB_TOKEN` in `.env`; writes to `data/sample/`, never to
 input is checked in as `config/areas.sample.yaml` so the containers can read it:
 
 ```bash
-SAMPLE=1 ./scripts/run_all.sh                      # corpus pipeline + collector + rag index + API + web app, on the sample
+SAMPLE=1 ./scripts/run_all.sh                      # corpus pipeline + rag index + API + web app, on the sample
 # or only the corpus stages:
 export FOMO_AREAS=/app/config/areas.sample.yaml FOMO_CORPUS_DB_PATH=/app/data/sample/corpus.duckdb
 for s in select ingest process publish; do docker compose run --rm corpus $s; done; docker compose run --rm corpus check --post

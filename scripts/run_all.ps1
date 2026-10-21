@@ -31,14 +31,13 @@ New-Item -ItemType Directory -Force data/logs, data/vector_db | Out-Null
 
 function Run { param([string[]]$Args) & docker compose @Args; if ($LASTEXITCODE -ne 0) { throw "docker compose $($Args -join ' ') failed ($LASTEXITCODE)" } }
 
-Write-Host "== building every image (collector, corpus, rag, agent, frontend)"
+Write-Host "== building every image (corpus, rag, agent, frontend)"
 Run build
 if (-not $Serve) {
   Write-Host "== corpus: preflight"; Run run, --rm, corpus, check, --preflight
   foreach ($stage in "select", "ingest", "process", "publish") { Write-Host "== corpus: $stage"; Run run, --rm, corpus, $stage }
   Write-Host "== corpus: verify"; Run run, --rm, corpus, check, --post
   & docker compose run --rm corpus metrics
-  Write-Host "== collector: refresh data/fomo.duckdb"; Run run, --rm, collector, run; Run run, --rm, collector, status
   Write-Host "== rag: index $corpusDir/docs.jsonl into data/vector_db"; Run run, --rm, rag, index, --input, "$corpusDir/docs.jsonl"
 }
 Write-Host "== serving: agent-api + frontend"

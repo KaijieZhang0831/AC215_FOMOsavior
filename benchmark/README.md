@@ -5,7 +5,7 @@ Question sets used to score the agent, and the folder its reports go to. Scoring
 
 | File | Items | Format | Scored by |
 |---|---|---|---|
-| `questions_ms2.json` | 26 questions, 8 categories (ranking, activity, time-window comparison, cross-source, domain overview, ambiguous → clarify, unanswerable → refuse, data break) | `gold_sql` over the collector's views, `metric_definition`, `expected_result` (filled on a frozen snapshot, then verified by two people), `snapshot_date` | result rows: behavior matches and the rows match the expected result by value (column names and order ignored, floats to 2 decimals) |
+| `questions_ms2.json` | 26 questions, 8 categories (ranking, activity, time-window comparison, cross-source, domain overview, ambiguous → clarify, unanswerable → refuse, data break) | `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result` (filled on a frozen snapshot, then verified by two people), `snapshot_date` | result rows: behavior matches and the rows match the expected result by value (column names and order ignored, floats to 2 decimals) |
 | `questions_ms2_kaijie.json` | 43 broad "what is hot / what took off / is X still alive" questions in 10 categories | `reference_answer` (3–6 plain sentences), `must_address`, `red_flags`, `evidence_sql`, `window` | behavior matches; with `--judge` an LLM grades coverage of `must_address` and counts `red_flags` hit |
 | `results/` | one JSON per run, `<set>_<agent>_<timestamp>.json`, plus `compare_<timestamp>.{json,md}` from `agent compare` | git-ignored | – |
 
@@ -25,5 +25,11 @@ What DVC versions is the data a set was answered on: freeze `data/fomo.duckdb` (
 `evaluate --fill-expected`, tag the commit, and record the corpus `data_version` (`data/docs.manifest.json`)
 in the set so any run can be traced to its data.
 
-Open item: `expected_result` in `questions_ms2.json` is still `TODO` for every question; fill it on the frozen
-snapshot and have two members sign `verified_by`.
+Open items: `expected_result` in `questions_ms2.json` is still `TODO` for every question; fill it on the frozen
+snapshot and have two members sign `verified_by`. The metrics database is exported by the corpus (the scaffold
+collector was removed on 2026-10-20): it has stars per day, releases, HN stories and the 30-day hot lists for the
+corpus's 1,800+ projects, but no PyPI downloads and no push / merged-PR events yet, so the PyPI and activity
+questions written against the scaffold currently expect `refuse` or need rewriting against `repo_trends`. The gold
+SQL also still filters on the scaffold's two domain names (`rust-database`, `python-packaging`); the corpus files
+repos under its 63 area names (`config/areas.yaml`), so those filters return no rows until the questions are
+rewritten against the areas (e.g. `domain = 'llm-inference'`).

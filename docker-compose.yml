@@ -1,24 +1,23 @@
 # FOMOsavior local stack. Every service is a container built from src/<service>/Dockerfile.
 #
 #   ./scripts/run_all.sh                      the whole pipeline, one command: corpus (select -> ingest -> process ->
-#                                             publish -> verify) -> collector -> rag index -> agent-api + frontend
+#                                             publish -> verify) -> rag index -> agent-api + frontend
 #   docker compose --profile pipeline up      the same chain through compose dependencies (exit when rag-index is done)
 #   docker compose up -d agent-api frontend   serve what is already in data/: web app on http://localhost:3000
 #   docker compose run --rm corpus status     one corpus command (select | ingest | process | publish | check | metrics ...)
-#   docker compose run --rm collector run     refresh the metrics database (the scheduler decides what is due)
 #   docker compose run --rm rag query "..."   retrieve from the vector store built by rag-index
 #   docker compose run --rm agent ask "..."   ask one question; `agent evaluate` scores the benchmark
 #
 # Template mapping (course project-setup-template, milestone2 branch):
-#   data-collector  = corpus (select, ingest) + collector      data-processor = corpus (process, publish) + rag
+#   data-collector  = corpus (select, ingest)                  data-processor = corpus (process, publish) + rag
 #   api-service     = agent-api                                frontend-app   = frontend
 # No PostgreSQL / Chroma server containers: the data layer is DuckDB files in data/ and Chroma's embedded
 # (persistent-directory) mode in data/vector_db, so the stack needs nothing but these images.
 #
 # Settings come from .env (optional, git-ignored; copy .env.example), which Compose reads automatically.
 # Each service gets only the variables it uses. A missing credential is passed as empty, never as a placeholder
-# (see README "Credentials"). DuckDB allows one writer: agent-api opens data/fomo.duckdb read-only per request,
-# so the collector can run while the API is up; the corpus has its own file (data/corpus.duckdb).
+# (see README "Credentials"). The corpus writes data/corpus.duckdb and exports data/fomo.duckdb (the metrics views
+# the agent queries) atomically; agent-api opens that file read-only per request.
 
 include:
   - path: src/corpus/docker-compose.yml       # corpus, select, ingest, process, publish, verify (profile pipeline),
@@ -54,18 +53,6 @@ x-rag: &rag
     - ./data/vector_db:/app/vector_db     # the Chroma store (git-ignored with the rest of data/)
 
 services:
-  collector:
-    build: ./src/collector
-    environment:
-      FOMO_DB_PATH: /app/data/fomo.duckdb
-      FOMO_DOMAINS: /app/config/domains.yaml
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-}   # empty: unauthenticated GitHub API, 60 requests/hour
-      MAX_API_CALLS_PER_RUN: ${MAX_API_CALLS_PER_RUN:-500}
-    volumes:
-      - ./data:/app/data            # DuckDB file lives on the host, versioned with DVC
-      - ./config:/app/config:ro     # curated domain list
-    command: ["run"]
-
   rag:                              # one-off commands: index [--input ...] | query "<question>" [--top-k N]
     <<: *rag
     command: ["--help"]

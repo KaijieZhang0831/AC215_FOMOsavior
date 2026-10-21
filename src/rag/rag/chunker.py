@@ -123,7 +123,7 @@ def chunk_document(
     overlap: int = 150,
 ) -> list[Chunk]:
     """
-    Chunk one collector document while preserving its Markdown structure.
+    Chunk one corpus document while preserving its Markdown structure.
 
     README, release notes, and Hacker News stories all retain Markdown
     headings, so heading-aware chunking works naturally across doc types.

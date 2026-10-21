@@ -19,7 +19,6 @@ Compose reads `.env` automatically and passes each service only the variables it
 | Service | Variables from `.env` | Google credentials |
 |---|---|---|
 | `corpus` (all stages) | `GITHUB_TOKEN` (or a file at `secrets/github_token`), `CORPUS_DVC`, `CORPUS_IMAGE` | only for `dvc push` to GCS (on a VM: the VM's service account) |
-| `collector` | `GITHUB_TOKEN`, `MAX_API_CALLS_PER_RUN` | – |
 | `rag` | – | – (the embedding model runs locally) |
 | `agent`, `agent-api` | `GCP_PROJECT`, `GCP_LOCATION`, `LLM_MODEL`; `FOMO_LLM`, `GEMINI_API_KEY`, `FOMO_RETRIEVER`, `FOMO_RETRIEVER_URL` (see [`src/agent/README.md`](src/agent/README.md)) | your ADC file via `docker-compose.override.yml` (or a key at `secrets/llm-service-account.json`); none with `FOMO_LLM=gemini` or `fake` |
 | `frontend` | `VITE_API_URL` (build time), `FRONTEND_PORT` | – |
@@ -27,9 +26,9 @@ Compose reads `.env` automatically and passes each service only the variables it
 | Command | Needs |
 |---|---|
 | `docker compose config`, `docker compose build` | no credentials |
-| `collector status`, `corpus status`, `--help` on any service | nothing: local files only |
+| `corpus status`, `--help` on any service | nothing: local files only |
 | `agent evaluate --agent gold`, `agent evaluate --fill-expected` | no credentials (no LLM call), but collected data in `data/fomo.duckdb` |
-| `corpus select / ingest`, `collector run` | GitHub: `GITHUB_TOKEN` (HN and PyPI need no key). Without it the collector runs unauthenticated at 60 requests/hour; the corpus preflight refuses to start |
+| `corpus select / ingest` | GitHub: `GITHUB_TOKEN` (HN needs no key); without it the corpus preflight refuses to start |
 | `agent ask`, `agent evaluate`, `agent-api` | GCP: `GCP_PROJECT` and Google credentials (ADC, below); Vertex AI calls are billed. `FOMO_LLM=gemini` needs only `GEMINI_API_KEY`; `FOMO_LLM=fake` needs nothing (offline mode) |
 
 ## Vertex AI authentication (ADC)

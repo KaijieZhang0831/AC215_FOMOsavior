@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One command, the whole pipeline, each step in its own container:
-#   corpus: select -> ingest -> process -> publish -> verify   (hot projects per area, their texts, metrics, data version)
-#   collector run                                              (repo metrics into data/fomo.duckdb)
+#   corpus: select -> ingest -> process -> publish -> verify   (hot projects per area, their texts, metrics, data version;
+#                                                               publish also exports data/fomo.duckdb, the metrics views the agent queries)
 #   rag index                                                  (docs.jsonl -> Chroma vector store in data/vector_db)
 #   agent-api + frontend                                       (http://localhost:3000, API on :8000)
 #
@@ -38,7 +38,7 @@ fi
 mkdir -p data/logs data/vector_db
 
 DC="docker compose"
-echo "== building every image (collector, corpus, rag, agent, frontend)"
+echo "== building every image (corpus, rag, agent, frontend)"
 $DC build
 
 if [ "${1:-}" != "--serve" ]; then
@@ -52,10 +52,6 @@ if [ "${1:-}" != "--serve" ]; then
   $DC run --rm corpus check --post
   echo "== corpus: metrics of this run"
   $DC run --rm corpus metrics || true
-
-  echo "== collector: refresh data/fomo.duckdb (scheduler decides which repos are due)"
-  $DC run --rm collector run
-  $DC run --rm collector status
 
   echo "== rag: index ${FOMO_CORPUS_DIR:-/app/data}/docs.jsonl into data/vector_db"
   $DC run --rm rag index --input "${FOMO_CORPUS_DIR:-/app/data}/docs.jsonl"

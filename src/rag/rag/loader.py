@@ -7,7 +7,7 @@ from typing import Any
 
 def load_jsonl(path: str) -> list[dict[str, Any]]:
     """
-    Load cleaned, versioned documents produced by the collector.
+    Load cleaned, versioned documents produced by the corpus.
 
     Only current document versions (valid_to is null) are returned.
     """

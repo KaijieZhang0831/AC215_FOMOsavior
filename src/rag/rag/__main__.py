@@ -21,13 +21,13 @@ def main():
     # -------------------------
     index_parser = subparsers.add_parser(
         "index",
-        help="Chunk and index collector documents",
+        help="Chunk and index corpus documents",
     )
 
     index_parser.add_argument(
         "--input",
         default="../../data/docs.jsonl",
-        help="Path to collector docs.jsonl",
+        help="Path to the corpus docs.jsonl",
     )
 
     # -------------------------

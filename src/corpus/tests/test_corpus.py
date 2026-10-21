@@ -593,3 +593,37 @@ def test_daemon_runs_sleeps_and_survives_failures(monkeypatch):
 
 def test_short_text_is_dropped():
     assert make_doc("x", "readme", "github", None, None, "t", "# tiny\n", None) is None
+
+
+def test_metrics_db_export(con, tmp_path):
+    from corpus import metrics_db
+    now = datetime(2026, 10, 20, 12, 0)
+    st = {"repo_id": 42, "repo_name": "astral-sh/uv", "domain": "python-packaging", "language": "Rust",
+          "stars": 1000, "archived": False, "pushed_at": "2026-10-19 10:00:00"}
+    con.execute("INSERT INTO source_cursor VALUES ('gh_repo', 'astral-sh/uv', ?, 24, ?, ?, 'ok')",
+                [json.dumps({"state": st}), now, now + timedelta(hours=24)])
+    con.execute("INSERT INTO area_member VALUES ('python-packaging', 'astral-sh/uv', 'hot', 1, 1000, 300, false, 'Rust', 'uv', ?, ?, ?)",
+                [now, now, now])
+    for day, stars in ((16, 700), (18, 900), (19, 1000)):
+        payload = {"data": {"r0": {"databaseId": 42, "nameWithOwner": "astral-sh/uv", "stargazerCount": stars,
+                                   "isArchived": False, "pushedAt": "2026-10-19T10:00:00Z"}}}
+        con.execute("INSERT INTO raw_fetch VALUES (?, 'github', 'https://api.github.com/graphql', 200, NULL, ?, ?)",
+                    [f"f{day}", datetime(2026, 10, day, 8, 0), json.dumps(payload)])
+    con.execute("INSERT INTO doc (doc_id, doc_type, source, source_url, repo_id, repo_name, domain, title, text, lang, n_chars, "
+                "event_time, valid_from, valid_to, content_hash, fetch_id, meta) VALUES "
+                "('gh_release:42:v1', 'release_note', 'github', 'u', 42, 'astral-sh/uv', 'python-packaging', 'v1', 'notes', 'en', 5, "
+                "'2026-10-18 09:00:00', ?, NULL, 'h1', NULL, '{}'), "
+                "('hn_story:777', 'hn_story', 'hn', 'https://news.ycombinator.com/item?id=777', 42, 'astral-sh/uv', 'python-packaging', "
+                "'uv on HN', 'thread', 'en', 6, '2026-10-17 09:00:00', ?, NULL, 'h2', NULL, '{\"points\": 120, \"num_comments\": 30}')",
+                [now, now])
+    out = tmp_path / "fomo.duckdb"
+    counts = metrics_db.build(con, out, now=now)
+    assert counts == {"repos": 1, "snapshots": 3, "releases": 1, "hn_stories": 1, "trends": 1}
+    m = __import__("duckdb").connect(str(out), read_only=True)
+    assert m.execute("SELECT repo_name, domain, stars_total FROM repos").fetchone() == ("astral-sh/uv", "python-packaging", 1000)
+    rows = m.execute("SELECT date, stars_new, releases FROM repo_daily_metrics ORDER BY date").fetchall()
+    assert [(str(d), s, r) for d, s, r in rows] == [("2026-10-16", 0, 0), ("2026-10-18", 200, 1), ("2026-10-19", 100, 0), ("2026-10-20", 0, 0)]  # 10-17 has no snapshot or event: no row
+    assert m.execute("SELECT rank, stars_30d FROM repo_trends").fetchone() == (1, 300)
+    assert m.execute("SELECT story_id, score FROM hn_stories").fetchone() == (777, 120)
+    assert m.execute("SELECT count(*) FROM data_breaks").fetchone()[0] == 2
+    m.close()

@@ -134,7 +134,7 @@ def main(argv=None) -> int:
     c.set_defaults(fn=lambda a: __import__("agent.compare", fromlist=["main"]).main(a))
     f = sub.add_parser("fake-db")
     f.add_argument("--out", default="data/fake.duckdb")
-    f.add_argument("--schema", help="collector schema.sql (default: from this checkout)")
+    f.add_argument("--schema", help="metrics schema.sql (default: src/corpus/corpus/metrics_schema.sql from this checkout)")
     f.add_argument("--end", default=(date.today() - timedelta(days=1)).isoformat(),
                    help="last day of fake data (default: yesterday)")
     f.add_argument("--force", action="store_true", help="replace --out if it exists")

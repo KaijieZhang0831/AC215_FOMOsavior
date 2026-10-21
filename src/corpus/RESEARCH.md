@@ -32,7 +32,7 @@ each answered from the literature and from well-known systems, then checked agai
 3. Flag bursts: ≥ 50 stars in 30 days with > 50 % on one day — StarScout (ICSE '26) found 4.5 M suspected fake stars; AI/LLM repos 16.6 % and tutorial/demo repos 12.1 % of fake-star repos.
 4. Record whether the repo is on a package registry (deps.dev) — only 1.23 % of fake-star repos ever were; also filters awesome-lists and tutorials cheaply.
 5. Membership is automatic (daily), because tracking what is hot cannot wait for a person; the human decision moved up one level to the area list. Two filters the first live runs showed were needed: the candidate's language must be one the domain's seeds use (rust-database means Rust; this alone removed supabase, metabase, UniGetUI), and educational repos are excluded by words in the name or description (course, book, handbook, from-scratch, days-of, paper …) because deps.dev also "knows" course repos, so the registry signal alone did not stop them.
-6. Humans name areas and seeds; the program fills them. `domains.yaml` also defines what the agent may answer about, so nothing is added automatically.
+6. Humans name areas and seeds; the program fills them. `areas.yaml` also defines what the agent may answer about, so nothing is added automatically.
 
 Sources: github.blog/news-insights/company-news/explore-what-is-trending-on-github · ossinsight.io/blog/introducing-trending-page · github.com/github/explore · bestofjs.org/about · docs.libraries.io/overview · docs.deps.dev/faq · arxiv.org/abs/2412.13459 (StarScout) · ink.library.smu.edu.sg/sis_research/3615 (RepoPal) · arxiv.org/abs/1607.04342
 

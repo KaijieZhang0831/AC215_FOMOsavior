@@ -1,6 +1,6 @@
 """Offline tests for the SQL guard, matching, and the benchmark pipeline.
 
-Builds a small synthetic snapshot with the collector's schema, so every gold SQL
+Builds a small synthetic snapshot with the metrics schema the corpus exports, so every gold SQL
 in the benchmark actually runs. No network or LLM credentials needed.
 """
 import json

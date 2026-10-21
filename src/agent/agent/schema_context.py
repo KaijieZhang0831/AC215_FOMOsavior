@@ -15,6 +15,9 @@ VIEWS = {
     "pypi_daily_downloads": "Daily PyPI downloads without mirrors.",
     "deps_dependents": "deps.dev dependents count per package per snapshot date.",
     "data_breaks": "Known measurement changes. Do not compare a metric across its break_date.",
+    "repo_trends": "Per repo and area: today's rank in the area's hot list (NULL = not in the top N), status "
+                   "hot / seed / retained, stars_30d = stars gained in the last 30 days from GitHub's star history, "
+                   "burst = most of them arrived on one day. Use it for 'what is hot / gained the most stars' questions.",
 }
 
 

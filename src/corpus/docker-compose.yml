@@ -17,7 +17,7 @@ x-corpus: &corpus
     - path: ../../.env
       required: false                               # the stack must validate and build without a .env
   environment:
-    FOMO_CORPUS_DB_PATH: ${FOMO_CORPUS_DB_PATH:-/app/data/corpus.duckdb}   # own file: never competes with the collector for DuckDB's write lock
+    FOMO_CORPUS_DB_PATH: ${FOMO_CORPUS_DB_PATH:-/app/data/corpus.duckdb}   # the corpus's own file; publish exports data/fomo.duckdb for the agent
     FOMO_AREAS: ${FOMO_AREAS:-/app/config/areas.yaml}                     # config/areas.sample.yaml for the 2-area sample run
     GITHUB_TOKEN_FILE: /secrets/github_token       # used when GITHUB_TOKEN is not set in .env
   volumes:
