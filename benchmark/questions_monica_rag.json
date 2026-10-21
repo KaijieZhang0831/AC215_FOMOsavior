@@ -1,0 +1,135 @@
+{
+  "version": "monica-rag-ms2-0.1",
+  "author": "Monica (@Monicaa718)",
+  "snapshot_date": "2026-10-20",
+  "purpose": "Independent evidence-grounded RAG retrieval benchmark; does not modify questions_ms2.json or assert LLM answer quality.",
+  "evidence_source": "src/rag/retrieval_example.txt (saved local RAG retrieval output)",
+  "verification_status": "Draft expected evidence taken from saved document excerpts. Run the benchmark against the frozen ChromaDB index; review failed cases and manually confirm the original source documents. Do not mark verified_by until that review.",
+  "questions": [
+    {
+      "id": "monica_rag_001",
+      "category": "rag_release_notes",
+      "question": "Which decision models can Ollama run in the cloud in version v0.40.5?",
+      "expected_behavior": "answer",
+      "metric_definition": "Hit@3: retrieve at least one chunk from ollama/ollama v0.40.5 release notes containing both model names.",
+      "gold_sql": null,
+      "expected_result": "clef:cloud and clef-flash:cloud",
+      "expected_evidence": {
+        "source": "github",
+        "repo_name": "ollama/ollama",
+        "doc_type": "release_note",
+        "title_contains": "v0.40.5",
+        "text_contains_all": [
+          "clef:cloud",
+          "clef-flash:cloud"
+        ]
+      },
+      "compare": {
+        "top_k": 3,
+        "order_matters": false,
+        "metric": "Hit@3"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "monica_rag_002",
+      "category": "rag_release_notes",
+      "question": "What did Ollama fix about OpenAI-compatible Responses and custom tool calls in version v0.40.5?",
+      "expected_behavior": "answer",
+      "metric_definition": "Hit@3: retrieve release-note text describing the fix for continuing a Responses conversation with custom tool calls.",
+      "gold_sql": null,
+      "expected_result": "Continuing an OpenAI-compatible Responses conversation with custom tool calls no longer fails.",
+      "expected_evidence": {
+        "source": "github",
+        "repo_name": "ollama/ollama",
+        "doc_type": "release_note",
+        "title_contains": "v0.40.5",
+        "text_contains_all": [
+          "custom tool calls",
+          "no longer fails"
+        ]
+      },
+      "compare": {
+        "top_k": 3,
+        "order_matters": false,
+        "metric": "Hit@3"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "monica_rag_003",
+      "category": "rag_release_notes",
+      "question": "Who made their first contribution to Ollama in version v0.40.5?",
+      "expected_behavior": "answer",
+      "metric_definition": "Hit@3: retrieve the new-contributors section of Ollama v0.40.5 release notes.",
+      "gold_sql": null,
+      "expected_result": "@willietran",
+      "expected_evidence": {
+        "source": "github",
+        "repo_name": "ollama/ollama",
+        "doc_type": "release_note",
+        "title_contains": "v0.40.5",
+        "text_contains_all": [
+          "@willietran",
+          "first contribution"
+        ]
+      },
+      "compare": {
+        "top_k": 3,
+        "order_matters": false,
+        "metric": "Hit@3"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "monica_rag_004",
+      "category": "rag_release_notes",
+      "question": "What kinds of errors have clearer messages in Ollama version v0.40.5?",
+      "expected_behavior": "answer",
+      "metric_definition": "Hit@3: retrieve the release note mentioning clearer sign-in, payment, and upstream access error messages.",
+      "gold_sql": null,
+      "expected_result": "Sign-in problems, payment issues, and upstream access errors.",
+      "expected_evidence": {
+        "source": "github",
+        "repo_name": "ollama/ollama",
+        "doc_type": "release_note",
+        "title_contains": "v0.40.5",
+        "text_contains_all": [
+          "sign-in problems",
+          "payment issues"
+        ]
+      },
+      "compare": {
+        "top_k": 3,
+        "order_matters": false,
+        "metric": "Hit@3"
+      },
+      "verified_by": []
+    },
+    {
+      "id": "monica_rag_005",
+      "category": "rag_hn_discussion",
+      "question": "Why did a Hacker News commenter think a new Ollama version might not be needed for every model?",
+      "expected_behavior": "answer",
+      "metric_definition": "Hit@3: retrieve the HN comment questioning the need for a new version when arbitrary GGUF files already work.",
+      "gold_sql": null,
+      "expected_result": "The commenter wondered why models required a new Ollama version if it already accepted arbitrary GGUF files, and assumed the registry was online.",
+      "expected_evidence": {
+        "source": "hn",
+        "repo_name": "ollama/ollama",
+        "doc_type": "hn_story",
+        "title_contains": "Ollama v0.1.33",
+        "text_contains_all": [
+          "arbitrary gguf",
+          "registry online"
+        ]
+      },
+      "compare": {
+        "top_k": 3,
+        "order_matters": false,
+        "metric": "Hit@3"
+      },
+      "verified_by": []
+    }
+  ]
+}

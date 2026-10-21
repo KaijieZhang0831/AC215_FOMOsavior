@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "snapshot_date": "2026-10-20",
+  "snapshot_id": "2026-10-20-v2",
+  "created_at_utc": "2026-10-21T00:54:30.600359+00:00",
+  "status": "locally_verified_not_uploaded",
+  "git_commit_at_snapshot": "a37cf29d5b1e72d976f3c022849cb85286b7640f",
+  "input": {
+    "repo_relative_path": "data/docs.jsonl",
+    "stored_copy": "docs.jsonl",
+    "sha256": "e90cb788634af915f991daccf9b8a1268cad7a431a04d66222cd78531d10d457",
+    "bytes": 2629718
+  },
+  "index": {
+    "directory": "vector_db",
+    "sha256_manifest_digest": "4b93f0cb2e3d4f09c9001f64097491034d3eb0d3b074032e49d2dd97d7ef7134",
+    "file_sha256": {
+      "6e09ebc6-5a8b-4817-b836-b0b0603f883e/data_level0.bin": "5e278981442fb50398b5d132b7b6a8431f7aa45d7cd50b5a570fe3fa0dbcf57e",
+      "6e09ebc6-5a8b-4817-b836-b0b0603f883e/header.bin": "ba92d93b45d6ec95177afd680670607a628865d4516bb398bdcbb2e98606bba0",
+      "6e09ebc6-5a8b-4817-b836-b0b0603f883e/index_metadata.pickle": "1e4e3cb8344b4dcb198e6e7cb13e209393e3cba4c1e3c6a882609efb627f02e7",
+      "6e09ebc6-5a8b-4817-b836-b0b0603f883e/length.bin": "996c839146fb427d5cfc3b18b151a83f92d31b54e86c6838dd19ec8b9ef7692e",
+      "6e09ebc6-5a8b-4817-b836-b0b0603f883e/link_lists.bin": "23d556388450b30a63a3eaf17590fb53353d45444d84196bb87f50a5c4be3c94",
+      "chroma.sqlite3": "3d37526861e28777b1f994c5cf4d4e181e87ba3bba2325abe08aa509345ca4de"
+    },
+    "documents_active": 334,
+    "indexed_chunks": 3728,
+    "embedding_dimensions_verified": 384,
+    "collection_name": "fomo_docs",
+    "cosine_distance_config": {
+      "hnsw:space": "cosine"
+    },
+    "corpus_content_version_recomputed": "d47ceda66edc623d",
+    "sqlite_integrity": "ok",
+    "index_matches_input": true
+  },
+  "settings": {
+    "chunk_size_characters": 1200,
+    "chunk_overlap_characters": 150,
+    "embedding": "ChromaDB DefaultEmbeddingFunction (all-MiniLM-L6-v2)",
+    "top_k_demo": 3
+  },
+  "runtime": {
+    "local_env": "FOMO_CHROMA_PATH=src/rag/snapshots/2026-10-20-v2/vector_db",
+    "docker_env": "FOMO_CHROMA_PATH=/app/vector_db",
+    "docker_mount_example": "<host snapshot>/vector_db:/app/vector_db:ro"
+  },
+  "distribution": "Local only. Publish full snapshot via the team's DVC remote or shared storage before claiming team-wide reproducibility."
+}
