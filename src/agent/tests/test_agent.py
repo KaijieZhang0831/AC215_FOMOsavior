@@ -46,14 +46,35 @@ def test_rows_match_ignores_extra_columns_and_order():
 
 def test_all_gold_sql_runs_and_gold_agent_scores_100(con, bench):
     n = fill_expected(bench, con)
-    assert n == 15  # 24 gold SQL targets, minus 9 in disabled questions
+    assert n == 14  # 19 gold SQL targets, minus 5 in disabled questions
     report = evaluate(bench, con, agent="gold")
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong
-    assert len(report["skipped"]) == 10
+    assert len(report["skipped"]) == 6
     for q in bench["questions"]:  # disabled questions keep SQL that runs, for when their data is collected
         if q.get("disabled") and q.get("gold_sql"):
             sqlguard.run(con, q["gold_sql"])
+
+
+def test_zun_gold_sql_runs_and_gold_agent_scores_100(con, bench_zun):
+    assert fill_expected(bench_zun, con) == 1  # only ovw_001: the other 4 need forks or PyPI downloads
+    report = evaluate(bench_zun, con, agent="gold")
+    assert report["scoring"] == "result rows"  # a gold-SQL benchmark, not a rubric one
+    wrong = [i for i in report["items"] if i["result"] != "correct"]
+    assert not wrong, wrong
+    assert [i["id"] for i in report["items"]] == ["ovw_001"]
+    assert {s["id"] for s in report["skipped"]} == {"rank_004", "cmp_004", "cmp_005", "cross_004"}
+    # with "disabled" removed (once their data is collected) all 5 gold SQL still score 100%
+    enabled = {**bench_zun, "questions": [{k: v for k, v in q.items() if k != "disabled"}
+                                          for q in bench_zun["questions"]]}
+    assert fill_expected(enabled, con) == 4  # ovw_001 was already filled above
+    report = evaluate(enabled, con, agent="gold")
+    assert len(report["items"]) == 5 and all(i["result"] == "correct" for i in report["items"]), report["items"]
+
+
+def test_gold_sql_benchmarks_do_not_share_ids(bench, bench_zun):
+    """Each file is evaluated on its own (--bench), so no question may be in both."""
+    assert not {q["id"] for q in bench["questions"]} & {q["id"] for q in bench_zun["questions"]}
 
 
 def test_baseline_with_fake_llm(con, bench):
