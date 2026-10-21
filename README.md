@@ -15,10 +15,10 @@ Needs Docker with Compose v2 and a GitHub token. Google credentials are optional
 offline fake LLM, so the whole stack still comes up.
 
 ```bash
-git clone -b milestone2 https://github.com/KaijieZhang0831/AC215_FOMOsavior.git && cd AC215_FOMOsavior
+git clone -b milestone2 <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env            # put GITHUB_TOKEN in it (git-ignored)
 SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on http://localhost:3000
-./scripts/run_all.sh            # the real thing: 63 areas (first corpus pass 1-2 h)
+./scripts/run_all.sh            # the real thing: every area in config/areas.yaml (first corpus pass 1-2 h)
 ```
 
 `run_all.sh` (Windows: `.\scripts\run_all.ps1`) builds every image and runs, each step in its own container:
@@ -37,11 +37,15 @@ embedded mode under `data/`.
 
 | Template role | Service | Contributor | Does | In → out |
 |---|---|---|---|---|
-| data-collector + data-processor | [`src/corpus`](src/corpus/README.md) | Kaijie | daily: hot projects of 63 areas (stars gained in 30 d), their README / release notes / HN threads; clean, contract, metrics + drift, data version; exports the metrics database | `config/areas.yaml` → `data/docs.jsonl`, `hot.json`, daily ledger, `fomo.duckdb` |
+| data-collector + data-processor | [`src/corpus`](src/corpus/README.md) | Kaijie | daily: the hot projects of every area (stars gained in 30 d), their README / release notes / HN threads; clean, contract, metrics + drift, data version; exports the metrics database | `config/areas.yaml` → `data/docs.jsonl`, `hot.json`, daily ledger, `fomo.duckdb` |
 | data-processor | [`src/rag`](src/rag/README.md) | Monica | chunk, embed (MiniLM), Chroma store, retrieve | `docs.jsonl` → `data/vector_db`; query → chunks |
 | api-service | [`src/agent`](src/agent/README.md) | Nick, Zun (LLM) | retrieve → plan (Gemini 3.8 Flash) → SQL guard → answer → memory | `POST /ask` → `AgentResponse` |
 | frontend-app | [`src/frontend`](src/frontend/README.md) | Ivy | one page: question, answer / clarify / refuse cards, evidence panel | user → `POST /ask` |
-| – | [`benchmark/`](benchmark/README.md) | whole team | five question sets (gold SQL, reference answers, RAG evidence) + scorer | questions → `benchmark/results/` |
+| – | [`benchmark/`](benchmark/README.md) | whole team | question sets (gold SQL, reference answers, RAG evidence) + scorer | questions → `benchmark/results/` |
+
+## Architecture
+
+One picture of the pipeline: configuration in, containers in the middle, data and the web page out.
 
 ```mermaid
 flowchart TB
@@ -109,7 +113,7 @@ VM screenshots, wireframe and slides: [`slides_n_screenshots/`](slides_n_screens
 
 | Course deliverable | Where it is |
 |---|---|
-| 1. Virtual environment: screenshot of running instances | [`slides_n_screenshots/vm/`](slides_n_screenshots/README.md): Compute Engine instance list (`01_instances.png`) and `docker ps` on the VM with all five containers up (`02_docker_ps.png`); VM setup steps in [GCP VM](#gcp-vm) |
+| 1. Virtual environment: screenshot of running instances | [`slides_n_screenshots/vm/`](slides_n_screenshots/README.md): Compute Engine instance list (`01_instances.png`) and `docker ps` on the VM with every container up (`02_docker_ps.png`); VM setup steps in [GCP VM](#gcp-vm) |
 | 2. Containerized pipeline: Dockerfiles + build instructions | one per service: [`src/corpus/Dockerfile`](src/corpus/Dockerfile), [`src/rag/Dockerfile`](src/rag/Dockerfile), [`src/agent/Dockerfile`](src/agent/Dockerfile), [`src/frontend/Dockerfile`](src/frontend/Dockerfile); `docker compose build` builds all |
 | 2. `pyproject.toml` with uv per container | [`src/corpus/pyproject.toml`](src/corpus/pyproject.toml), [`src/rag/pyproject.toml`](src/rag/pyproject.toml), [`src/agent/pyproject.toml`](src/agent/pyproject.toml) (+ `uv.lock` each); frontend uses `package.json` |
 | 2. Scripts / `docker-compose.yml` | [`docker-compose.yml`](docker-compose.yml) (includes [`src/corpus/docker-compose.yml`](src/corpus/docker-compose.yml)), [`scripts/run_all.sh`](scripts/run_all.sh), [`scripts/snapshot.sh`](scripts/snapshot.sh), [`scripts/corpus_up.sh`](scripts/corpus_up.sh) |
@@ -118,7 +122,7 @@ VM screenshots, wireframe and slides: [`slides_n_screenshots/`](slides_n_screens
 | 2. Evidence end-to-end: logs + sample input → output | [`src/corpus/examples/`](src/corpus/examples/README.md): `areas.sample.yaml` in, `run.log`, `output/` (docs sample, hot.json, manifest, metrics, checks) out; `SAMPLE=1 ./scripts/run_all.sh` reproduces it |
 | 3. RAG: containerized chunking, vectorization, DB integration | [`src/rag/`](src/rag/README.md): `chunker.py`, `index.py` (embeddings), `store.py` (Chroma); services `rag` / `rag-index` in compose |
 | 3. RAG: design and usage docs | [`src/rag/README.md`](src/rag/README.md) |
-| 3. RAG: logs of runs with sample data | [`src/rag/SNAPSHOT_BENCHMARK.md`](src/rag/SNAPSHOT_BENCHMARK.md) (334 docs → 3,728 chunks, snapshot `2026-10-20-v2`), [`src/rag/snapshots/`](src/rag/snapshots/) |
+| 3. RAG: logs of runs with sample data | [`src/rag/SNAPSHOT_BENCHMARK.md`](src/rag/SNAPSHOT_BENCHMARK.md) (document and chunk counts, snapshot id), [`src/rag/snapshots/`](src/rag/snapshots/) |
 | 3. RAG: one end-to-end retrieval example | [`src/rag/retrieval_example.txt`](src/rag/retrieval_example.txt) (query → 3 retrieved contexts), [`src/rag/evidence/query_vm.log`](src/rag/evidence/query_vm.log) (the same run inside the `rag` container on the GCP VM); Hit@3 on [`benchmark/questions_monica_rag.json`](benchmark/questions_monica_rag.json) via `src/rag/scripts/evaluate_monica_rag.py` |
 | 4. Vision / other modalities | not applicable (LLM team: item 3 instead) |
 | 5. Application mock-up + minimal working skeleton | mock-up: [`slides_n_screenshots/frontend/mockup.html`](slides_n_screenshots/frontend/mockup.html) (static page, same layout and CSS as the app, one sample response per behavior); the running page: [`slides_n_screenshots/frontend/`](slides_n_screenshots/frontend/) (`frontend1-3.png`); skeleton: [`src/frontend/`](src/frontend/README.md) (React page) talking to [`src/agent`](src/agent/README.md) `POST /ask`; `docker compose up -d agent-api frontend` → http://localhost:3000 |
@@ -137,7 +141,7 @@ all. Per-service details and the step-by-step login: [`docs/credentials.md`](doc
 ```bash
 # Compute Engine -> e2-medium, Debian 12, 30 GB; then on the VM:
 curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
-git clone -b milestone2 https://github.com/KaijieZhang0831/AC215_FOMOsavior.git && cd AC215_FOMOsavior
+git clone -b milestone2 <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env && nano .env && SAMPLE=1 ./scripts/run_all.sh && ./scripts/corpus_up.sh   # 24 h daemon + dashboard
 docker compose ps                                                                               # screenshot -> slides_n_screenshots/vm/
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
@@ -146,12 +150,12 @@ gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501
 ## Benchmark
 
 Question sets, formats, scoring and versioning: [`benchmark/README.md`](benchmark/README.md). The gold-SQL sets are
-`benchmark/questions_ms2.json` (21 questions, 3 per category) and `benchmark/questions_ms2_zun.json` (5 more by Zun
-Cao, same format and scoring: filter + sort + LIMIT, GROUP BY with a conditional count, per-package peak day, a
-three-table join with a ratio, a window-function share change). `evaluate` reads one file per run, so each set is
+`benchmark/questions_ms2.json` (the scaffold set, one group per category) and `benchmark/questions_ms2_zun.json` (Zun
+Cao's additions, same format and scoring: filter + sort + LIMIT, GROUP BY with a conditional count, per-package peak
+day, a three-table join with a ratio, a window-function share change). `evaluate` reads one file per run, so each set is
 filled and scored on its own with `--bench` and nothing is counted twice. Questions that need forks, pushes, merged
 PRs or PyPI downloads, which the corpus's metrics export does not collect yet, carry a `disabled` reason and are
-skipped (6 of the 21; 4 of the 5, only `ovw_001` is active). The gold SQL has only been run on the synthetic test
+skipped (the report lists them). The gold SQL has only been run on the synthetic test
 snapshot, and `expected_result` is still `TODO` in both: nothing is verified on real data yet.
 
 ```bash
@@ -165,7 +169,7 @@ docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json
 
 ## Tests
 
-`cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`): corpus 30, rag 3, agent 73.
+`cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`); every service has its own offline suite.
 CI (`.github/workflows/test.yml`) runs all three and validates the compose stack on every pull request.
 
 ## Milestone 2 checklist
@@ -182,3 +186,17 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
 a service with `repo_name` / `source_url` in results, chunk-size comparison; version the vector store with DVC too; MS3:
 learned refresh scheduler, Cloud Run jobs for the daily pipeline.
+
+## Solution and technical architecture
+
+**Solution architecture**: who does what (process), the containers that do it (execution), and where things are kept (state).
+
+<p align="center"><img src="img/solution_architecture.svg" alt="Solution architecture" width="900"></p>
+
+**Technical architecture**: how the pieces are deployed on GCP and talk to each other (ports, credentials, data paths).
+
+<p align="center"><img src="img/technical_architecture.svg" alt="Technical architecture" width="900"></p>
+
+The agent has two inputs from the same corpus: **text** (docs.jsonl / hot.json via retrieval, the vector store via
+rag) for "what is X / what is hot", and **numbers** (fomo.duckdb, via SQL it writes itself) for "how many stars /
+releases / since when". Both are produced ahead of time by the daily pipeline; the agent never calls GitHub itself.
