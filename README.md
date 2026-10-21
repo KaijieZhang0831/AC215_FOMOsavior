@@ -110,6 +110,26 @@ docker compose ps                                                               
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
 ```
 
+## Benchmark
+
+Question sets, formats, scoring and versioning: [`benchmark/README.md`](benchmark/README.md). The gold-SQL sets are
+`benchmark/questions_ms2.json` (21 questions, 3 per category) and `benchmark/questions_ms2_zun.json` (5 more by Zun
+Cao, same format and scoring: filter + sort + LIMIT, GROUP BY with a conditional count, per-package peak day, a
+three-table join with a ratio, a window-function share change). `evaluate` reads one file per run, so each set is
+filled and scored on its own with `--bench` and nothing is counted twice. Questions that need forks, pushes, merged
+PRs or PyPI downloads, which the corpus's metrics export does not collect yet, carry a `disabled` reason and are
+skipped (6 of the 21; 4 of the 5, only `ovw_001` is active). The gold SQL has only been run on the synthetic test
+snapshot, and `expected_result` is still `TODO` in both: nothing is verified on real data yet.
+
+```bash
+# on the frozen snapshot: fill expected_result once per gold-SQL file, then two members verify and sign verified_by
+docker compose run --rm agent evaluate --fill-expected
+docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json --fill-expected
+# score the agent (one report per file in benchmark/results/)
+docker compose run --rm agent evaluate
+docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json
+```
+
 ## Tests
 
 `cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`): corpus 30, rag 3, agent 73.
