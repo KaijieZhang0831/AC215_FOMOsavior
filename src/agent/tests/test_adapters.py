@@ -218,7 +218,20 @@ def test_data_window_is_not_stretched_by_one_repo_with_old_events(tmp_path):
         assert data_window(c) == (date(2026, 4, 1), date(2026, 10, 14))
     with duckdb.connect() as empty:
         empty.execute(SCHEMA.read_text())
-        assert data_window(empty) == (None, None)  # before the first collector run
+        assert data_window(empty) == (None, None)  # before the first export
+
+
+def test_describe_says_which_metrics_are_not_collected(con, tmp_path):
+    # the corpus's export (src/corpus/corpus/metrics_db.py) has releases, but no pushes, merged PRs or PyPI yet
+    assert "repo_daily_metrics.prs_merged" not in describe(con)
+    path = build_fake_db(tmp_path / "fomo.duckdb")
+    with duckdb.connect(str(path)) as c:
+        c.execute("DELETE FROM repo_events WHERE type <> 'ReleaseEvent'")
+        c.execute("DELETE FROM pypi_daily_downloads")
+        line = next(s for s in describe(c).splitlines() if s.startswith("Not collected"))
+    for name in ("pypi_daily_downloads", "repo_daily_metrics.pushes", "repo_daily_metrics.prs_merged"):
+        assert name in line
+    assert "repo_daily_metrics.releases" not in line and "never report them as 0" in line
 
 
 # ---------- rubric benchmark (Kaijie) ----------

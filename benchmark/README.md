@@ -29,7 +29,8 @@ Open items: `expected_result` in `questions_ms2.json` is still `TODO` for every 
 snapshot and have two members sign `verified_by`. The metrics database is exported by the corpus (the scaffold
 collector was removed on 2026-10-20): it has stars per day, releases, HN stories and the 30-day hot lists for the
 corpus's 1,800+ projects, but no PyPI downloads and no push / merged-PR events yet, so the PyPI and activity
-questions written against the scaffold currently expect `refuse` or need rewriting against `repo_trends`. The gold
+questions written against the scaffold currently expect `refuse` or need rewriting against `repo_trends`; the ten that need forks, pushes, merged PRs or PyPI downloads carry a
+`disabled` reason, so `evaluate` skips them (and lists them in the report) until that data is collected. The gold
 SQL also still filters on the scaffold's two domain names (`rust-database`, `python-packaging`); the corpus files
 repos under its 63 area names (`config/areas.yaml`), so those filters return no rows until the questions are
 rewritten against the areas (e.g. `domain = 'llm-inference'`).

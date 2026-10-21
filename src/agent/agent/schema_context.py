@@ -21,15 +21,31 @@ VIEWS = {
 }
 
 
+METRIC_COLUMNS = ("stars_new", "forks_new", "pushes", "prs_merged", "releases")  # of repo_daily_metrics
+
+
 def describe(con: duckdb.DuckDBPyConnection) -> str:
-    parts = []
+    parts, present, missing = [], set(), []
     for name, doc in VIEWS.items():
         cols = con.execute(
             "SELECT column_name, data_type FROM information_schema.columns "
             "WHERE table_name = ? ORDER BY ordinal_position", [name]).fetchall()
+        if not cols:
+            continue  # not in this database
+        present.add(name)
         col_s = ", ".join(f"{c} {t}" for c, t in cols)
         parts.append(f"- {name}({col_s})\n  {doc}")
-    # domains come from the data (domains.yaml, or the corpus's areas via export-areas), not from code
+        if con.execute(f"SELECT 1 FROM {name} LIMIT 1").fetchone() is None:
+            missing.append(name)
+    if "repo_daily_metrics" in present and "repo_daily_metrics" not in missing:
+        seen = con.execute("SELECT " + ", ".join(f"bool_or({c} <> 0)" for c in METRIC_COLUMNS) +
+                           " FROM repo_daily_metrics").fetchone()
+        missing += [f"repo_daily_metrics.{c}" for c, s in zip(METRIC_COLUMNS, seen) if not s]
+    # a metric the data source does not collect (yet) would otherwise read as 0 or "no rows"
+    if missing:
+        parts.append("Not collected in this database (no rows, or 0 on every row): " + ", ".join(missing) +
+                     ". Refuse questions that need them and say they are not collected; never report them as 0.")
+    # domains come from the data (the corpus's areas), not from code
     domains = [r[0] for r in con.execute("SELECT DISTINCT domain FROM repos ORDER BY 1").fetchall()]
     parts.append("Domains in the database (repos.domain): " + (", ".join(domains) or "(none yet)") +
                  ". Repos outside these are not in the database.")
@@ -39,7 +55,7 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
 
 
 def data_window(con: duckdb.DuckDBPyConnection) -> tuple:
-    """(start, end) of the data, (None, None) before the first collector run.
+    """(start, end) of the data, (None, None) before the first export.
 
     GitHub activity counts from the day at least half of the repos have data: the events
     feed of a quiet repo can reach back years (pip's goes to 2022), and its oldest event

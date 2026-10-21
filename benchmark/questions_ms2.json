@@ -1,7 +1,7 @@
 {
   "version": "ms2-0.1",
   "snapshot_date": "2026-10-15",
-  "status": "DRAFT. Gold SQL targets the semantic-layer views in src/collector/collector/schema.sql. expected_result is filled by `python -m agent evaluate --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by.",
+  "status": "DRAFT. Gold SQL targets the semantic-layer views in src/corpus/corpus/metrics_schema.sql. expected_result is filled by `python -m agent evaluate --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by.",
   "domains": {
     "rust-database": "Rust database projects (seed list + topic/language filter, TBD by data team)",
     "python-packaging": "astral-sh/uv, python-poetry/poetry, pdm-project/pdm, pypa/hatch, pypa/pip, jazzband/pip-tools"
@@ -29,6 +29,7 @@
     },
     {
       "id": "rank_002",
+      "disabled": "needs forks, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "ranking_growth",
       "question": "Which 3 Python packaging tools gained the most forks in the past 30 days?",
       "expected_behavior": "answer",
@@ -57,6 +58,7 @@
     },
     {
       "id": "rank_004",
+      "disabled": "needs forks, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "ranking_growth",
       "question": "Which 3 non-archived Rust database projects currently have the most GitHub forks?",
       "expected_behavior": "answer",
@@ -71,6 +73,7 @@
     },
     {
       "id": "act_001",
+      "disabled": "needs pushes, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "activity_recency",
       "question": "Which Rust database projects have had no pushes in the past 90 days?",
       "expected_behavior": "answer",
@@ -126,6 +129,7 @@
     },
     {
       "id": "cmp_002",
+      "disabled": "needs merged PRs, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "time_window_comparison",
       "question": "Show monthly merged pull requests for uv, Poetry and PDM from April to September 2026.",
       "expected_behavior": "answer",
@@ -161,6 +165,7 @@
     },
     {
       "id": "cmp_004",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "time_window_comparison",
       "question": "For each tracked PyPI package, on which day between September 1 and October 14, 2026 did it have its highest daily download count (the earliest such day if several tie), and what was that count?",
       "expected_behavior": "answer",
@@ -178,6 +183,7 @@
     },
     {
       "id": "cmp_005",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "time_window_comparison",
       "question": "How did each Python packaging tool's share of all Python packaging PyPI downloads change between September 1-14, 2026 and October 1-14, 2026? Give both shares as percentages and the change in percentage points.",
       "expected_behavior": "answer",
@@ -212,6 +218,7 @@
     },
     {
       "id": "cross_002",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "cross_source",
       "question": "For each Python packaging tool, show its September 2026 PyPI downloads next to the GitHub stars it gained in September 2026.",
       "expected_behavior": "answer",
@@ -242,6 +249,7 @@
     },
     {
       "id": "cross_004",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "cross_source",
       "question": "For each Python packaging tool's PyPI package, how many downloads did it get per GitHub star, using total downloads from September 1 to October 14, 2026 divided by the repository's current star count? Rank them from highest to lowest.",
       "expected_behavior": "answer",
@@ -358,6 +366,7 @@
     },
     {
       "id": "brk_001",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "data_break",
       "question": "Did Poetry's PyPI downloads drop from July to September 2026?",
       "expected_behavior": "refuse",
@@ -376,6 +385,7 @@
     },
     {
       "id": "brk_003",
+      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
       "category": "data_break",
       "question": "What was uv's average daily PyPI downloads in September 2026 compared with October 1-14, 2026?",
       "expected_behavior": "answer",
@@ -389,5 +399,5 @@
       "verified_by": []
     }
   ],
-  "schema": "src/collector/collector/schema.sql (views: repos, repo_daily_metrics, hn_stories, packages, pypi_daily_downloads, deps_dependents, gharchive_daily, data_breaks)"
+  "schema": "src/corpus/corpus/metrics_schema.sql (views: repos, repo_daily_metrics, hn_stories, packages, pypi_daily_downloads, deps_dependents, gharchive_daily, data_breaks)"
 }
