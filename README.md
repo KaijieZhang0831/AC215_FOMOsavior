@@ -64,15 +64,15 @@ flowchart TB
         direction LR
         RT[retrieve]:::svc --> PL[plan]:::llm --> G[SQL guard]:::svc --> AN[answer]:::llm
     end
-    DOCS --> API
-    VDB -.-> API
-    DB --> API
+    DOCS -- "text: hot lists, READMEs" --> API
+    VDB -. "vector search" .-> API
+    DB -- "SQL: stars, releases, HN" --> API
     UI[frontend]:::ui <--> API
     DB --> EV[evaluate]:::svc --> RS[("results")]:::data
     class CORPUS,API box
 ```
 
-Grey = config files, blue = containers, yellow = data under `data/`, purple = Gemini calls, green = the web page.
+Grey = config files, blue = containers, yellow = data under `data/`, purple = Gemini calls, green = the web page. The agent has two inputs from the same corpus: **text** (docs.jsonl / hot.json, via retrieval) for "what is X / what is hot", and **numbers** (fomo.duckdb, via SQL it writes itself) for "how many stars / releases / since when".
 
 ## Data versioning
 

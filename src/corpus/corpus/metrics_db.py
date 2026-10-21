@@ -51,6 +51,7 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
         tmp.unlink()
     m = duckdb.connect(str(tmp))
     m.execute(SCHEMA)
+    m.execute("BEGIN")          # one transaction: per-statement commits cost a WAL fsync each (minutes for 100k rows)
     counts = {"repos": 0, "snapshots": 0, "releases": 0, "hn_stories": 0, "trends": 0}
 
     # repo_meta from the latest state of every tracked repo
@@ -65,16 +66,18 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
     for r in con.execute("SELECT repo_name, area, status, rank, stars, stars_30d, burst, first_seen, updated_at "
                          "FROM area_member ORDER BY area").fetchall():
         members.setdefault(r[0].lower(), []).append(r)
+    meta_rows, alias_rows, snap_rows = [], [], []
     for rid, st in states.items():
         mem = members.get(st["repo_name"].lower(), [])
         domain = st.get("domain") or (mem[0][1] if mem else "unknown")
-        m.execute("INSERT INTO repo_meta VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                  [rid, st["repo_name"], domain, st.get("language"), None, mem[0][7] if mem else now])
-        m.execute("INSERT INTO repo_aliases VALUES (lower(?), ?) ON CONFLICT DO NOTHING", [st["repo_name"], rid])
+        meta_rows.append((rid, st["repo_name"], domain, st.get("language"), None, mem[0][7] if mem else now))
+        alias_rows.append((st["repo_name"].lower(), rid))
         if st.get("stars") is not None and st.get("_last_run"):
-            m.execute("INSERT INTO repo_snapshots VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                      [rid, st["_last_run"], st.get("stars"), None, None, bool(st.get("archived")), parse_ts(st.get("pushed_at"))])
+            snap_rows.append((rid, st["_last_run"], st.get("stars"), None, None, bool(st.get("archived")), parse_ts(st.get("pushed_at"))))
         counts["repos"] += 1
+    if meta_rows:
+        m.executemany("INSERT INTO repo_meta VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", meta_rows)
+        m.executemany("INSERT INTO repo_aliases VALUES (?, ?) ON CONFLICT DO NOTHING", alias_rows)
 
     # one snapshot per repo per cached state check
     for fetched_at, payload in con.execute(
@@ -84,10 +87,11 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
         for node in data.values():
             if not isinstance(node, dict) or node.get("databaseId") not in states:
                 continue
-            m.execute("INSERT INTO repo_snapshots VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                      [node["databaseId"], fetched_at, node.get("stargazerCount"), node.get("forkCount"), None,
-                       bool(node.get("isArchived")), parse_ts(node.get("pushedAt"))])
+            snap_rows.append((node["databaseId"], fetched_at, node.get("stargazerCount"), node.get("forkCount"), None,
+                              bool(node.get("isArchived")), parse_ts(node.get("pushedAt"))))
             counts["snapshots"] += 1
+    if snap_rows:
+        m.executemany("INSERT INTO repo_snapshots VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", snap_rows)
 
     # releases -> ReleaseEvent rows
     rows = con.execute("SELECT doc_id, repo_id, event_time FROM doc WHERE doc_type = 'release_note' AND valid_to IS NULL "
@@ -98,29 +102,34 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
     counts["releases"] = len(rows)
 
     # HN stories
+    hn_rows = []
     for doc_id, rid, title, url, meta, t, vf in con.execute(
             "SELECT doc_id, repo_id, title, source_url, meta, event_time, valid_from FROM doc "
             "WHERE doc_type = 'hn_story' AND valid_to IS NULL AND repo_id IS NOT NULL").fetchall():
         if rid not in states:
             continue
         mt = _json(meta)
-        m.execute("INSERT INTO hn_stories VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                  [_story_id(doc_id), rid, title, mt.get("link_url") or url, mt.get("points"), mt.get("num_comments"), t, vf])
+        hn_rows.append((_story_id(doc_id), rid, title, mt.get("link_url") or url, mt.get("points"), mt.get("num_comments"), t, vf))
         counts["hn_stories"] += 1
+    if hn_rows:
+        m.executemany("INSERT INTO hn_stories VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", hn_rows)
 
     # today's hot-list positions
     alias = {st["repo_name"].lower(): rid for rid, st in states.items()}
+    trend_rows = []
     for name, rows_ in members.items():
         rid = alias.get(name)
         if rid is None:
             continue
         for (_n, area, status, rank, stars, s30, burst, _fs, upd) in rows_:
-            m.execute("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
-                      [rid, area, status, rank, stars, s30, burst, upd])
+            trend_rows.append((rid, area, status, rank, stars, s30, burst, upd))
             counts["trends"] += 1
+    if trend_rows:
+        m.executemany("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", trend_rows)
 
     m.execute("INSERT INTO export_meta VALUES (?, ?, ?)",
               [now, current_version(con), "exported by corpus metrics_db.build from corpus.duckdb"])
+    m.execute("COMMIT")
     m.close()
     os.replace(tmp, out)
     log.info("metrics db %s: %s", out, counts)
