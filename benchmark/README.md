@@ -7,6 +7,8 @@ Question sets used to score the agent, and the folder its reports go to. Scoring
 |---|---|---|---|
 | `questions_ms2.json` | 21 questions, 7 categories (ranking, activity, time-window comparison, cross-source, ambiguous → clarify, unanswerable → refuse, data break) | `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result` (filled on a frozen snapshot, then verified by two people), `snapshot_date` | result rows: behavior matches and the rows match the expected result by value (column names and order ignored, floats to 2 decimals) |
 | `questions_ms2_zun.json` | 5 gold-SQL questions by Zun Cao (ranking, time-window comparison, cross-source, domain overview) | same as `questions_ms2.json` | same as `questions_ms2.json`; run with `--bench benchmark/questions_ms2_zun.json` |
+| `questions_ms2_ivy.json` | 10 reference-answer questions by Yixuan Xin, same format as `questions_ms2_kaijie.json` | `must_address`, `red_flags`, `intent` | behavior matches; `--judge` grades against the rubric |
+| `questions_monica_rag.json` | 5 RAG evidence questions by Monica Liu (Ollama documents) | `expected_evidence` per question | Hit@3: `src/rag/scripts/evaluate_monica_rag.py` |
 | `questions_ms2_kaijie.json` | 43 broad "what is hot / what took off / is X still alive" questions in 10 categories | `reference_answer` (3–6 plain sentences), `must_address`, `red_flags`, `evidence_sql`, `window` | behavior matches; with `--judge` an LLM grades coverage of `must_address` and counts `red_flags` hit |
 | `results/` | one JSON per run, `<set>_<agent>_<timestamp>.json`, plus `compare_<timestamp>.{json,md}` from `agent compare` | git-ignored | – |
 

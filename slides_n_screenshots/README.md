@@ -1,8 +1,11 @@
-# slides
+# slides_n_screenshots
 
-Milestone presentations. Export each deck as PDF here (keep the Google Slides link in this file); screenshots of the stack running on the GCP VM go in `vm/`.
+Milestone presentations and the evidence the course asks for in picture form.
 
 | File | What |
 |---|---|
-| `ms2_fomosavior.pdf` | Milestone 2: motivation, what we built, evaluation, conclusions, next steps (added before the Oct 23 presentation; may be refined until then) |
-| `vm/` | `docker compose ps` and the Compute Engine instance list on the VM |
+| `vm/01_instances.png`, `vm/01-2_instances_overview.png` | Compute Engine: `fomo-ms2` (e2-medium, Debian 12, us-east1-b) running |
+| `vm/02_docker_ps.png` | `docker ps` on the VM: agent-api, frontend, corpus-daemon, corpus-dashboard and the rag index job all up |
+| `vm/03_pipeline_metrics.png` | the corpus postcheck and metrics tables at the end of `SAMPLE=1 ./scripts/run_all.sh` on the VM |
+| `frontend_*.png` | the web app (Milestone 1 wireframe implemented by `src/frontend`) |
+| `ms2_fomosavior.pdf` | Milestone 2 slides: motivation, what we built, evaluation, conclusions, next steps (refined until the Oct 23 presentation) |

@@ -15,7 +15,7 @@ Needs Docker with Compose v2 and a GitHub token. Google credentials are optional
 offline fake LLM, so the whole stack still comes up.
 
 ```bash
-git clone -b milestone2 https://github.com/KaijieZhang0831/FOMOsavior.git && cd FOMOsavior
+git clone -b milestone2 https://github.com/KaijieZhang0831/AC215_FOMOsavior.git && cd AC215_FOMOsavior
 cp .env.example .env            # put GITHUB_TOKEN in it (git-ignored)
 SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on http://localhost:3000
 ./scripts/run_all.sh            # the real thing: 63 areas (first corpus pass 1-2 h)
@@ -41,7 +41,7 @@ embedded mode under `data/`.
 | data-processor | [`src/rag`](src/rag/README.md) | Monica | chunk, embed (MiniLM), Chroma store, retrieve | `docs.jsonl` → `data/vector_db`; query → chunks |
 | api-service | [`src/agent`](src/agent/README.md) | Nick, Zun (LLM) | retrieve → plan (Gemini 3.8 Flash) → SQL guard → answer → memory | `POST /ask` → `AgentResponse` |
 | frontend-app | [`src/frontend`](src/frontend/README.md) | Ivy | one page: question, answer / clarify / refuse cards, evidence panel | user → `POST /ask` |
-| – | [`benchmark/`](benchmark/README.md) | whole team | two question sets + scorer | questions → `benchmark/results/` |
+| – | [`benchmark/`](benchmark/README.md) | whole team | five question sets (gold SQL, reference answers, RAG evidence) + scorer | questions → `benchmark/results/` |
 
 ```mermaid
 flowchart TB
@@ -87,10 +87,31 @@ Snapshots stay under `data/` (git-ignored); `dvc add data/snapshots/<time> && dv
 ## Evidence
 
 corpus full sample run (log, input, outputs, metrics): [`src/corpus/examples/`](src/corpus/examples/README.md) ·
-rag retrieval example: [`src/rag/retrieval_example.txt`](src/rag/retrieval_example.txt) ·
+rag retrieval example, indexing log, dated Chroma snapshot and Hit@3 benchmark: [`src/rag/retrieval_example.txt`](src/rag/retrieval_example.txt),
+[`src/rag/SNAPSHOT_BENCHMARK.md`](src/rag/SNAPSHOT_BENCHMARK.md), [`src/rag/snapshots/`](src/rag/snapshots/) ·
 agent responses per behavior, latency per step, comparison with plain / search-grounded Gemini:
 [`src/agent/examples/`](src/agent/examples/), [`src/agent/evidence/`](src/agent/evidence/README.md) ·
-VM screenshots, wireframe and slides: [`slides/`](slides/README.md).
+VM screenshots, wireframe and slides: [`slides_n_screenshots/`](slides_n_screenshots/README.md).
+
+## Milestone 2 deliverables, item by item
+
+| Course deliverable | Where it is |
+|---|---|
+| 1. Virtual environment: screenshot of running instances | [`slides_n_screenshots/vm/`](slides_n_screenshots/README.md): Compute Engine instance list (`01_instances.png`) and `docker ps` on the VM with all five containers up (`02_docker_ps.png`); VM setup steps in [GCP VM](#gcp-vm) |
+| 2. Containerized pipeline: Dockerfiles + build instructions | one per service: [`src/corpus/Dockerfile`](src/corpus/Dockerfile), [`src/rag/Dockerfile`](src/rag/Dockerfile), [`src/agent/Dockerfile`](src/agent/Dockerfile), [`src/frontend/Dockerfile`](src/frontend/Dockerfile); `docker compose build` builds all |
+| 2. `pyproject.toml` with uv per container | [`src/corpus/pyproject.toml`](src/corpus/pyproject.toml), [`src/rag/pyproject.toml`](src/rag/pyproject.toml), [`src/agent/pyproject.toml`](src/agent/pyproject.toml) (+ `uv.lock` each); frontend uses `package.json` |
+| 2. Scripts / `docker-compose.yml` | [`docker-compose.yml`](docker-compose.yml) (includes [`src/corpus/docker-compose.yml`](src/corpus/docker-compose.yml)), [`scripts/run_all.sh`](scripts/run_all.sh), [`scripts/snapshot.sh`](scripts/snapshot.sh), [`scripts/corpus_up.sh`](scripts/corpus_up.sh) |
+| 2. Pipeline documentation and exact run instructions | [Run it](#run-it-one-command) above; per service: [`src/corpus/README.md`](src/corpus/README.md), [`src/rag/README.md`](src/rag/README.md), [`src/agent/README.md`](src/agent/README.md), [`src/frontend/README.md`](src/frontend/README.md) |
+| 2. Data / version tracking | [Data versioning](#data-versioning): daily ledger + `data_version`, `scripts/snapshot.sh` → `VERSION.json` per snapshot, `export_meta` in `fomo.duckdb`, [`src/rag/snapshots/`](src/rag/snapshots/) for the Chroma index |
+| 2. Evidence end-to-end: logs + sample input → output | [`src/corpus/examples/`](src/corpus/examples/README.md): `areas.sample.yaml` in, `run.log`, `output/` (docs sample, hot.json, manifest, metrics, checks) out; `SAMPLE=1 ./scripts/run_all.sh` reproduces it |
+| 3. RAG: containerized chunking, vectorization, DB integration | [`src/rag/`](src/rag/README.md): `chunker.py`, `index.py` (embeddings), `store.py` (Chroma); services `rag` / `rag-index` in compose |
+| 3. RAG: design and usage docs | [`src/rag/README.md`](src/rag/README.md) |
+| 3. RAG: logs of runs with sample data | [`src/rag/SNAPSHOT_BENCHMARK.md`](src/rag/SNAPSHOT_BENCHMARK.md) (334 docs → 3,728 chunks, snapshot `2026-10-20-v2`), [`src/rag/snapshots/`](src/rag/snapshots/) |
+| 3. RAG: one end-to-end retrieval example | [`src/rag/retrieval_example.txt`](src/rag/retrieval_example.txt) (query → 3 retrieved contexts); Hit@3 on [`benchmark/questions_monica_rag.json`](benchmark/questions_monica_rag.json) via `src/rag/scripts/evaluate_monica_rag.py` |
+| 4. Vision / other modalities | not applicable (LLM team: item 3 instead) |
+| 5. Application mock-up + minimal working skeleton | wireframe: [`slides_n_screenshots/`](slides_n_screenshots/README.md); skeleton: [`src/frontend/`](src/frontend/README.md) (React page) talking to [`src/agent`](src/agent/README.md) `POST /ask`; `docker compose up -d agent-api frontend` → http://localhost:3000 |
+| Agent evidence (extra) | [`src/agent/examples/`](src/agent/examples/) (one `AgentResponse` per behavior), [`src/agent/evidence/`](src/agent/evidence/README.md) (latency per step, agent vs plain / search-grounded Gemini) |
+| Benchmarks (extra) | [`benchmark/README.md`](benchmark/README.md): gold SQL (`questions_ms2.json`, `questions_ms2_zun.json`), reference answers (`questions_ms2_kaijie.json`, `questions_ms2_ivy.json`), RAG evidence (`questions_monica_rag.json`) |
 
 ## Credentials
 
@@ -104,9 +125,9 @@ all. Per-service details and the step-by-step login: [`docs/credentials.md`](doc
 ```bash
 # Compute Engine -> e2-medium, Debian 12, 30 GB; then on the VM:
 curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
-git clone -b milestone2 https://github.com/KaijieZhang0831/FOMOsavior.git && cd FOMOsavior
+git clone -b milestone2 https://github.com/KaijieZhang0831/AC215_FOMOsavior.git && cd AC215_FOMOsavior
 cp .env.example .env && nano .env && SAMPLE=1 ./scripts/run_all.sh && ./scripts/corpus_up.sh   # 24 h daemon + dashboard
-docker compose ps                                                                               # screenshot -> slides/vm/
+docker compose ps                                                                               # screenshot -> slides_n_screenshots/vm/
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
 ```
 
@@ -141,8 +162,9 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 - [x] data versioning: ledger + `data_version`, dated snapshots with hashes, DVC hooks
 - [x] evidence per container; RAG retrieval example; agent latency per step and plain-LLM comparison
 - [x] app skeleton: React frontend over `POST /ask`
-- [ ] VM screenshot in `slides/vm/`; wireframe and slides in `slides/`
-- [ ] gold answers verified by hand (`benchmark/questions_ms2.json`)
+- [x] stack running on a GCP VM (`fomo-ms2`, us-east1-b): screenshots in `slides_n_screenshots/vm/`
+- [ ] wireframe and slides in `slides_n_screenshots/`
+- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/questions_ms2.json`, `questions_ms2_zun.json`)
 
 Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
 a service with `repo_name` / `source_url` in results, chunk-size comparison; freeze a DVC snapshot on GCS; MS3:
