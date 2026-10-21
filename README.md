@@ -109,7 +109,7 @@ VM screenshots, wireframe and slides: [`slides_n_screenshots/`](slides_n_screens
 | 3. RAG: logs of runs with sample data | [`src/rag/SNAPSHOT_BENCHMARK.md`](src/rag/SNAPSHOT_BENCHMARK.md) (334 docs → 3,728 chunks, snapshot `2026-10-20-v2`), [`src/rag/snapshots/`](src/rag/snapshots/) |
 | 3. RAG: one end-to-end retrieval example | [`src/rag/retrieval_example.txt`](src/rag/retrieval_example.txt) (query → 3 retrieved contexts); Hit@3 on [`benchmark/questions_monica_rag.json`](benchmark/questions_monica_rag.json) via `src/rag/scripts/evaluate_monica_rag.py` |
 | 4. Vision / other modalities | not applicable (LLM team: item 3 instead) |
-| 5. Application mock-up + minimal working skeleton | wireframe: [`slides_n_screenshots/`](slides_n_screenshots/README.md); skeleton: [`src/frontend/`](src/frontend/README.md) (React page) talking to [`src/agent`](src/agent/README.md) `POST /ask`; `docker compose up -d agent-api frontend` → http://localhost:3000 |
+| 5. Application mock-up + minimal working skeleton | mock-up and the running page: [`slides_n_screenshots/frontend/`](slides_n_screenshots/frontend/) (`frontend1-3.png`); skeleton: [`src/frontend/`](src/frontend/README.md) (React page) talking to [`src/agent`](src/agent/README.md) `POST /ask`; `docker compose up -d agent-api frontend` → http://localhost:3000 |
 | Agent evidence (extra) | [`src/agent/examples/`](src/agent/examples/) (one `AgentResponse` per behavior), [`src/agent/evidence/`](src/agent/evidence/README.md) (latency per step, agent vs plain / search-grounded Gemini) |
 | Benchmarks (extra) | [`benchmark/README.md`](benchmark/README.md): gold SQL (`questions_ms2.json`, `questions_ms2_zun.json`), reference answers (`questions_ms2_kaijie.json`, `questions_ms2_ivy.json`), RAG evidence (`questions_monica_rag.json`) |
 
@@ -163,7 +163,8 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 - [x] evidence per container; RAG retrieval example; agent latency per step and plain-LLM comparison
 - [x] app skeleton: React frontend over `POST /ask`
 - [x] stack running on a GCP VM (`fomo-ms2`, us-east1-b): screenshots in `slides_n_screenshots/vm/`
-- [ ] wireframe and slides in `slides_n_screenshots/`
+- [x] app screenshots in `slides_n_screenshots/frontend/`
+- [ ] slides PDF in `slides_n_screenshots/`
 - [ ] gold answers verified by hand on a frozen snapshot (`benchmark/questions_ms2.json`, `questions_ms2_zun.json`)
 
 Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
