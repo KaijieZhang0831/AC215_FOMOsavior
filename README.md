@@ -57,17 +57,17 @@ flowchart TB
         direction LR
         CP[select]:::svc --> IN[ingest]:::svc --> PR[process]:::svc --> PB[publish]:::svc --> VF[verify]:::svc
     end
-    CORPUS --> DOCS[("docs.jsonl<br/>hot.json")]:::data
+    CORPUS --> DOCS[("docs.jsonl: texts<br/>hot.json: top projects per area")]:::data
     CORPUS --> DB[("fomo.duckdb<br/>metrics views")]:::data
     DOCS --> RI[rag index]:::svc --> VDB[("vector_db")]:::data
     subgraph API ["agent-api"]
         direction LR
         RT[retrieve]:::svc --> PL[plan]:::llm --> G[SQL guard]:::svc --> AN[answer]:::llm
     end
-    DOCS -- "text: hot lists, READMEs" --> API
-    VDB -. "vector search" .-> API
-    DB -- "SQL: stars, releases, HN" --> API
-    UI[frontend]:::ui <--> API
+    DOCS -- "agent sends keyword search ↑<br/>matching texts come back ↓" --> API
+    VDB -. "agent sends vector query ↑<br/>top-k chunks come back ↓" .-> API
+    DB -- "agent sends SQL ↑<br/>rows come back ↓ (stars, releases, HN)" --> API
+    UI[frontend]:::ui <-- "POST /ask → · ← AgentResponse" --> API
     DB --> EV[evaluate]:::svc --> RS[("results")]:::data
     class CORPUS,API box
 ```
