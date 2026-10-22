@@ -2,12 +2,14 @@
 
 **Know what's actually trending before you jump in.**
 
+
 An agent that answers "what is hot in area X, and is project Y still alive?" with verifiable results over GitHub and
 Hacker News data it collects itself every day. Vague metrics ("popular", "active") get a stated definition or a
 clarifying question; every answer carries the SQL it ran, the time window and the documents it cited; when the data
 cannot answer, it says so.
 
 Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 2 branch: `milestone2`
+http://35.231.179.67:3000/fomosavior.html
 
 ## Run it (one command)
 
