@@ -129,3 +129,4 @@ Tests run in CI on every push (`.github/workflows/test.yml`).
 - [ ] Deploy collector as a scheduled Cloud Run Job
 
 Known limitations: the GitHub events API returns only the latest 300 events per repo, so very active repos can lose events between polls (`gap_detected` in `ingestion_log` records when this happens; the scheduler then polls that repo more often). HN matching only catches stories that link directly to the GitHub repo.
+
