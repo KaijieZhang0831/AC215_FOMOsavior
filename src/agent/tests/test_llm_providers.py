@@ -2,8 +2,10 @@
 connection when the Client object is garbage-collected. No network, no credentials."""
 import json
 
+import httpx
 import pytest
 from google import genai
+from google.genai import errors
 
 from agent import llm
 
@@ -40,7 +42,51 @@ def test_gemini_provider_uses_the_api_key(monkeypatch):
     monkeypatch.setenv("FOMO_LLM", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     llm.complete("hi")
-    assert seen == [{"api_key": "k"}]
+    assert seen == [{"api_key": "k", "http_options": {"timeout": 45_000}}]
+
+
+class FlakyModels:
+    """generate_content raises the given errors first, then answers."""
+
+    def __init__(self, *errs):
+        self.errs, self.calls = list(errs), 0
+
+    def generate_content(self, **kwargs):
+        self.calls += 1
+        if self.errs:
+            raise self.errs.pop(0)
+        return type("Response", (), {"text": '{"ok": true}'})()
+
+
+def flaky(monkeypatch, *errs):
+    models = FlakyModels(*errs)
+    monkeypatch.setattr(genai, "Client", lambda **kw: type("Client", (), {"models": models})())
+    monkeypatch.setenv("GCP_PROJECT", "p")
+    monkeypatch.setattr(llm.time, "sleep", lambda s: None)
+    return models
+
+
+def overloaded():
+    return errors.ServerError(503, {"error": {"code": 503, "message": "The model is overloaded.", "status": "UNAVAILABLE"}})
+
+
+def test_transient_errors_are_retried_twice(monkeypatch):
+    models = flaky(monkeypatch, overloaded(), overloaded())
+    assert llm.complete("hi") == '{"ok": true}' and models.calls == 3
+    models = flaky(monkeypatch, overloaded(), overloaded(), overloaded())
+    with pytest.raises(errors.ServerError):
+        llm.complete("hi")
+    assert models.calls == 3
+
+
+@pytest.mark.parametrize("err", [
+    errors.ClientError(400, {"error": {"code": 400, "message": "bad request", "status": "INVALID_ARGUMENT"}}),
+    httpx.ReadTimeout("The read operation timed out")], ids=["400", "timeout"])
+def test_timeouts_and_other_errors_are_not_retried(monkeypatch, err):
+    models = flaky(monkeypatch, err)
+    with pytest.raises(type(err)):
+        llm.complete("hi")
+    assert models.calls == 1  # a retried timeout would add up to another TIMEOUT_S
 
 
 def test_missing_project_says_what_to_do(monkeypatch):

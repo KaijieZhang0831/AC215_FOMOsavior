@@ -33,7 +33,8 @@ def run_complete(monkeypatch, **env):
 
 def test_defaults_are_gemini_3_8_flash_on_global(monkeypatch):
     client, request = run_complete(monkeypatch)
-    assert client == {"vertexai": True, "project": "test-project", "location": "global"}
+    assert client == {"vertexai": True, "project": "test-project", "location": "global",
+                      "http_options": {"timeout": 45_000}}
     assert request["model"] == "gemini-3.8-flash"
 
 

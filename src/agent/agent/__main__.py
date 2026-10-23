@@ -44,6 +44,8 @@ def print_response(r: AgentResponse) -> None:
         print("sources: " + ", ".join(c.id for c in r.sources))
     if r.error:
         print(f"error:    {r.error}")
+    if r.trace.answer_error:
+        print(f"answer step failed, result written out instead: {r.trace.answer_error}")
     steps = " ".join(f"{k}={v}" for k, v in r.trace.steps_ms.items())
     print(f"[data {r.data_window.start}..{r.data_window.end} | model {r.trace.model} | "
           f"{r.trace.llm_calls} LLM calls | {r.trace.latency_ms} ms: {steps}]")

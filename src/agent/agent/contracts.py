@@ -55,6 +55,7 @@ class Trace(BaseModel):
     sql_attempts: int = 0
     retrieved_ids: list[str] = Field(default_factory=list)
     retrieval_error: str | None = None
+    answer_error: str | None = None       # why the answer text is a written-out result instead of the LLM's
     latency_ms: int = 0
     # time per step: retrieve, schema (DB context for the prompt), plan / retry / answer (LLM calls), query (SQL)
     steps_ms: dict[str, int] = Field(default_factory=dict)

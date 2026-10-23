@@ -54,6 +54,32 @@ def parse_json(raw: str | None) -> dict | None:
     return None
 
 
+def _fmt(v) -> str:
+    if v is None:
+        return "-"
+    if isinstance(v, bool):
+        return str(v)
+    if isinstance(v, int):
+        return f"{v:,}"
+    if isinstance(v, float):
+        return f"{v:,.2f}"
+    return str(v)
+
+
+def fallback_answer(table: Table | None, definition: str, has_sources: bool, top: int = 5) -> str:
+    """The answer when the answer call fails: say so, then the result itself (first `top` rows)."""
+    head = "The written answer could not be generated this time"
+    if table is None:
+        return head + (", but the sources it would use are listed." if has_sources else ".")
+    defn = f" ({definition})" if definition else ""
+    if not table.rows:
+        return f"{head}. The query returned no rows{defn}."
+    rows = "; ".join(f"{i}. " + ", ".join(f"{c} {_fmt(v)}" for c, v in zip(table.columns, r))
+                     for i, r in enumerate(table.rows[:top], 1))
+    more = f" ({len(table.rows)} rows in total)" if len(table.rows) > top else ""
+    return f"{head}, so here is the query result{defn}: {rows}{more}."
+
+
 def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         retriever: Retriever | None = None, memory: SessionMemory | None = None,
         session_id: str | None = None, today: date | None = None, k: int = 5,
@@ -146,14 +172,18 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         elif not resp.sources:
             return fail(f"the LLM chose {behavior!r} but gave neither SQL nor context")
 
-        # 4. answer; if this call fails the user still gets the table
+        # 4. answer; if this call fails, the result itself is written out instead
         with timed("answer"):
             out = call(prompts.answer(question, resp.definition, resp.sql,
                                       resp.table.columns if resp.table else [], rows,
                                       resp.table.truncated if resp.table else False, resp.sources,
                                       limits=plan.get("message") if behavior == "partial" else ""))
-        resp.answer = (out or {}).get("answer") or plan.get("message") or "Here is what the data shows."
-        resp.error = None  # a failed answer call is not an error once we have a result
+        resp.answer = (out or {}).get("answer") or ""
+        if not resp.answer:
+            trace.answer_error = resp.error or ("no valid JSON from the LLM" if out is None else "no answer in the LLM reply")
+            resp.answer = " ".join(filter(None, [fallback_answer(resp.table, resp.definition, bool(resp.sources)),
+                                                 plan.get("message")]))
+        resp.error = None  # the result stands; trace.answer_error says why the text is a fallback
         return resp
     except duckdb.Error as e:  # e.g. describe() on a database without the expected views
         return fail(f"database error: {e}")
