@@ -63,7 +63,8 @@ def build_fake_db(path: Path | str, schema: Path | str = SCHEMA, end: date = dat
                                     (11, "rust-database", "hot", 2), (10, "rust-database", "hot", 3),
                                     (13, "rust-database", "retained", None)]:
         stars_30d = 999 if status == "retained" else 30 * (rid % 5 + 1)
-        con.execute("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, false, ?)",
-                    [rid, area, status, rank, 1000 * rid + (days - 1) * (rid % 5 + 1), stars_30d, end])
+        con.execute("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, false, 'Rust', ?, ?)",
+                    [rid, area, status, rank, 1000 * rid + (days - 1) * (rid % 5 + 1), stars_30d,
+                     f"{dict((r, n) for r, n, _, _ in REPOS)[rid]} - a {area} project", end])
     con.close()
     return path

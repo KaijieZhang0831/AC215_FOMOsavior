@@ -127,7 +127,7 @@ def main(argv=None) -> int:
     e.add_argument("--fill-expected", action="store_true")
     e.add_argument("--overwrite", action="store_true")
     e.add_argument("--agent", choices=["baseline", "workflow", "gold"], default="baseline")
-    e.add_argument("--bench", help="benchmark file (default benchmark/questions_ms2.json)")
+    e.add_argument("--bench", help="benchmark file (default benchmark/record/questions_ms2.json)")
     e.add_argument("--judge", action="store_true", help="rubric benchmarks: grade answers with the LLM")
     e.set_defaults(fn=evaluate.main)
     c = sub.add_parser("compare", help="agent vs plain LLMs + latency per step (needs the compare group)")

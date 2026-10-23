@@ -153,7 +153,7 @@ docker compose run --rm agent evaluate --agent workflow   # this agent
 
 # reference answers + must_address / red_flags (questions_ms2_kaijie.json), scored by
 # behavior; --judge also has the LLM grade each answer against the rubric (real LLM only)
-docker compose run --rm agent evaluate --bench benchmark/questions_ms2_kaijie.json --agent workflow --judge
+docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow --judge
 ```
 
 ## Latency and comparison with plain LLMs

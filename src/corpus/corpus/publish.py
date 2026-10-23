@@ -129,7 +129,7 @@ def publish(con, data_dir: Path | str) -> dict:
     old_manifest = json.loads(mpath.read_text(encoding="utf-8")) if mpath.exists() else {}
 
     hot_rows = _rows(con, "SELECT area, rank, repo_name, stars, stars_30d, burst, language, description, first_seen "
-                          "FROM area_member WHERE status IN ('hot','seed') ORDER BY area, rank NULLS LAST")
+                          "FROM area_member WHERE status IN ('hot','seed') ORDER BY area, stars_30d DESC NULLS LAST, rank NULLS LAST")
     hot: dict[str, list] = {}
     for r in hot_rows:
         hot.setdefault(r.pop("area"), []).append(r)

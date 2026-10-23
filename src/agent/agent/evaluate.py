@@ -4,7 +4,7 @@
   python -m agent evaluate                      score the baseline agent, per category
   python -m agent evaluate --agent workflow     score the full workflow (retrieval, retry, answer step)
   python -m agent evaluate --agent gold         sanity check: gold SQL as the "agent" (answer items -> 100%)
-  python -m agent evaluate --bench benchmark/questions_ms2_kaijie.json --agent workflow [--judge]
+  python -m agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow [--judge]
                                                 rubric benchmark, see rubric.py
 
 Gold-SQL benchmarks (questions_ms2.json) are scored by execution result, not SQL text:
@@ -40,7 +40,7 @@ from .retrieval import get_retriever
 
 ANSWERING = workflow.ANSWERING
 
-BENCH = Path("benchmark/questions_ms2.json")
+BENCH = Path("benchmark/record/questions_ms2.json")
 RESULTS = Path("benchmark/results")
 
 

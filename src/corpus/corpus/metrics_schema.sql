@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS repo_trend (
     stars        INTEGER,
     stars_30d    INTEGER,              -- stars gained in the last 30 days (GitHub star history)
     burst        BOOLEAN,              -- most of those stars arrived on one day: treat with care
+    language     TEXT,
+    description  TEXT,                 -- the project's one-line GitHub description
     measured_at  TIMESTAMP,
     PRIMARY KEY (repo_id, area)
 );
@@ -187,7 +189,9 @@ FROM repo_stars_daily s
 FULL OUTER JOIN repo_activity_daily a
   ON s.repo_id = a.repo_id AND s.date = a.date;
 
--- Hot-list view: rank and 30-day star gain per repo and area.
+-- Hot-list view: the single source for "what is hot / gained the most stars in an area".
+-- Rank by stars_30d (seeds have rank NULL but the same stars_30d); description says what the project is.
 CREATE OR REPLACE VIEW repo_trends AS
-SELECT t.repo_id, m.repo_name, t.area, t.status, t.rank, t.stars, t.stars_30d, t.burst, t.measured_at
+SELECT t.repo_id, m.repo_name, t.area, t.status, t.rank, t.stars, t.stars_30d, t.burst,
+       t.language, t.description, t.measured_at
 FROM repo_trend t JOIN repo_meta m USING (repo_id);

@@ -94,9 +94,15 @@ access blocked; the VM's service account writes to it, no key file):
 | Prefix | What | Written by |
 |---|---|---|
 | `dvc/` | DVC remote: the corpus's daily ledger, `hot.json` and manifest, content-addressed | the corpus daemon on the VM, every 24 h (`CORPUS_DVC=1`): `dvc add` → `dvc push` → git commit + tag `corpus_<data_version>` |
+| `serving/<data_version>/` + `serving/latest.json` | what the serving containers read: `docs.jsonl.gz`, `hot.json`, `fomo.duckdb`, manifest, DVC pointers; one immutable folder per version, `latest.json` points at the newest | `scripts/bucket_sync.sh push` on fomo-ms2, hourly cron (no-op unless the corpus published a new version) |
 | `rag/` | dated tarballs of the Chroma vector store (`vector_db_<UTC time>.tar.gz`) | after a `rag index` run |
 | `sample/<UTC time>/` | the complete sample pipeline run: `docs.jsonl`, `hot.json`, `fomo.duckdb`, manifest, logs | after `SAMPLE=1 ./scripts/run_all.sh` |
 | `snapshots/` | `scripts/snapshot.sh` output (`VERSION.json` + hashed files) | after a full `run_all.sh` |
+
+**Who reads it.** fomo-ms2 is the only producer. fomo-frontend runs `scripts/bucket_sync.sh pull <repo> --restart`
+hourly from cron: when `latest.json` names a new version it downloads it into `data/` and restarts `agent-api`. A laptop
+gets the same data with `./scripts/bucket_sync.sh pull` (after `gcloud auth login`), or any earlier one with
+`--version <data_version>`; `./scripts/bucket_sync.sh list` shows what is there.
 
 Any corpus version comes back with `git checkout corpus_<data_version> && dvc pull` in the VM's checkout (the
 daemon's commits and tags stay on the VM unless `CORPUS_DVC_GIT_PUSH=1`). Set up on 2026-10-21: bucket,
@@ -152,7 +158,7 @@ gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501
 ## Benchmark
 
 Question sets, formats, scoring and versioning: [`benchmark/README.md`](benchmark/README.md). The gold-SQL sets are
-`benchmark/questions_ms2.json` (the scaffold set, one group per category) and `benchmark/questions_ms2_zun.json` (Zun
+`benchmark/record/questions_ms2.json` (the scaffold set, one group per category) and `benchmark/record/questions_ms2_zun.json` (Zun
 Cao's additions, same format and scoring: filter + sort + LIMIT, GROUP BY with a conditional count, per-package peak
 day, a three-table join with a ratio, a window-function share change). `evaluate` reads one file per run, so each set is
 filled and scored on its own with `--bench` and nothing is counted twice. Questions that need forks, pushes, merged
@@ -163,10 +169,10 @@ snapshot, and `expected_result` is still `TODO` in both: nothing is verified on 
 ```bash
 # on the frozen snapshot: fill expected_result once per gold-SQL file, then two members verify and sign verified_by
 docker compose run --rm agent evaluate --fill-expected
-docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json --fill-expected
+docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zun.json --fill-expected
 # score the agent (one report per file in benchmark/results/)
 docker compose run --rm agent evaluate
-docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json
+docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zun.json
 ```
 
 ## Tests
@@ -183,7 +189,7 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 - [x] stack running on a GCP VM (`fomo-ms2`, us-east1-b): screenshots in `slides_n_screenshots/vm/`
 - [x] app screenshots in `slides_n_screenshots/frontend/`
 - [ ] slides PDF in `slides_n_screenshots/`
-- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/questions_ms2.json`, `questions_ms2_zun.json`)
+- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/record/questions_ms2.json`, `questions_ms2_zun.json`)
 
 Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
 a service with `repo_name` / `source_url` in results, chunk-size comparison; version the vector store with DVC too; MS3:
