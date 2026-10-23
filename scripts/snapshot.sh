@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Dated snapshot of everything the serving containers read, so any answer can be traced to its data:
-#   data/snapshots/<UTC time>/   fomo.duckdb (corpus export -> agent SQL), hot.json + docs.manifest.json (corpus -> agent
-#                                context), vector_db.tar.gz (rag-index -> rag query), VERSION.json (hashes + corpus
+#   data/snapshots/<UTC time>/   fomo.duckdb (corpus export -> agent SQL), hot.json + docs.manifest.json (corpus -> rag
+#                                index and the agent's document retrieval), vector_db.tar.gz (rag-index -> rag query), VERSION.json (hashes + corpus
 #                                data_version + git commit)
 # The corpus's own history is already append-only and dated (data/docs/<day>.jsonl.gz, see src/corpus/README.md).
 # run_all.sh calls this at the end of every pipeline run; call it by hand after `corpus publish` or `rag index`.
@@ -34,7 +34,7 @@ commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
   echo "  \"taken_at\": \"$ts\","
   echo "  \"git_commit\": \"$commit\","
   echo "  \"corpus_data_version\": \"${corpus_version:-}\","
-  echo "  \"used_by\": {\"fomo.duckdb\": \"corpus export-metrics -> agent, agent-api (SQL)\", \"hot.json + docs.manifest.json\": \"corpus -> agent (FOMO_RETRIEVER=corpus) and rag-index\", \"vector_db.tar.gz\": \"rag-index -> rag query\"},"
+  echo "  \"used_by\": {\"fomo.duckdb\": \"corpus export-metrics -> agent, agent-api (SQL)\", \"hot.json + docs.manifest.json\": \"corpus -> rag-index and the agent's document retrieval (FOMO_RETRIEVER=corpus); the agent ranks hot projects from repo_trends in fomo.duckdb\", \"vector_db.tar.gz\": \"rag-index -> rag query\"},"
   echo "  \"sha256\": {"
   first=1
   for f in "${copied[@]}"; do

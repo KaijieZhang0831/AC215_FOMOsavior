@@ -5,10 +5,11 @@ FOMO_RETRIEVER:
 
   none (default)  no retrieved context
   fake            keyword match over sample chunks (data/fake_chunks.json, or FOMO_FAKE_CHUNKS)
-  corpus          keyword match over what the corpus daemon (src/corpus) publishes in
+  corpus          keyword match over the documents the corpus daemon (src/corpus) publishes in
                   FOMO_CORPUS_DIR (default data/): docs.jsonl (READMEs, release notes, HN
-                  threads) and hot.json (each area's hot list), with area descriptions from
-                  FOMO_AREAS (default config/areas.yaml)
+                  threads). Hot lists are not retrieved: hot.json ranks only search hits (seed
+                  projects get no rank) and a retrieved list covers one area's top, so "what is
+                  hot" questions go to SQL over repo_trends instead
   rag             the vector store in src/rag, in process (rag.retrieve.retrieve). Needs that
                   package: `uv run --project src/agent --with-editable src/rag ...`
   http            a RAG service at FOMO_RETRIEVER_URL:
@@ -28,12 +29,9 @@ from importlib import resources
 from pathlib import Path
 from typing import Protocol
 
-import yaml
-
 from .contracts import Chunk
 
 MAX_CHARS = 1500     # longest chunk text sent to the LLM (READMEs can be 50k characters)
-HOT_LIST_TOP = 10    # projects per area in a hot-list chunk
 
 
 class Retriever(Protocol):
@@ -85,26 +83,6 @@ def to_chunk(d: dict) -> Chunk:
     return Chunk.model_validate(d)
 
 
-def hot_list_chunks(published: dict, descriptions: dict[str, str] | None = None,
-                    top: int = HOT_LIST_TOP) -> list[Chunk]:
-    """One chunk per area from the corpus daemon's hot.json ({"generated_at", "hot": {area: [...]}})."""
-    when = published.get("generated_at")
-    out = []
-    for area, rows in (published.get("hot") or {}).items():
-        lines = []
-        for r in rows[:top]:
-            desc = f" - {r['description']}" if r.get("description") else ""
-            burst = "; star burst, treat with care" if r.get("burst") else ""
-            lines.append(f"{r.get('rank') or '-'}. {r['repo_name']}{desc} "
-                         f"({r.get('stars_30d')} stars in the last 30 days, {r.get('stars')} total{burst})")
-        about = (descriptions or {}).get(area)
-        text = (f"Hot list for area {area}{f' ({about})' if about else ''}, ranked by stars gained "
-                f"in the last 30 days, as of {when}:\n" + "\n".join(lines))
-        out.append(Chunk(id=f"hot:{area}", text=text, source="hot_list", title=f"Hot projects in {area}",
-                         metadata={"area": area, "generated_at": when, "n_projects": len(rows)}))
-    return out
-
-
 # ---------- keyword retrieval (stand-in for vector search) ----------
 
 _WORD = re.compile(r"[a-z0-9]+")
@@ -118,7 +96,6 @@ _STOP = {_stem(w) for w in (
     "a an and any are can did do does for from good have how i in is it its just many me most "
     "my of on or our past project right than that the there these this to us we what which who "
     "will with you").split()}
-_HOT_WORDS = {_stem(w) for w in "hot hottest trending popular rising fastest growing took new now top".split()}
 
 
 def _tokens(text: str) -> set[str]:
@@ -126,8 +103,7 @@ def _tokens(text: str) -> set[str]:
 
 
 class KeywordRetriever:
-    """Ranks chunks by the share of query words they contain. Questions about what is hot or
-    trending get the matching area's hot list first."""
+    """Ranks chunks by the share of query words they contain."""
 
     def __init__(self, chunks: list[Chunk], name: str = "keyword"):
         self.name, self.chunks = name, chunks
@@ -137,13 +113,11 @@ class KeywordRetriever:
         q = _tokens(query)
         if not q:
             return []
-        hot_query = bool(q & _HOT_WORDS)
         scored = []
         for c, words in zip(self.chunks, self._words):
             overlap = len(q & words)
             if overlap:
-                score = overlap / len(q) + (0.5 if hot_query and c.source == "hot_list" else 0)
-                scored.append(c.model_copy(update={"score": round(score, 3)}))
+                scored.append(c.model_copy(update={"score": round(overlap / len(q), 3)}))
         scored.sort(key=lambda c: c.score, reverse=True)
         return scored[:k]
 
@@ -157,32 +131,18 @@ class FakeRetriever(KeywordRetriever):
         super().__init__([to_chunk(c) for c in json.loads(text)], name="fake")
 
 
-def _area_descriptions(path: Path | str) -> dict[str, str]:
-    p = Path(path)
-    if not p.exists():
-        return {}
-    areas = (yaml.safe_load(p.read_text(encoding="utf-8")) or {}).get("areas") or {}
-    return {k: v.get("description", "") for k, v in areas.items() if isinstance(v, dict)}
-
-
 class CorpusRetriever(KeywordRetriever):
-    """Keyword search over the files the corpus daemon publishes (src/corpus/corpus/publish.py).
+    """Keyword search over the documents the corpus daemon publishes (src/corpus/corpus/publish.py).
 
-    Reads the published files, never the corpus database, as the corpus README asks.
+    Reads the published docs.jsonl, never the corpus database, as the corpus README asks.
     """
 
-    def __init__(self, corpus_dir: Path | str = "data", areas: Path | str = "config/areas.yaml"):
-        d = Path(corpus_dir)
-        chunks: list[Chunk] = []
-        if (d / "docs.jsonl").exists():
-            with open(d / "docs.jsonl", encoding="utf-8") as f:
-                chunks += [to_chunk(json.loads(line)) for line in f if line.strip()]
-        if (d / "hot.json").exists():
-            chunks += hot_list_chunks(json.loads((d / "hot.json").read_text(encoding="utf-8")),
-                                      _area_descriptions(areas))
-        if not chunks:
-            raise FileNotFoundError(f"no docs.jsonl or hot.json in {d}: run the corpus daemon first")
-        super().__init__(chunks, name="corpus")
+    def __init__(self, corpus_dir: Path | str = "data"):
+        path = Path(corpus_dir) / "docs.jsonl"
+        if not path.exists():
+            raise FileNotFoundError(f"no docs.jsonl in {corpus_dir}: run the corpus daemon first")
+        with open(path, encoding="utf-8") as f:
+            super().__init__([to_chunk(json.loads(line)) for line in f if line.strip()], name="corpus")
 
 
 # ---------- other retrievers ----------
@@ -227,8 +187,7 @@ def get_retriever(kind: str | None = None) -> Retriever | None:
     if kind == "fake":
         return FakeRetriever(os.environ.get("FOMO_FAKE_CHUNKS") or None)
     if kind == "corpus":
-        return CorpusRetriever(os.environ.get("FOMO_CORPUS_DIR") or "data",
-                               os.environ.get("FOMO_AREAS") or "config/areas.yaml")
+        return CorpusRetriever(os.environ.get("FOMO_CORPUS_DIR") or "data")
     if kind == "rag":
         return RagRetriever()
     if kind == "http":

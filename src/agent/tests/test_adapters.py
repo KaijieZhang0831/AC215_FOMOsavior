@@ -1,7 +1,7 @@
 """Adapters to the other services, using the formats their code produces today:
 
   src/rag     rag.retrieve.retrieve(query, top_k) -> [{text, source, section, distance}]
-  src/corpus  data/docs.jsonl (publish.py), data/hot.json, config/areas.yaml
+  src/corpus  data/docs.jsonl (publish.py); hot lists come from repo_trends (SQL), not hot.json
   rubric benchmarks (benchmark/questions_ms2_kaijie.json)
 """
 import json
@@ -57,12 +57,7 @@ def corpus_dir(tmp_path):
         "python-tooling": [
             {"rank": 1, "repo_name": "astral-sh/uv", "stars": 90000, "stars_30d": 3000, "burst": False,
              "language": "Rust", "description": "Python package manager", "first_seen": "2026-09-01"}]}}
-    (tmp_path / "hot.json").write_text(json.dumps(hot))
-    (tmp_path / "areas.yaml").write_text(
-        "areas:\n"
-        "  llm-agents:\n    description: AI agents and agent frameworks - tool use, multi-agent systems\n"
-        "    topics: [ai-agents]\n"
-        "  python-tooling:\n    description: Python packaging, linting and type checking\n    topics: [python]\n")
+    (tmp_path / "hot.json").write_text(json.dumps(hot))  # published too, but the agent does not read it
     return tmp_path
 
 
@@ -104,24 +99,21 @@ def test_corpus_doc_maps_to_chunk_and_is_clipped():
 
 # ---------- corpus (Kaijie) ----------
 
-def test_hot_question_gets_the_area_hot_list_first(corpus_dir):
-    r = CorpusRetriever(corpus_dir, corpus_dir / "areas.yaml")
-    hits = r.retrieve("Are there any good open-source agent projects right now?", k=3)
-    assert hits[0].id == "hot:llm-agents"
-    assert "1. lightpanda-io/browser - Headless browser for AI agents (16800 stars in the last 30 days" in hits[0].text
-    assert "star burst" in hits[0].text and "as of 2026-10-16 07:29:03" in hits[0].text
-    assert "AI agents and agent frameworks" in hits[0].text  # area description from areas.yaml
+def test_hot_lists_are_not_retrieved(corpus_dir):
+    # hot.json ranks only topic-search hits (seeds get no rank) and a retrieved list covers one area,
+    # so "what is hot" questions go to SQL over repo_trends instead
+    hits = CorpusRetriever(corpus_dir).retrieve("Are there any good open-source agent projects right now?", k=3)
+    assert hits and not [c for c in hits if c.source == "hot_list" or c.id.startswith("hot:")]
 
 
 def test_project_question_gets_its_documents(corpus_dir):
-    hits = CorpusRetriever(corpus_dir, corpus_dir / "areas.yaml").retrieve("What is uv?", k=2)
+    hits = CorpusRetriever(corpus_dir).retrieve("What is uv?", k=2)
     assert hits[0].id == "gh_readme:1"
 
 
 def test_corpus_retriever_from_env(corpus_dir, monkeypatch):
     monkeypatch.setenv("FOMO_RETRIEVER", "corpus")
     monkeypatch.setenv("FOMO_CORPUS_DIR", str(corpus_dir))
-    monkeypatch.setenv("FOMO_AREAS", str(corpus_dir / "missing.yaml"))  # descriptions are optional
     assert get_retriever().name == "corpus"
 
 
@@ -130,17 +122,20 @@ def test_corpus_retriever_says_what_is_missing(tmp_path):
         CorpusRetriever(tmp_path)
 
 
-def test_hot_list_answer_through_the_workflow(con, corpus_dir):
-    replies = iter([{"behavior": "answer", "sql": "", "message": "", "context_ids": ["hot:llm-agents"],
-                     "definition": "hot list as of 2026-10-16"}, {"answer": "lightpanda leads"}])
+def test_hot_questions_use_repo_trends_where_a_seed_can_lead(con):
+    sql = ("SELECT repo_name, max(stars_30d) AS stars_30d FROM repo_trends WHERE status IN ('hot', 'seed') "
+           "GROUP BY repo_name ORDER BY stars_30d DESC")
+    replies = iter([{"behavior": "answer", "sql": sql, "message": "", "context_ids": [],
+                     "definition": "stars_30d as measured 2026-10-14"}, {"answer": "pdm leads"}])
     prompts = []
 
     def llm(p):
         prompts.append(p)
         return json.dumps(next(replies))
-    r = run("What's hot in AI agents?", con, llm=llm, retriever=CorpusRetriever(corpus_dir), today=TODAY)
-    assert r.behavior == "answer" and r.table is None and r.sources[0].id == "hot:llm-agents"
-    assert "lightpanda-io/browser" in prompts[1]  # the answer step sees the hot list
+    r = run("Which projects gained the most stars in the past 30 days?", con, llm=llm, today=TODAY)
+    assert r.table.rows[0] == ["pdm-project/pdm", 120]           # a seed: no rank, but it gained the most
+    assert "old/deaddb" not in {row[0] for row in r.table.rows}   # retained: its stars_30d is stale
+    assert "rank by stars_30d (not rank)" in prompts[0]           # what the planner is told about the view
 
 
 # ---------- rag (Monica) ----------

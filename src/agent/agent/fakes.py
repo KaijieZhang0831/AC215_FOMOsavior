@@ -3,7 +3,8 @@
   uv run --project src/agent python -m agent fake-db     # -> data/fake.duckdb (from the repo root)
 
 7 repos (3 python-packaging, 4 rust-database, one archived), daily star snapshots,
-push / merged-PR / release events, PyPI downloads and HN stories over 197 days.
+push / merged-PR / release events, PyPI downloads and HN stories over 197 days, and the
+corpus's ranking on the last day (repo_trends).
 """
 from __future__ import annotations
 
@@ -55,5 +56,14 @@ def build_fake_db(path: Path | str, schema: Path | str = SCHEMA, end: date = dat
     for sid, rid, score, day in [(100, 10, 250, "2026-09-20"), (101, 11, 80, "2026-10-01"),
                                  (102, 1, 500, "2026-08-01"), (103, 2, 120, "2026-09-01")]:
         con.execute("INSERT INTO hn_stories VALUES (?, ?, 't', 'u', ?, 10, ?, now())", [sid, rid, score, day])
+    # the corpus's ranking: poetry and new/rustdb rank first in their areas, but pdm, a seed, gains the
+    # most stars and has no rank (like llama.cpp); old/deaddb is retained with a stale stars_30d
+    for rid, area, status, rank in [(2, "python-packaging", "hot", 1), (1, "python-packaging", "hot", 2),
+                                    (3, "python-packaging", "seed", None), (12, "rust-database", "hot", 1),
+                                    (11, "rust-database", "hot", 2), (10, "rust-database", "hot", 3),
+                                    (13, "rust-database", "retained", None)]:
+        stars_30d = 999 if status == "retained" else 30 * (rid % 5 + 1)
+        con.execute("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, false, ?)",
+                    [rid, area, status, rank, 1000 * rid + (days - 1) * (rid % 5 + 1), stars_30d, end])
     con.close()
     return path

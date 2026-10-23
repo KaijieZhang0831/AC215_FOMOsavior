@@ -15,9 +15,13 @@ VIEWS = {
     "pypi_daily_downloads": "Daily PyPI downloads without mirrors.",
     "deps_dependents": "deps.dev dependents count per package per snapshot date.",
     "data_breaks": "Known measurement changes. Do not compare a metric across its break_date.",
-    "repo_trends": "Per repo and area: today's rank in the area's hot list (NULL = not in the top N), status "
-                   "hot / seed / retained, stars_30d = stars gained in the last 30 days from GitHub's star history, "
-                   "burst = most of them arrived on one day. Use it for 'what is hot / gained the most stars' questions.",
+    "repo_trends": "The only source for 'what is hot / trending / gained the most stars recently' questions. One "
+                   "row per repo and area from the corpus's daily ranking: stars_30d = stars gained in the last 30 "
+                   "days (GitHub star history) as of measured_at; burst = most of them arrived on one day, treat "
+                   "with care. status: hot = found by the area's topic search and ranked (rank 1..N among those); "
+                   "seed = a core project the area always tracks, never ranked (rank NULL) even when it gains the "
+                   "most; retained = was hot within the past year, its stars_30d is from then. So keep status IN "
+                   "('hot', 'seed'), rank by stars_30d (not rank), and take one row per repo across areas.",
 }
 
 
