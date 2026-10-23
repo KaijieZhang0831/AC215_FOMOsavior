@@ -3,16 +3,21 @@
 Builds a small synthetic snapshot with the metrics schema the corpus exports, so every gold SQL
 in the benchmark actually runs. No network or LLM credentials needed.
 """
+import importlib.util
 import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
 from agent import sqlguard
 from agent.baseline import answer
 from agent.evaluate import evaluate, fill_expected, rows_match
+from agent.rubric import is_rubric
 
-# fixtures db_path, con and bench live in conftest.py
+ROOT = Path(__file__).resolve().parents[3]
+
+# fixtures db_path, con, bench and bench_zun live in conftest.py
 
 
 # ---------- guard ----------
@@ -56,25 +61,73 @@ def test_all_gold_sql_runs_and_gold_agent_scores_100(con, bench):
             sqlguard.run(con, q["gold_sql"])
 
 
-def test_zun_gold_sql_runs_and_gold_agent_scores_100(con, bench_zun):
-    assert fill_expected(bench_zun, con) == 1  # only ovw_001: the other 4 need forks or PyPI downloads
-    report = evaluate(bench_zun, con, agent="gold")
-    assert report["scoring"] == "result rows"  # a gold-SQL benchmark, not a rubric one
-    wrong = [i for i in report["items"] if i["result"] != "correct"]
-    assert not wrong, wrong
-    assert [i["id"] for i in report["items"]] == ["ovw_001"]
-    assert {s["id"] for s in report["skipped"]} == {"rank_004", "cmp_004", "cmp_005", "cross_004"}
-    # with "disabled" removed (once their data is collected) all 5 gold SQL still score 100%
-    enabled = {**bench_zun, "questions": [{k: v for k, v in q.items() if k != "disabled"}
-                                          for q in bench_zun["questions"]]}
-    assert fill_expected(enabled, con) == 4  # ovw_001 was already filled above
-    report = evaluate(enabled, con, agent="gold")
-    assert len(report["items"]) == 5 and all(i["result"] == "correct" for i in report["items"]), report["items"]
+def test_zun_rubric_benchmark_is_complete_and_its_evidence_sql_runs(con, bench_zun):
+    assert is_rubric(bench_zun) and len(bench_zun["questions"]) == 10
+    pending = bench_zun["snapshot_date"] is None  # no frozen corpus snapshot yet: the file must say so
+    assert not pending or "PENDING REAL-DATA VALIDATION" in bench_zun["status"]
+    for q in bench_zun["questions"]:
+        assert q["expected_behavior"] in ("answer", "partial", "clarify", "refuse"), q["id"]
+        assert q["must_address"] and q["red_flags"] and q["reference_answer"], q["id"]
+        w = q["window"]
+        if pending:
+            assert w["start"] is None and w["end"] is None, q["id"]
+        else:
+            assert w["start"] <= w["end"] <= bench_zun["snapshot_date"], q["id"]
+        assert q["verified_by"] == [] and "disabled" not in q, q["id"]
+        if q["expected_behavior"] == "refuse":
+            assert q["refusal"], q["id"]
+        # gold_sql (and each clarify interpretation's) is a reference query only: evaluate scores a rubric
+        # file on behavior and the judge and never runs it, so its expected_result stays TODO until verified
+        refs = ([q] if "gold_sql" in q else []) + q.get("interpretations", [])
+        assert all(r["expected_result"] == "TODO" for r in refs), q["id"]
+        assert "gold_sql" not in q or q["metric_definition"], q["id"]
+        # evidence_sql fills the [bracketed] template values; every query obeys the same rules
+        for sql in q["evidence_sql"] + [r["gold_sql"] for r in refs]:
+            # windows come from the data's own as_of, and current growth ignores retained rows'
+            # stars_30d (kept from when they were last hot)
+            assert "DATE '" not in sql and "TIMESTAMP '" not in sql, (q["id"], sql)
+            assert "stars_30d" not in sql or "status IN ('hot', 'seed')" in sql, (q["id"], sql)
+            sqlguard.run(con, sql)
+    with pytest.raises(ValueError, match="gold-SQL benchmark"):
+        evaluate(bench_zun, con, agent="gold")
 
 
-def test_gold_sql_benchmarks_do_not_share_ids(bench, bench_zun):
-    """Each file is evaluated on its own (--bench), so no question may be in both."""
-    assert not {q["id"] for q in bench["questions"]} & {q["id"] for q in bench_zun["questions"]}
+def test_zun_rubric_benchmark_scores_behavior(con, bench_zun):
+    expected = {q["question"]: q["expected_behavior"] for q in bench_zun["questions"]}
+
+    def llm(p):  # plans each question with its expected behavior
+        if p.startswith("TASK: answer"):
+            return json.dumps({"answer": "an answer"})
+        behavior = expected[next(q for q in expected if f"Question: {q}" in p)]
+        sql = "SELECT 1 AS x" if behavior in ("answer", "partial") else ""
+        return json.dumps({"behavior": behavior, "sql": sql, "message": "", "definition": "", "context_ids": []})
+
+    # the real snapshot_date is pending; score against the synthetic snapshot's last day (agent/fakes.py).
+    # This checks the behavior labels and the scoring path only: every question runs single-turn in a fresh
+    # session, so the follow-up zun_q09 does not test conversational memory here, and gold_sql is not run.
+    report = evaluate({**bench_zun, "snapshot_date": "2026-10-14"}, con, agent="workflow", llm=llm)
+    assert report["scoring"] == "behavior + rubric" and not report["skipped"]
+    assert [i["result"] for i in report["items"]] == ["correct"] * 10, report["items"]
+
+
+def test_benchmark_ids_are_unique_across_files():
+    """Each file is evaluated on its own (--bench) and qa_pairs.jsonl merges them, so no id may repeat."""
+    ids = [q["id"] for p in sorted((ROOT / "benchmark/record").glob("questions_*.json"))
+           for q in json.loads(p.read_text(encoding="utf-8"))["questions"]]
+    assert len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1)
+
+
+def test_qa_pairs_jsonl_is_generated_from_every_question_file():
+    spec = importlib.util.spec_from_file_location("build_qa_pairs", ROOT / "benchmark/build_qa_pairs.py")
+    build = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build)
+    files = sorted(p.name for p in (ROOT / "benchmark/record").glob("questions_*.json"))
+    assert sorted(name for name, _ in build.SOURCES) == files  # a new question file must be added to SOURCES
+    text = build.render()
+    assert build.OUT.read_text(encoding="utf-8").replace("\r\n", "\n") == text, \
+        "benchmark/record/qa_pairs.jsonl is stale: rerun benchmark/build_qa_pairs.py"
+    n = sum(len(json.loads((ROOT / "benchmark/record" / f).read_text(encoding="utf-8"))["questions"]) for f in files)
+    assert text.count("\n") == n
 
 
 def test_baseline_with_fake_llm(con, bench):
