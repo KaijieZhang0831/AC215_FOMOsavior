@@ -80,11 +80,15 @@ def pin_with_dvc(repo_root: Path | str, version: str, push_data: bool = True, gi
     existing = [f for f in PINNED_FILES if (repo_root / f).exists()]
     if not existing:
         return {"status": "skipped", "detail": "nothing published yet"}
+    pointers = [f + ".dvc" for f in existing]
     steps: list[list[str]] = [["dvc", "add", *existing]]
     if push_data:
-        steps.append(["dvc", "push"])
+        # explicit targets: data/ is git-ignored, and a bare `dvc push` does not collect pointer files from it
+        # (it reports "Everything is up to date" and uploads nothing)
+        steps.append(["dvc", "push", *pointers])
     if git_commit and shutil.which("git"):
-        steps.append(["git", "add", *[f + ".dvc" for f in existing], ".gitignore", "data/.gitignore"])
+        # .gitignore files only when dvc add created or changed them (data/.gitignore usually does not exist)
+        steps.append(["git", "add", *pointers, *[g for g in (".gitignore", "data/.gitignore") if (repo_root / g).exists()]])
         steps.append(["git", "commit", "-m", f"corpus data {version}"])
         steps.append(["git", "tag", "-a", f"corpus_{version}", "-m", f"corpus dataset {version}"])
         if git_push:

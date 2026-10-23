@@ -18,7 +18,8 @@ VIEWS = {
     "repo_trends": "The only source for 'what is hot / trending / gained the most stars recently' questions. One "
                    "row per repo and area from the corpus's daily ranking: stars_30d = stars gained in the last 30 "
                    "days (GitHub star history) as of measured_at; burst = most of them arrived on one day, treat "
-                   "with care. status: hot = found by the area's topic search and ranked (rank 1..N among those); "
+                   "with care; description = the project's one-line GitHub description (select it to say what a "
+                   "project is). status: hot = found by the area's search and ranked (rank 1..N among those); "
                    "seed = a core project the area always tracks, never ranked (rank NULL) even when it gains the "
                    "most; retained = was hot within the past year, its stars_30d is from then. So keep status IN "
                    "('hot', 'seed'), rank by stars_30d (not rank), and take one row per repo across areas.",

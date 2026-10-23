@@ -6,7 +6,7 @@ No new collection: everything comes from what the corpus already stores.
   repo_snapshots             <- every cached GraphQL state check in raw_fetch (stars, archived, pushed_at per fetch)
   repo_events (releases)     <- release-note documents (one ReleaseEvent per release, last `days` days)
   hn_stories                 <- hn_story documents (points, comments, posted time)
-  repo_trend                 <- area_member (today's rank, stars_30d, burst per area)
+  repo_trend                 <- area_member (today's rank, stars_30d, burst, language, description per area)
   export_meta                <- the corpus data_version this export was built from
 
 The file is written to a temporary path and swapped in atomically, so a running agent-api that
@@ -63,8 +63,8 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
             st["_last_run"] = last_run
             states[int(st["repo_id"])] = st
     members: dict[str, list] = {}
-    for r in con.execute("SELECT repo_name, area, status, rank, stars, stars_30d, burst, first_seen, updated_at "
-                         "FROM area_member ORDER BY area").fetchall():
+    for r in con.execute("SELECT repo_name, area, status, rank, stars, stars_30d, burst, first_seen, updated_at, "
+                         "language, description FROM area_member ORDER BY area").fetchall():
         members.setdefault(r[0].lower(), []).append(r)
     meta_rows, alias_rows, snap_rows = [], [], []
     for rid, st in states.items():
@@ -121,11 +121,11 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
         rid = alias.get(name)
         if rid is None:
             continue
-        for (_n, area, status, rank, stars, s30, burst, _fs, upd) in rows_:
-            trend_rows.append((rid, area, status, rank, stars, s30, burst, upd))
+        for (_n, area, status, rank, stars, s30, burst, _fs, upd, lang, desc) in rows_:
+            trend_rows.append((rid, area, status, rank, stars, s30, burst, lang, desc, upd))
             counts["trends"] += 1
     if trend_rows:
-        m.executemany("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", trend_rows)
+        m.executemany("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", trend_rows)
 
     m.execute("INSERT INTO export_meta VALUES (?, ?, ?)",
               [now, current_version(con), "exported by corpus metrics_db.build from corpus.duckdb"])

@@ -2,7 +2,7 @@
 
   src/rag     rag.retrieve.retrieve(query, top_k) -> [{text, source, section, distance}]
   src/corpus  data/docs.jsonl (publish.py); hot lists come from repo_trends (SQL), not hot.json
-  rubric benchmarks (benchmark/questions_ms2_kaijie.json)
+  rubric benchmarks (benchmark/record/questions_ms2_kaijie.json)
 """
 import json
 import sys
