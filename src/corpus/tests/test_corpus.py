@@ -489,6 +489,9 @@ def test_pin_with_dvc_runs_the_lecture_flow(tmp_path, monkeypatch):
     res = versioning.pin_with_dvc(tmp_path, "abc123", run=fake_run)
     assert res["status"] == "ok" and [c[:2] for c in calls] == [["dvc", "add"], ["dvc", "push"], ["git", "add"], ["git", "commit"], ["git", "tag"]]
     assert calls[0][2:] == ["data/docs", "data/hot.json", "data/docs.manifest.json"] and calls[-1][2:4] == ["-a", "corpus_abc123"]
+    # dvc push names its targets (a bare push finds nothing under the git-ignored data/), git add only existing files
+    assert calls[1][2:] == ["data/docs.dvc", "data/hot.json.dvc", "data/docs.manifest.json.dvc"]
+    assert "data/.gitignore" not in calls[2]
     # a second run on unchanged data: git says nothing to commit, which is fine
     fake_run2 = lambda cmd: SimpleNamespace(returncode=1 if cmd[:2] == ["git", "commit"] else 0, stdout="nothing to commit", stderr="")  # noqa: E731
     assert versioning.pin_with_dvc(tmp_path, "abc123", run=fake_run2)["status"] == "ok"
