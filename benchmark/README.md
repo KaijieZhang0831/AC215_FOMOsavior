@@ -1,46 +1,98 @@
 # benchmark
 
-Question sets used to score the agent, and the folder its reports go to. Scoring code: `src/agent/agent/evaluate.py`
-(gold-SQL sets) and `rubric.py` (reference-answer sets); run with `docker compose run --rm agent evaluate ...`.
+The question sets that score the agent and the RAG retriever, the files generated from them, and the folder runs
+write to. Scoring code: `src/agent/agent/evaluate.py` (gold-SQL sets) and `src/agent/agent/rubric.py` (rubric sets),
+run with `docker compose run --rm agent evaluate ...`, and `src/rag/scripts/evaluate_monica_rag.py` (RAG evidence).
+No agent accuracy has been verified yet: see [Status](#status).
 
-| File | Items | Format | Scored by |
-|---|---|---|---|
-| `record/questions_ms2.json` | 21 questions, 7 categories (ranking, activity, time-window comparison, cross-source, ambiguous → clarify, unanswerable → refuse, data break) | `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result` (filled on a frozen snapshot, then verified by two people), `snapshot_date` | result rows: behavior matches and the rows match the expected result by value (column names and order ignored, floats to 2 decimals) |
-| `record/questions_ms2_zun.json` | 5 gold-SQL questions by Zun Cao (ranking, time-window comparison, cross-source, domain overview) | same as `questions_ms2.json` | same as `questions_ms2.json`; run with `--bench benchmark/record/questions_ms2_zun.json` |
-| `record/questions_ms2_ivy.json` | 10 reference-answer questions by Yixuan Xin, same format as `questions_ms2_kaijie.json` | `must_address`, `red_flags`, `intent` | behavior matches; `--judge` grades against the rubric |
-| `record/questions_monica_rag.json` | 5 RAG evidence questions by Monica Liu (Ollama documents) | `expected_evidence` per question | Hit@3: `src/rag/scripts/evaluate_monica_rag.py` |
-| `record/questions_ms2_kaijie.json` | 43 broad "what is hot / what took off / is X still alive" questions in 10 categories | `reference_answer` (3–6 plain sentences), `must_address`, `red_flags`, `evidence_sql`, `window` | behavior matches; with `--judge` an LLM grades coverage of `must_address` and counts `red_flags` hit |
-| `results/` | one JSON per run, `<set>_<agent>_<timestamp>.json`, plus `compare_<timestamp>.{json,md}` from `agent compare` | git-ignored | – |
+## Question sets (`record/`)
+
+These five files are the source of truth: edit them, not the generated files. `evaluate` reads one of them per run
+(`--bench`), so nothing is counted twice.
+
+| File | By | Items | Format | Scored by |
+|---|---|---|---|---|
+| `record/questions_ms2.json` | Zihan (Nick) Su | 21 in 7 categories (ranking, activity, time-window comparison, cross-source, ambiguous → clarify, unanswerable → refuse, data break); 7 carry a `disabled` reason | gold SQL: `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result`, `compare`; clarify items list `interpretations` | `evaluate`: behavior, and for answer items the result rows against `expected_result` by value (column names and order ignored, floats to 2 decimals unless `compare` says otherwise) |
+| `record/questions_ms2_kaijie.json` | Kaijie Zhang | 43 broad "what is hot / what took off / is X still alive" questions in 10 categories | rubric: `reference_answer` (all 43), `must_address` (38), `red_flags`, `evidence_sql`, `window` (11) | `evaluate`: behavior; with `--judge` an LLM grades coverage of `must_address` and counts `red_flags` hit |
+| `record/questions_ms2_ivy.json` | Yixuan (Ivy) Xin | 10 in 6 categories | rubric: `intent`, `must_address`, `red_flags`, `window`, `reference_answer` as a template with `[bracketed]` values | as above |
+| `record/questions_ms2_zun.json` | Zun Cao | 10 (`zun_q01`–`zun_q10`) in 7 categories | rubric: `must_address`, `red_flags`, `window`, `reference_answer` as a template whose `[bracketed]` values its `evidence_sql` fills; a clarify item (`zun_q06`) with `interpretations`, a follow-up (`zun_q09` of `zun_q03`) | as above, once `snapshot_date` is set (it is null) |
+| `record/questions_monica_rag.json` | Monica Liu | 5 RAG evidence questions (Ollama documents) | `expected_evidence` per question | Hit@3: `src/rag/scripts/evaluate_monica_rag.py` |
+| **Total** | | **89** (Nick 21, Kaijie 43, Ivy 10, Zun 10, Monica 5) | | |
+
+Zun's set also carries reference SQL: six items (`zun_q03`, `zun_q05`, `zun_q07`–`zun_q10`) and each interpretation
+of `zun_q06` have a `gold_sql` with its `metric_definition`, and their `expected_result` stays `TODO`. `evaluate`
+scores a rubric file on behavior and the judge only, so it never runs or scores this SQL (`--agent gold` and
+`--fill-expected` refuse rubric files); the offline tests only check that it runs on a synthetic snapshot.
+
+## Generated and staging files
+
+| File | What it is | Read by |
+|---|---|---|
+| `record/qa_pairs.jsonl` | all 89 questions, one JSON object per line: `id`, `contributor`, `source_file`, `category`, `question`, `expected_behavior`, `answer`, `answer_sql`, `answer_note`, `verified`, then `scoring` (`result_rows` 21, `rubric` 63, `retrieval` 5), `disabled`, `snapshot_date` and the scoring fields of each format. Generated by `build_qa_pairs.py`, never edited by hand (`src/agent/tests/test_agent.py` fails when it is stale) | people and analysis only: no evaluator reads it, and `evaluate --bench` takes a question file, not this JSONL |
+| `qa_finetune.jsonl` | 63 chat-format examples (`messages`: system / user / assistant; `metadata`: source, behavior, category, snapshot, verified_by) drawn from the sets (Kaijie 43, Nick 10, Monica 5, Ivy 3, Zun 2) | nothing yet: whether it is training data is still to be agreed. 61 of its 63 ids are questions in `record/`, so it is not held out from the evaluation sets |
+| `qa_pending.jsonl` | 40 items not ready to use, each with `pending_reason`, `todo` and the `original` item: `expected_result` still `TODO` (9), disabled for missing data (5), template reference answers (7), out of scope (19) | nothing |
+| `build_qa_pairs.py` | rebuilds `record/qa_pairs.jsonl` from the five question files (standard library only) | – |
+| `results/` | run outputs: `<file>_<agent>_<timestamp>.json` from `evaluate`, `compare_<timestamp>.{json,md}` from `compare`, `monica_rag_<snapshot>.json` from the RAG script | git-ignored |
+
+## Commands
+
+Run from the repository root. The agent image bakes in the agent code, so rebuild it after pulling
+(`docker compose build agent`); an older image may lack `--bench`, `--judge` or `--agent workflow`. The container
+sees `benchmark/` and `data/` through compose mounts; `evaluate` queries the database at `FOMO_DB_PATH` (default
+`data/fomo.duckdb`) and dates every question from the set's `snapshot_date`, so run a set on the database it was
+written for.
 
 ```bash
-docker compose run --rm agent evaluate --agent gold                      # sanity check on the gold set: should score 100 %
-docker compose run --rm agent evaluate --agent workflow                  # the agent on the gold set
+docker compose run --rm --entrypoint python agent benchmark/build_qa_pairs.py           # rebuild record/qa_pairs.jsonl
+docker compose run --rm --entrypoint python agent benchmark/build_qa_pairs.py --check   # exit 1 if it is stale
+
+# gold-SQL set (--bench defaults to benchmark/record/questions_ms2.json)
+docker compose run --rm agent evaluate --agent gold       # gold SQL as the "agent": checks the SQL and the scorer
+docker compose run --rm agent evaluate --fill-expected    # writes expected_result into the file from the database
+docker compose run --rm agent evaluate --agent workflow   # the agent
+
+# a rubric set: behavior, and with --judge an LLM grades each answer against the rubric
 docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow --judge
-docker compose run --rm agent compare --plain gemini,gemini_search       # agent vs plain / search-grounded Gemini, latency per step
+
+docker compose run --rm agent compare --plain gemini,gemini_search   # agent vs plain / search-grounded Gemini, latency per step
+
+cd src/rag && uv run python scripts/evaluate_monica_rag.py --snapshot 2026-10-20-v2   # RAG evidence Hit@3
 ```
 
-Contributions so far: the 21 scaffold questions and the agent's scorer (Nick), 5 gold-SQL questions
-(Zun, `questions_ms2_zun.json`; SQL run on synthetic data only), the 43-question reference-answer set (Kaijie). The two formats will be unified once every member has
-added a set; `evaluate.py` already accepts both.
+- `evaluate` skips items with a `disabled` reason and lists them in the report.
+- `--agent gold` says nothing about the agent: answer items stay `unlabeled` while `expected_result` is `TODO`, and
+  clarify / refuse items count as correct by construction.
+- `--fill-expected` belongs on a frozen snapshot only; two members then check each result and sign `verified_by`.
+  It writes into the question file, and a rubric file has nothing to fill (it exits with an error).
+- `--agent workflow` (and the default `baseline`), `--judge` and `compare` call the LLM set by `FOMO_LLM` (default
+  `vertex`), which is billed; `gemini_search` also bills Google Search per request. With `-e FOMO_LLM=fake` after
+  `run --rm`, `evaluate` runs offline as a dry run, which is not a score, and `--judge` refuses to start.
+- The RAG script needs the Chroma index at `src/rag/snapshots/<id>/vector_db` (or `--db PATH`). Git holds only
+  `src/rag/snapshots/2026-10-20-v2/manifest.json`; the index itself is git-ignored, and the script's default
+  `--snapshot 2026-10-20` has no folder in git. Hit@3 measures retrieved evidence, not answer accuracy.
+
+## Status
+
+| Set | Runs now | Still needed before a score counts |
+|---|---|---|
+| gold SQL (Nick) | yes | all 13 `expected_result` are `TODO`, so answer items come out `unlabeled`. The gold SQL still filters on the scaffold's two domain names (`rust-database`, `python-packaging`), which the corpus's 63 areas (`config/areas.yaml`) do not use, so on corpus data those queries return no rows until rewritten. The 6 disabled items wait for forks, pushes, merged PRs or PyPI downloads, which the corpus does not collect yet |
+| rubric (Kaijie, Ivy) | behavior; `--judge` with a real LLM | the reference answers come from an earlier snapshot (`snapshot_date` 2026-10-14), so the judge grades coverage and red flags, not exact numbers; Ivy's are still templates |
+| rubric (Zun) | no: `snapshot_date` is null and `evaluate` needs a date | a frozen full (63-area) snapshot, then `snapshot_date` and the windows set and the templates filled from `evidence_sql` (`status` says PENDING REAL-DATA VALIDATION) |
+| RAG (Monica) | with a local Chroma index | – (retrieval only) |
+
+No question has two `verified_by` names yet (`verified` is false for all 89 rows of `record/qa_pairs.jsonl`), and
+`src/agent/tests/test_agent.py` only checks that the files are well formed and that their SQL runs on a synthetic
+snapshot. For `questions_ms2.json`, `src/agent/tests/test_gold_sql.py` goes further: it checks every gold SQL
+(disabled items and interpretations included) against an answer worked out independently from the synthetic data's
+rules, so a wrong window, join or filter fails the build.
 
 Scoring rules: a gold-SQL item's `compare` can set `order_matters`, `ties` (a column: rows tied on it may come in any
 order), `required_columns` (only these gold columns must appear in the answer; the others are context),
-`float_tolerance` and `note`. Any other key stops the run, so no rule is silently ignored. Every gold SQL in
-`questions_ms2.json` is checked against an answer worked out independently from the synthetic data's rules
-(`src/agent/tests/test_gold_sql.py`); a tie at a `LIMIT` cutoff is not visible in the result, so verifiers check that
-by hand.
+`float_tolerance` and `note`. Any other key stops a gold-SQL run, so no rule is silently ignored (rubric sets are not
+row-scored, so their `compare` is documentation). A tie at a `LIMIT` cutoff is not visible in the result, so
+verifiers check that by hand.
 
-Versioning: question files are small text and live in git (`version` and `snapshot_date` inside each file).
-What DVC versions is the data a set was answered on: freeze `data/fomo.duckdb` (`dvc add`) before
-`evaluate --fill-expected`, tag the commit, and record the corpus `data_version` (`data/docs.manifest.json`)
-in the set so any run can be traced to its data.
-
-Open items: `expected_result` in `questions_ms2.json` and `questions_ms2_zun.json` is still `TODO` for every question; fill it on the frozen
-snapshot and have two members sign `verified_by`. The metrics database is exported by the corpus (the scaffold
-collector was removed on 2026-10-20): it has stars per day, releases, HN stories and the 30-day hot lists for the
-corpus's 1,800+ projects, but no PyPI downloads and no push / merged-PR events yet, so the PyPI and activity
-questions written against the scaffold currently expect `refuse` or need rewriting against `repo_trends`; the eleven that need data the export does not collect yet (forks, pushes, merged PRs, PyPI downloads, repo creation
-dates; seven in `questions_ms2.json`, four in `questions_ms2_zun.json`) carry a `disabled` reason, so `evaluate` skips them (and lists them in the report) until that data is collected. The gold
-SQL also still filters on the scaffold's two domain names (`rust-database`, `python-packaging`); the corpus files
-repos under its 63 area names (`config/areas.yaml`), so those filters return no rows until the questions are
-rewritten against the areas (e.g. `domain = 'llm-inference'`).
+Versioning: question files are small text and live in git, with `version` and `snapshot_date` inside each file. A
+result can only be traced when the database it ran on is frozen: use a dated snapshot (`scripts/snapshot.sh`, or a
+`serving/<data_version>/` copy from the bucket; see [Data versioning](../README.md#data-versioning)) and record
+its `data_version` with the set.
