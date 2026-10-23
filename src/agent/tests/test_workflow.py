@@ -93,10 +93,23 @@ def test_llm_exception_is_an_error(con):
     assert r.behavior == "error" and "GCP_PROJECT" in r.error
 
 
-def test_failed_answer_step_still_returns_the_table(con):
-    llm = ScriptedLLM(plan(sql=RUST_STARS), "garbage")
+def test_failed_answer_step_writes_out_the_result(con):
+    llm = ScriptedLLM(plan(sql=RUST_STARS, definition="stars_total at snapshot"), "garbage")
     r = run("Which Rust databases have the most stars?", con, llm=llm, today=TODAY)
-    assert r.behavior == "answer" and len(r.table.rows) == 4 and r.answer and r.error is None
+    assert r.behavior == "answer" and len(r.table.rows) == 4 and r.error is None
+    assert r.trace.answer_error == "no valid JSON from the LLM"
+    assert r.answer.startswith("The written answer could not be generated this time, so here is the query result "
+                               "(stars_total at snapshot): 1. repo_name old/deaddb, stars_total 13,784; 2. ")
+
+
+def test_answer_call_exception_is_kept_in_the_trace(con):
+    def llm(prompt):
+        if prompt.startswith("TASK: answer"):
+            raise TimeoutError("The read operation timed out")
+        return json.dumps(plan(sql=RUST_STARS))
+    r = run("Which Rust databases have the most stars?", con, llm=llm, today=TODAY)
+    assert r.behavior == "answer" and r.error is None and "13,784" in r.answer
+    assert r.trace.answer_error == "LLM call failed: TimeoutError: The read operation timed out"
 
 
 def test_retriever_failure_does_not_stop_the_answer(con):

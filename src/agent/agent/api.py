@@ -58,8 +58,10 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
         with closing(con):
             resp = workflow.run(req.question, con, llm=llm, retriever=retriever, memory=memory,
                                 session_id=req.session_id, today=workflow.today_from_env(), model=model)
-        log.info("ask session=%s behavior=%s total_ms=%d steps_ms=%s", resp.session_id, resp.behavior,
-                 resp.trace.latency_ms, resp.trace.steps_ms)
+        problems = "".join(f" {k}={v!r}" for k, v in (("error", resp.error),
+                                                         ("answer_error", resp.trace.answer_error)) if v)
+        log.info("ask session=%s behavior=%s total_ms=%d steps_ms=%s%s", resp.session_id, resp.behavior,
+                 resp.trace.latency_ms, resp.trace.steps_ms, problems)
         return resp
 
     @app.delete("/sessions/{session_id}")
