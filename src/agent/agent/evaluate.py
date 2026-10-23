@@ -31,7 +31,7 @@ from .retrieval import get_retriever
 
 ANSWERING = workflow.ANSWERING
 
-BENCH = Path("benchmark/questions_ms2.json")
+BENCH = Path("benchmark/record/questions_ms2.json")
 RESULTS = Path("benchmark/results")
 
 
