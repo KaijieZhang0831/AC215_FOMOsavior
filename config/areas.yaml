@@ -7,6 +7,7 @@
 #
 # Fields: description (one line, shown to the agent), topics (GitHub topics used for the search; 3-5),
 # seeds (optional: anchor repos that are always members even when they are not trending).
+# keywords (optional): extra phrases searched in repo names and descriptions, for big projects that set no topics.
 # Order matters only for a repo that qualifies for two areas: it is filed under the first one.
 # Cost: each topic = 2 searches/day; each area measures up to --pool candidates (1 GitHub point each).
 
@@ -78,7 +79,8 @@ areas:
   rl-embodied:
     description: Reinforcement learning and embodied AI - RL libraries, robot learning, simulators, imitation learning
     topics: [reinforcement-learning, robot-learning, embodied-ai, imitation-learning]
-    seeds: [huggingface/lerobot, google-deepmind/mujoco]
+    keywords: [embodied ai, robot learning]
+    seeds: [huggingface/lerobot, google-deepmind/mujoco, Genesis-Embodied-AI/genesis-world]
 
   robotics-ros:
     description: Robotics software - ROS, SLAM, motion planning, drones, humanoids

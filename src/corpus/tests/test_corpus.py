@@ -123,6 +123,9 @@ class FakeSession:
             repo = url.split("/repos/", 1)[1].rsplit("/stargazers", 1)[0]
             return FakeResp(getattr(self, "history_by_repo", {}).get(repo, self.star_history), url=url)
         if "api.github.com/search/repositories" in url:
+            self.queries = getattr(self, "queries", []) + [params["q"]]
+            if "in:name,description" in params["q"]:     # keyword search: repos without topics show up here only
+                return FakeResp({"items": getattr(self, "keyword_items", [])}, url=url)
             return FakeResp({"items": self.search_items}, url=url)
         if "api.deps.dev" in url:
             return FakeResp({"versions": [{"versionKey": {"system": "PYPI", "name": "pixi"}}]}, url=url) if "pixi" in url else FakeResp({}, 404, url=url)
@@ -486,6 +489,9 @@ def test_pin_with_dvc_runs_the_lecture_flow(tmp_path, monkeypatch):
     res = versioning.pin_with_dvc(tmp_path, "abc123", run=fake_run)
     assert res["status"] == "ok" and [c[:2] for c in calls] == [["dvc", "add"], ["dvc", "push"], ["git", "add"], ["git", "commit"], ["git", "tag"]]
     assert calls[0][2:] == ["data/docs", "data/hot.json", "data/docs.manifest.json"] and calls[-1][2:4] == ["-a", "corpus_abc123"]
+    # dvc push names its targets (a bare push finds nothing under the git-ignored data/), git add only existing files
+    assert calls[1][2:] == ["data/docs.dvc", "data/hot.json.dvc", "data/docs.manifest.json.dvc"]
+    assert "data/.gitignore" not in calls[2]
     # a second run on unchanged data: git says nothing to commit, which is fine
     fake_run2 = lambda cmd: SimpleNamespace(returncode=1 if cmd[:2] == ["git", "commit"] else 0, stdout="nothing to commit", stderr="")  # noqa: E731
     assert versioning.pin_with_dvc(tmp_path, "abc123", run=fake_run2)["status"] == "ok"
@@ -623,7 +629,23 @@ def test_metrics_db_export(con, tmp_path):
     assert m.execute("SELECT repo_name, domain, stars_total FROM repos").fetchone() == ("astral-sh/uv", "python-packaging", 1000)
     rows = m.execute("SELECT date, stars_new, releases FROM repo_daily_metrics ORDER BY date").fetchall()
     assert [(str(d), s, r) for d, s, r in rows] == [("2026-10-16", 0, 0), ("2026-10-18", 200, 1), ("2026-10-19", 100, 0), ("2026-10-20", 0, 0)]  # 10-17 has no snapshot or event: no row
-    assert m.execute("SELECT rank, stars_30d FROM repo_trends").fetchone() == (1, 300)
+    assert m.execute("SELECT rank, stars_30d, language, description FROM repo_trends").fetchone() == (1, 300, "Rust", "uv")
     assert m.execute("SELECT story_id, score FROM hn_stories").fetchone() == (777, 120)
     assert m.execute("SELECT count(*) FROM data_breaks").fetchone()[0] == 2
     m.close()
+
+
+def test_keyword_search_catches_repos_without_topics(con, monkeypatch):
+    monkeypatch.setattr(rk, "SEARCH_PAUSE", 0)
+    fake = FakeSession()
+    fake.search_items = []                                   # topic search finds nothing
+    fake.keyword_items = [
+        {"full_name": "Genesis-Embodied-AI/genesis-world", "stargazers_count": 30000, "language": "Python",
+         "description": "Simulation platform for general-purpose robotics & embodied AI learning.", "topics": []},
+        {"full_name": "x/unrelated", "stargazers_count": 9000, "language": "Go", "description": "a web server", "topics": []},
+    ]
+    areas = [Area("rl-embodied", "", ["embodied-ai", "robot-learning"], keywords=["embodied ai"])]
+    cands = rk._search_candidates(Client(con, token="", session=fake, budget=100), areas[0], NOW)
+    assert "Genesis-Embodied-AI/genesis-world" in cands and "x/unrelated" not in cands
+    assert '"embodied ai" in:name,description' in " ".join(fake.queries)
+
