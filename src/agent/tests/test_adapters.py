@@ -2,7 +2,7 @@
 
   src/rag     rag.retrieve.retrieve(query, top_k) -> [{text, source, section, distance}]
   src/corpus  data/docs.jsonl (publish.py), data/hot.json, config/areas.yaml
-  rubric benchmarks (benchmark/questions_ms2_kaijie.json)
+  rubric benchmarks (benchmark/record/questions_ms2_kaijie.json)
 """
 import json
 import sys

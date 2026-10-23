@@ -158,7 +158,7 @@ gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501
 ## Benchmark
 
 Question sets, formats, scoring and versioning: [`benchmark/README.md`](benchmark/README.md). The gold-SQL sets are
-`benchmark/questions_ms2.json` (the scaffold set, one group per category) and `benchmark/questions_ms2_zun.json` (Zun
+`benchmark/record/questions_ms2.json` (the scaffold set, one group per category) and `benchmark/record/questions_ms2_zun.json` (Zun
 Cao's additions, same format and scoring: filter + sort + LIMIT, GROUP BY with a conditional count, per-package peak
 day, a three-table join with a ratio, a window-function share change). `evaluate` reads one file per run, so each set is
 filled and scored on its own with `--bench` and nothing is counted twice. Questions that need forks, pushes, merged
@@ -169,10 +169,10 @@ snapshot, and `expected_result` is still `TODO` in both: nothing is verified on 
 ```bash
 # on the frozen snapshot: fill expected_result once per gold-SQL file, then two members verify and sign verified_by
 docker compose run --rm agent evaluate --fill-expected
-docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json --fill-expected
+docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zun.json --fill-expected
 # score the agent (one report per file in benchmark/results/)
 docker compose run --rm agent evaluate
-docker compose run --rm agent evaluate --bench benchmark/questions_ms2_zun.json
+docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zun.json
 ```
 
 ## Tests
@@ -189,7 +189,7 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 - [x] stack running on a GCP VM (`fomo-ms2`, us-east1-b): screenshots in `slides_n_screenshots/vm/`
 - [x] app screenshots in `slides_n_screenshots/frontend/`
 - [ ] slides PDF in `slides_n_screenshots/`
-- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/questions_ms2.json`, `questions_ms2_zun.json`)
+- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/record/questions_ms2.json`, `questions_ms2_zun.json`)
 
 Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
 a service with `repo_name` / `source_url` in results, chunk-size comparison; version the vector store with DVC too; MS3:
