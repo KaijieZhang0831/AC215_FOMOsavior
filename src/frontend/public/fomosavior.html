@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOMOsavior</title>
+<!--
+  FOMOsavior web app (single file).
+  Everything shown on this page comes from the agent API (src/agent, POST /ask):
+  agent loop + SQL on fomo.duckdb + RAG retrieval. Nothing is pre-filled or simulated.
+  API address: ?api=http://HOST:8000 in the URL, or the field in the header.
+  Default: same host as this page on port 8000 (http://localhost:8000 when opened as a file).
+-->
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#ffffff; --panel2:#f0f2f6; --line:#dfe3ea; --fg:#18202c; --muted:#5d6878;
+  --accent:#2f6fdf; --accent-fg:#ffffff; --head:#151b26; --head-fg:#e8ecf3;
+  --ok:#1f8a4c; --warn:#b26a00; --bad:#c23b3b; --clar:#7a4fd6;
+  --warn-bg:#fff4e0; --bad-bg:#fdecec; --clar-bg:#f2ecff; --ok-bg:#e7f6ee;
+  --code-bg:#f3f5f8;
+  --s1:#2f6fdf; --s2:#7a4fd6; --s3:#1f8a4c; --s4:#b26a00; --s5:#c23b3b; --s6:#5d6878;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#0f141c; --panel:#161d28; --panel2:#1c2533; --line:#2a3546; --fg:#e4e9f1; --muted:#97a3b6;
+  --accent:#5b93f5; --accent-fg:#0b1220; --head:#0b1018; --head-fg:#e8ecf3;
+  --ok:#4cc37f; --warn:#e4a23c; --bad:#ef6b6b; --clar:#a98bf3;
+  --warn-bg:#2c2312; --bad-bg:#2e1718; --clar-bg:#221a37; --ok-bg:#12291d; --code-bg:#111821;
+  --s1:#5b93f5; --s2:#a98bf3; --s3:#4cc37f; --s4:#e4a23c; --s5:#ef6b6b; --s6:#97a3b6;
+  color-scheme:dark; } }
+:root[data-theme="dark"]{
+  --bg:#0f141c; --panel:#161d28; --panel2:#1c2533; --line:#2a3546; --fg:#e4e9f1; --muted:#97a3b6;
+  --accent:#5b93f5; --accent-fg:#0b1220; --head:#0b1018; --head-fg:#e8ecf3;
+  --ok:#4cc37f; --warn:#e4a23c; --bad:#ef6b6b; --clar:#a98bf3;
+  --warn-bg:#2c2312; --bad-bg:#2e1718; --clar-bg:#221a37; --ok-bg:#12291d; --code-bg:#111821;
+  --s1:#5b93f5; --s2:#a98bf3; --s3:#4cc37f; --s4:#e4a23c; --s5:#ef6b6b; --s6:#97a3b6;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+code,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px}
+a{color:var(--accent)}
+button{font:inherit;cursor:pointer}
+input,textarea{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px}
+[hidden]{display:none!important}
+
+header{background:var(--head);color:var(--head-fg);padding:10px max(16px,env(safe-area-inset-left,0px));display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+header .brand{font-weight:700;font-size:17px;letter-spacing:.2px}
+header .tag{color:#9aa6b8;font-size:12.5px}
+header .grow{flex:1}
+.apibox{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.apibox input{background:#1d2532;border-color:#2e394b;color:#e8ecf3;padding:5px 8px;width:230px;font-size:12.5px}
+.apibox button{background:#2a3446;color:#e8ecf3;border:0;border-radius:6px;padding:5px 10px;font-size:12.5px}
+.pill{display:inline-flex;gap:6px;align-items:center;border-radius:999px;padding:3px 10px;font-size:12px;background:#222b3a;color:#cfd7e4}
+.dot{width:8px;height:8px;border-radius:50%;background:#7b8597}
+.pill.ok .dot{background:#4cc37f}.pill.warn .dot{background:#e4a23c}.pill.bad .dot{background:#ef6b6b}
+
+.banner{padding:8px max(16px,env(safe-area-inset-left,0px));font-size:13px;background:var(--warn-bg);color:var(--fg);border-bottom:1px solid var(--line)}
+.banner.bad{background:var(--bad-bg)}
+
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr) 380px;gap:14px;padding:14px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px));align-items:start}
+@media (max-width:1100px){.layout{grid-template-columns:220px minmax(0,1fr)}.evidence{grid-column:1 / -1}}
+@media (max-width:720px){.layout{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;min-width:0}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600;margin-bottom:6px}
+.muted{color:var(--muted)}.small{font-size:12.5px}
+
+/* domains */
+.domains{position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto}
+.domains input{width:100%;padding:6px 8px;margin:4px 0 8px;font-size:13px}
+.dgroup{font-size:11.5px;color:var(--muted);margin:10px 0 4px;font-weight:600}
+.dlist{display:flex;flex-direction:column;gap:1px}
+.dlist button{text-align:left;border:0;background:none;color:var(--fg);padding:4px 6px;border-radius:6px;font-size:13px}
+.dlist button:hover{background:var(--panel2)}
+.dlist .aname{display:block;font-weight:600}
+.dlist .adesc{display:block;font-size:12px;color:var(--muted);line-height:1.35}
+.etag{display:inline-block;margin-left:4px;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:1px 6px;border-radius:999px;background:var(--panel2);color:var(--muted);vertical-align:1px}
+.tag-answer{background:var(--ok-bg);color:var(--ok)}
+.tag-partial{background:var(--warn-bg);color:var(--warn)}
+.tag-refuses{background:var(--bad-bg);color:var(--bad)}
+.tag-vague-metric{background:var(--clar-bg);color:var(--clar)}
+.tag-uses-RAG{background:var(--panel2);color:var(--accent)}
+
+/* main */
+.main{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ask textarea{width:100%;min-height:64px;padding:10px;resize:vertical}
+.askrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.btn{border:0;border-radius:8px;padding:8px 16px;background:var(--accent);color:var(--accent-fg);font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:var(--panel2);color:var(--fg);font-weight:500}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:999px;padding:4px 10px;font-size:12.5px;text-align:left}
+.chip:hover{border-color:var(--accent)}
+.thread{display:flex;flex-direction:column;gap:12px}
+.q{align-self:flex-end;max-width:85%;background:var(--accent);color:var(--accent-fg);padding:8px 12px;border-radius:12px 12px 2px 12px;white-space:pre-wrap;word-break:break-word}
+.card{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;background:var(--panel);padding:12px 14px;min-width:0;cursor:pointer}
+.card.sel{box-shadow:0 0 0 2px var(--accent)}
+.card.partial{border-left-color:var(--warn)}
+.card.clarify{border-left-color:var(--clar);background:var(--clar-bg)}
+.card.refuse{border-left-color:var(--bad);background:var(--bad-bg)}
+.card.error{border-left-color:var(--bad)}
+.card.pending{border-left-color:var(--muted);cursor:default}
+.badge{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--panel2);color:var(--muted)}
+.card.answer .badge{background:var(--ok-bg);color:var(--ok)}
+.card.partial .badge{background:var(--warn-bg);color:var(--warn)}
+.card.clarify .badge{background:var(--panel);color:var(--clar)}
+.card.refuse .badge,.card.error .badge{background:var(--panel);color:var(--bad)}
+.cardhead{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:6px}
+.md{word-break:break-word}
+.md p{margin:.4em 0}.md ul,.md ol{margin:.3em 0;padding-left:1.4em}.md h4{margin:.6em 0 .2em;font-size:14px}
+.md code{background:var(--code-bg);padding:1px 4px;border-radius:4px}
+.md pre{background:var(--code-bg);padding:8px;border-radius:6px;overflow:auto}
+.note{font-size:12.5px;padding:6px 10px;border-radius:6px;background:var(--warn-bg);margin-top:8px}
+.tablewrap{overflow-x:auto;margin-top:10px;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{background:var(--panel2);font-weight:600;position:sticky;top:0}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+.chart{margin-top:10px}
+.chart svg{width:100%;height:auto;display:block}
+.chart text{fill:var(--muted);font-size:11px}
+.feedback{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px;font-size:12.5px}
+.feedback button{border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:6px;padding:2px 10px}
+.feedback button.on{border-color:var(--accent);color:var(--accent)}
+.feedback input{padding:3px 8px;font-size:12.5px;flex:1;min-width:140px}
+.clarreply{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+
+/* evidence */
+.evidence{position:sticky;top:10px;display:flex;flex-direction:column;gap:12px}
+.ev h3{margin:0 0 8px;font-size:15px}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;font-size:13px}
+.kv div:nth-child(odd){color:var(--muted)}
+.sql{background:var(--code-bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;white-space:pre-wrap;word-break:break-word;margin:6px 0 0;max-height:280px}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.steps{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--panel2);margin:6px 0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted)}
+.legend span::before{content:"";display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;background:var(--c)}
+.src{border-top:1px solid var(--line);padding:8px 0}
+.src:first-of-type{border-top:0}
+.src .t{font-weight:600;font-size:13px;word-break:break-word}
+.src .m{font-size:12px;color:var(--muted)}
+.src .x{font-size:12.5px;color:var(--fg);margin-top:3px;word-break:break-word}
+footer{padding:0 max(16px,env(safe-area-inset-left,0px)) 24px;color:var(--muted);font-size:12px}
+</style>
+</head>
+<body>
+
+<header>
+  <div><span class="brand">FOMOsavior</span> <span class="tag">Know what's actually trending before you jump in</span></div>
+  <div class="grow"></div>
+  <span id="status" class="pill"><span class="dot"></span><span id="statusText">checking API…</span></span>
+  <form class="apibox" id="apiForm">
+    <label for="apiInput" class="tag">API</label>
+    <input id="apiInput" spellcheck="false" autocomplete="off">
+    <button type="submit">Connect</button>
+  </form>
+</header>
+<div id="banner" class="banner" hidden></div>
+
+<div class="layout">
+  <!-- 1. Domains -->
+  <aside class="panel domains">
+    <div class="label">Areas in the data</div>
+    <div class="small muted">What the agent can answer about right now. Click one to start a question.</div>
+    
+    <div id="domains"></div>
+  </aside>
+
+  <!-- 2-4, 6, refusal: question, clarification, answer, feedback -->
+  <main class="main">
+    <section class="panel ask">
+      <div class="label">Ask a question</div>
+      <form id="askForm">
+        <textarea id="question" placeholder="e.g. Which projects grew steadily over the past 3 months?"></textarea>
+        <div class="askrow">
+          <button class="btn" id="askBtn" type="submit">Ask</button>
+          <button class="btn ghost" id="newBtn" type="button">New conversation</button>
+          <span class="small muted" id="sessionInfo"></span>
+        </div>
+      </form>
+      <div class="chips" id="examples"></div>
+    </section>
+    <section class="thread" id="thread"></section>
+  </main>
+
+  <!-- 5. Evidence -->
+  <aside class="evidence" id="evidence">
+    <div class="panel ev"><h3>Evidence</h3><div class="small muted">Ask a question. The SQL, time window, sources and timing behind the selected answer show up here.</div></div>
+  </aside>
+</div>
+<footer>
+  Answers, tables, SQL and sources come live from the agent API (<span class="mono">POST /ask</span>): agent loop, SQL on <span class="mono">fomo.duckdb</span>, RAG retrieval.
+  Feedback is kept in this browser until the API has a feedback endpoint: <button class="chip" id="exportFb" type="button">Export feedback (0)</button>
+</footer>
+
+<script>
+(() => {
+"use strict";
+
+/* ---------- areas loaded in the current data ----------
+   Sample run (SAMPLE=1 ./scripts/run_all.sh): the 2 areas in config/areas.sample.yaml.
+   After a full run, list the 63 areas of config/areas.yaml here instead. */
+const DATA_AREAS = [
+  ["llm-inference", "Running and serving LLMs: inference engines, local runtimes, quantization, model servers"],
+  ["rl-embodied", "Reinforcement learning and embodied AI: RL libraries, robot learning, simulators, imitation learning"]
+];
+/* example questions, each run against the deployed agent on the 2026-10-22 data;
+   tag = the behavior it returned (shown so a demo can walk through every behavior) */
+const EXAMPLES = [
+  ["Which projects gained the most stars in the past 30 days?", "answer"],
+  ["How does llama.cpp compare with other llm-inference projects in star growth over the past 30 days?", "answer"],
+  ["Which rl-embodied projects published the most releases since September?", "answer"],
+  ["Which tracked projects were discussed on Hacker News, and how many points did they get?", "answer"],
+  ["What changed in huggingface/lerobot's latest release?", "uses RAG"],
+  ["Which projects have the most GitHub stars right now?", "partial"],
+  ["Which projects are the most active?", "vague metric"],
+  ["Which projects had the most merged pull requests in the past 30 days?", "refuses"],
+  ["What does PhotoCraft's usage look like?", "refuses"]
+];
+
+/* ---------- helpers ---------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : null;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const fmtNum = (v) => typeof v === "number" ? (Number.isInteger(v) ? v.toLocaleString() : v.toLocaleString(undefined, {maximumFractionDigits: 3})) : v;
+const fmtMs = (ms) => ms >= 1000 ? (ms / 1000).toFixed(1) + " s" : Math.round(ms) + " ms";
+
+/* small, safe markdown: LLM answers often use **bold**, lists, `code` and line breaks */
+function md(text) {
+  const parts = String(text ?? "").split(/```/);
+  return parts.map((p, i) => i % 2 ? `<pre><code>${esc(p.replace(/^[a-z]*\n/, ""))}</code></pre>` : blocks(p)).join("");
+}
+function inline(s) {
+  return esc(s)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+function blocks(src) {
+  const lines = src.split("\n"); let out = "", list = null, para = [];
+  const flushP = () => { if (para.length) { out += `<p>${para.map(inline).join("<br>")}</p>`; para = []; } };
+  const flushL = () => { if (list) { out += `<${list.t}>${list.items.map((x) => `<li>${inline(x)}</li>`).join("")}</${list.t}>`; list = null; } };
+  for (const raw of lines) {
+    const l = raw.trimEnd(); let m;
+    if (!l.trim()) { flushP(); flushL(); continue; }
+    if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { flushP(); if (!list || list.t !== "ul") { flushL(); list = {t: "ul", items: []}; } list.items.push(m[1]); continue; }
+    if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { flushP(); if (!list || list.t !== "ol") { flushL(); list = {t: "ol", items: []}; } list.items.push(m[1]); continue; }
+    if ((m = l.match(/^#{1,6}\s+(.*)/))) { flushP(); flushL(); out += `<h4>${inline(m[1])}</h4>`; continue; }
+    flushL(); para.push(l);
+  }
+  flushP(); flushL(); return out;
+}
+
+/* ---------- state ---------- */
+function defaultApi() {
+  const q = new URLSearchParams(location.search).get("api");
+  if (q) return q;
+  const saved = store.get("fomo.api", null);
+  if (saved) return saved;
+  if (/^https?:$/.test(location.protocol) && location.hostname) return `${location.protocol}//${location.hostname}:8000`;
+  return "http://localhost:8000";
+}
+const S = { api: defaultApi().replace(/\/+$/, ""), session: null, turns: [], sel: -1, busy: false, health: null };
+
+/* ---------- API ---------- */
+async function checkHealth() {
+  const pill = $("#status"), txt = $("#statusText"), banner = $("#banner");
+  pill.className = "pill"; txt.textContent = "checking API…"; banner.hidden = true;
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch(S.api + "/health", {signal: ctl.signal}); clearTimeout(t);
+    const h = await r.json(); S.health = h;
+    const fake = h.llm === "fake" || h.model === "fake";
+    pill.className = "pill " + (fake || !h.db_exists ? "warn" : "ok");
+    txt.textContent = `${h.llm || "?"} · ${h.model || "?"} · RAG: ${h.retriever || "none"}`;
+    const warn = [];
+    if (fake) warn.push("The agent is running with the offline fake LLM (FOMO_LLM=fake): answers are not from Gemini.");
+    if (h.retriever === "fake") warn.push("Retrieval is the fake retriever, not the RAG index.");
+    if (h.retriever === "none") warn.push("Retrieval is off (FOMO_RETRIEVER=none): no RAG sources.");
+    if (!h.db_exists) warn.push(`The database file is missing on the server (${h.db}).`);
+    if (warn.length) { banner.className = "banner"; banner.textContent = warn.join(" "); banner.hidden = false; }
+  } catch (e) {
+    S.health = null; pill.className = "pill bad"; txt.textContent = "API not reachable";
+    banner.className = "banner bad"; banner.hidden = false;
+    banner.textContent = `Can't reach the agent API at ${S.api}. Start it (docker compose up -d agent-api) or enter the right address in the header, e.g. http://<VM external IP>:8000.`;
+  }
+}
+
+async function ask(question) {
+  question = question.trim(); if (!question || S.busy) return;
+  S.busy = true; $("#askBtn").disabled = true;
+  const turn = { q: question, resp: null, t0: performance.now(), fb: null };
+  S.turns.push(turn); render(); $("#question").value = "";
+  const timer = setInterval(() => { const el = document.getElementById("elapsed"); if (el) el.textContent = fmtMs(performance.now() - turn.t0); }, 200);
+  try {
+    const r = await fetch(S.api + "/ask", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ question, session_id: S.session })
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status}: ${(await r.text()).slice(0, 300)}`);
+    turn.resp = await r.json();
+    if (turn.resp.session_id) S.session = turn.resp.session_id;
+  } catch (e) {
+    turn.resp = { behavior: "error", answer: "Could not get an answer from the agent API.", error: String(e.message || e), trace: {} , client: true };
+  } finally {
+    clearInterval(timer); turn.wall = performance.now() - turn.t0;
+    S.busy = false; $("#askBtn").disabled = false;
+    S.sel = S.turns.length - 1; render();
+    document.querySelector(".card.sel")?.scrollIntoView({behavior: "smooth", block: "nearest"});
+  }
+}
+
+async function newConversation() {
+  if (S.session) { try { await fetch(`${S.api}/sessions/${encodeURIComponent(S.session)}`, {method: "DELETE"}); } catch {} }
+  S.session = null; S.turns = []; S.sel = -1; render();
+}
+
+/* ---------- rendering ---------- */
+const LABEL = { answer: "Answer", partial: "Partial answer", clarify: "Needs clarification", refuse: "Can't answer from our data", error: "Error" };
+
+function render() {
+  $("#sessionInfo").textContent = S.session ? `conversation ${S.session} · ${S.turns.length} turn${S.turns.length > 1 ? "s" : ""}` : "";
+  const last = S.turns[S.turns.length - 1];
+  $("#question").placeholder = last?.resp?.behavior === "clarify" ? "Reply to the clarifying question…" : "e.g. Which projects grew steadily over the past 3 months?";
+  $("#thread").innerHTML = S.turns.map((t, i) => `<div class="q">${esc(t.q)}</div>` + cardHtml(t, i)).join("");
+  renderEvidence();
+}
+
+function cardHtml(t, i) {
+  if (!t.resp) return `<div class="card pending"><span class="spin"></span>The agent is working (retrieve → plan → SQL → answer)… <span id="elapsed" class="muted">0 ms</span></div>`;
+  const r = t.resp, b = r.behavior || "error";
+  let h = `<div class="card ${b}${i === S.sel ? " sel" : ""}" data-i="${i}">`;
+  h += `<div class="cardhead"><span class="badge">${LABEL[b] || b}</span><span class="small muted">${r.trace?.latency_ms ? fmtMs(r.trace.latency_ms) : (t.wall ? fmtMs(t.wall) : "")}</span></div>`;
+  h += `<div class="md">${md(r.answer)}</div>`;
+  if (b === "partial") h += `<div class="note">Only part of this question can be answered with the data we have.</div>`;
+  if (b === "clarify") h += `<div class="clarreply">
+      <button class="chip" data-reply="default">Use your default definition and state it</button>
+      <button class="chip" data-reply="focus">Type my own answer</button></div>`;
+  if (b === "refuse") h += `<div class="small muted" style="margin-top:6px">Try a question about one of the tracked areas on the left.</div>`;
+  if (b === "error" && r.error) h += `<details class="small" style="margin-top:6px"><summary>Details</summary><pre class="sql">${esc(r.error)}</pre></details>`;
+  if (r.table && r.table.columns?.length) h += chartHtml(r.table) + tableHtml(r.table);
+  if (b === "answer" || b === "partial") {
+    const f = t.fb;
+    h += `<div class="feedback" data-i="${i}"><span class="muted">Was this useful?</span>
+      <button data-fb="yes" class="${f?.helpful === true ? "on" : ""}">Yes</button>
+      <button data-fb="no" class="${f?.helpful === false ? "on" : ""}">No</button>
+      ${f && f.helpful === false && !f.saved ? `<input data-fbr placeholder="What was wrong? (optional)"><button data-fb="save">Save</button>` : ""}
+      ${f?.saved ? `<span class="muted">Thanks, saved.</span>` : ""}</div>`;
+  }
+  return h + `</div>`;
+}
+
+function tableHtml(tb) {
+  const isNum = tb.columns.map((_, j) => tb.rows.length && tb.rows.every((r) => r[j] == null || typeof r[j] === "number"));
+  let h = `<div class="tablewrap"><table><thead><tr>${tb.columns.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>`;
+  for (const row of tb.rows) h += `<tr>${row.map((c, j) => `<td class="${isNum[j] ? "num" : ""}">${c == null ? "–" : esc(fmtNum(c))}</td>`).join("")}</tr>`;
+  h += `</tbody></table></div>`;
+  if (tb.truncated) h += `<div class="small muted">Showing the first ${tb.rows.length} rows only.</div>`;
+  return h;
+}
+
+/* chart picked from the table shape: date + number -> line, label + number -> bars */
+function chartHtml(tb) {
+  const rows = tb.rows; if (!rows || rows.length < 2) return "";
+  const cols = tb.columns;
+  const numIdx = cols.map((_, j) => j).filter((j) => rows.every((r) => r[j] == null || typeof r[j] === "number") && rows.some((r) => typeof r[j] === "number"));
+  if (!numIdx.length) return "";
+  const dateIdx = cols.findIndex((_, j) => rows.every((r) => typeof r[j] === "string" && /^\d{4}-\d{2}-\d{2}/.test(r[j])));
+  const labIdx = cols.findIndex((_, j) => !numIdx.includes(j) && rows.every((r) => typeof r[j] === "string"));
+  const y = numIdx[numIdx.length - 1];
+  if (dateIdx >= 0) {
+    const pts = rows.filter((r) => typeof r[y] === "number").map((r) => [Date.parse(r[dateIdx]), r[y]]).sort((a, b) => a[0] - b[0]);
+    if (pts.length < 2) return "";
+    const W = 600, H = 170, P = 34;
+    const x0 = pts[0][0], x1 = pts[pts.length - 1][0], ys = pts.map((p) => p[1]);
+    const lo = Math.min(0, ...ys), hi = Math.max(...ys) || 1;
+    const X = (v) => P + (W - P - 10) * ((v - x0) / ((x1 - x0) || 1)), Y = (v) => H - 22 - (H - 34) * ((v - lo) / ((hi - lo) || 1));
+    const d = pts.map((p, i) => (i ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1)).join(" ");
+    return `<div class="chart"><div class="small muted">${esc(cols[y])} over ${esc(cols[dateIdx])}</div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cols[y])} over time">
+      <line x1="${P}" y1="${H - 22}" x2="${W - 10}" y2="${H - 22}" stroke="var(--line)"/>
+      <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2"/>
+      <text x="${P}" y="${H - 6}">${esc(new Date(x0).toISOString().slice(0, 10))}</text>
+      <text x="${W - 10}" y="${H - 6}" text-anchor="end">${esc(new Date(x1).toISOString().slice(0, 10))}</text>
+      <text x="${P - 4}" y="${Y(hi) + 4}" text-anchor="end">${esc(fmtNum(hi))}</text>
+      <text x="${P - 4}" y="${Y(lo) + 4}" text-anchor="end">${esc(fmtNum(lo))}</text></svg></div>`;
+  }
+  if (labIdx >= 0) {
+    const data = rows.filter((r) => typeof r[y] === "number").slice(0, 15);
+    if (data.length < 2) return "";
+    const max = Math.max(...data.map((r) => Math.abs(r[y]))) || 1;
+    const rowH = 22, W = 600, L = 210, H = data.length * rowH + 6;
+    const bars = data.map((r, i) => {
+      const w = Math.max(1, (W - L - 70) * Math.abs(r[y]) / max), yy = i * rowH + 3;
+      const lab = String(r[labIdx]); const short = lab.length > 30 ? lab.slice(0, 29) + "…" : lab;
+      return `<text x="${L - 8}" y="${yy + 14}" text-anchor="end">${esc(short)}</text>
+        <rect x="${L}" y="${yy + 3}" width="${w.toFixed(1)}" height="${rowH - 8}" rx="3" fill="${r[y] < 0 ? "var(--bad)" : "var(--accent)"}"/>
+        <text x="${L + w + 6}" y="${yy + 14}">${esc(fmtNum(r[y]))}</text>`;
+    }).join("");
+    return `<div class="chart"><div class="small muted">${esc(cols[y])} by ${esc(cols[labIdx])}</div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(cols[y])} by ${esc(cols[labIdx])}">${bars}</svg></div>`;
+  }
+  return "";
+}
+
+const STEP_COLORS = ["--s1", "--s2", "--s3", "--s4", "--s5", "--s6"];
+function renderEvidence() {
+  const ev = $("#evidence"); const t = S.turns[S.sel]; const r = t?.resp;
+  if (!r) { ev.innerHTML = `<div class="panel ev"><h3>Evidence</h3><div class="small muted">Ask a question. The SQL, time window, sources and timing behind the selected answer show up here.</div></div>`; return; }
+  const tr = r.trace || {}; const dw = r.data_window || {};
+  let h = `<div class="panel ev"><h3>Evidence</h3><div class="small muted" style="margin-bottom:8px">For: “${esc(t.q)}”</div><div class="kv">`;
+  if (r.definition) h += `<div>Definition</div><div>${esc(r.definition)}</div>`;
+  h += `<div>Data window</div><div>${dw.start || dw.end ? `${esc(dw.start || "?")} → ${esc(dw.end || "?")}` : "–"}</div>`;
+  h += `<div>Model</div><div>${esc(tr.model || "–")}</div>`;
+  h += `<div>LLM calls</div><div>${tr.llm_calls ?? "–"}</div><div>SQL attempts</div><div>${tr.sql_attempts ?? "–"}</div>`;
+  if (tr.retrieval_error) h += `<div>Retrieval</div><div style="color:var(--bad)">${esc(tr.retrieval_error)}</div>`;
+  h += `</div></div>`;
+
+  const steps = Object.entries(tr.steps_ms || {}).filter(([, v]) => v > 0);
+  if (steps.length || tr.latency_ms) {
+    const tot = steps.reduce((a, [, v]) => a + v, 0) || 1;
+    h += `<div class="panel ev"><div class="label">Time per step · total ${fmtMs(tr.latency_ms || tot)}</div>`;
+    if (steps.length) {
+      h += `<div class="steps">${steps.map(([k, v], i) => `<div title="${esc(k)} ${fmtMs(v)}" style="width:${(100 * v / tot).toFixed(2)}%;background:var(${STEP_COLORS[i % 6]})"></div>`).join("")}</div>`;
+      h += `<div class="legend">${steps.map(([k, v], i) => `<span style="--c:var(${STEP_COLORS[i % 6]})">${esc(k)} ${fmtMs(v)}</span>`).join("")}</div>`;
+    } else h += `<div class="small muted">This API version reports only the total.</div>`;
+    h += `</div>`;
+  }
+
+  if (r.sql) {
+    h += `<div class="panel ev"><div class="label">SQL that ran</div><pre class="sql mono" id="sqlText">${esc(r.sql)}</pre>
+      <div class="row"><button class="chip" id="copySql">Copy SQL</button>${r.table ? `<button class="chip" id="csv">Download CSV</button>` : ""}<span class="small muted" id="copyMsg"></span></div></div>`;
+  }
+
+  const src = r.sources || [];
+  h += `<div class="panel ev"><div class="label">Sources from RAG (${src.length})</div>`;
+  if (!src.length) h += `<div class="small muted">No retrieved documents were used for this answer.</div>`;
+  for (const c of src) {
+    const url = safeUrl(c.url); const title = c.title || c.repo || c.id;
+    const text = (c.text || "").replace(/\s+/g, " ").slice(0, 260);
+    h += `<div class="src"><div class="t">${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title)}</div>
+      <div class="m">${esc([c.source, c.repo, c.metadata?.domain, c.score != null ? "score " + Number(c.score).toFixed(3) : null].filter(Boolean).join(" · "))}</div>
+      ${text ? `<div class="x">${esc(text)}${(c.text || "").length > 260 ? "…" : ""}</div>` : ""}</div>`;
+  }
+  h += `</div>`;
+  ev.innerHTML = h;
+
+  const cp = $("#copySql");
+  if (cp) cp.onclick = async () => {
+    try { await navigator.clipboard.writeText(r.sql); $("#copyMsg").textContent = "Copied"; }
+    catch { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents($("#sqlText")); sel.removeAllRanges(); sel.addRange(rg); $("#copyMsg").textContent = "Selected: press Ctrl/Cmd+C"; }
+  };
+  const csv = $("#csv");
+  if (csv) csv.onclick = () => {
+    const q = (v) => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+    const body = [r.table.columns, ...r.table.rows].map((row) => row.map(q).join(",")).join("\n");
+    download(new Blob([body], {type: "text/csv"}), "fomosavior_result.csv");
+  };
+}
+
+function download(blob, name) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+/* ---------- feedback (kept in this browser) ---------- */
+function saveFeedback(t, helpful, reason) {
+  const all = store.get("fomo.feedback", []);
+  all.push({ ts: new Date().toISOString(), question: t.q, session_id: t.resp.session_id, behavior: t.resp.behavior, helpful, reason: reason || "", sql: t.resp.sql || "", model: t.resp.trace?.model || "" });
+  store.set("fomo.feedback", all); updateFbCount();
+}
+function updateFbCount() { $("#exportFb").textContent = `Export feedback (${store.get("fomo.feedback", []).length})`; }
+
+/* ---------- events ---------- */
+$("#askForm").addEventListener("submit", (e) => { e.preventDefault(); ask($("#question").value); });
+$("#question").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ask($("#question").value); } });
+$("#newBtn").addEventListener("click", newConversation);
+$("#apiForm").addEventListener("submit", (e) => {
+  e.preventDefault(); S.api = $("#apiInput").value.trim().replace(/\/+$/, ""); store.set("fomo.api", S.api); checkHealth();
+});
+$("#exportFb").addEventListener("click", () => download(new Blob([JSON.stringify(store.get("fomo.feedback", []), null, 2)], {type: "application/json"}), "fomosavior_feedback.json"));
+
+$("#thread").addEventListener("click", (e) => {
+  const reply = e.target.closest("[data-reply]");
+  if (reply) {
+    if (reply.dataset.reply === "default") ask("Use your default definition and state it in the answer.");
+    else $("#question").focus();
+    return;
+  }
+  const fb = e.target.closest("[data-fb]");
+  if (fb) {
+    const i = +fb.closest(".feedback").dataset.i, t = S.turns[i];
+    if (fb.dataset.fb === "yes") { t.fb = { helpful: true, saved: true }; saveFeedback(t, true); }
+    else if (fb.dataset.fb === "no") { t.fb = { helpful: false, saved: false }; }
+    else if (fb.dataset.fb === "save") { const inp = fb.parentElement.querySelector("[data-fbr]"); saveFeedback(t, false, inp?.value); t.fb.saved = true; }
+    render(); return;
+  }
+  if (e.target.closest("input,button,a,summary")) return;
+  const card = e.target.closest(".card[data-i]");
+  if (card) { S.sel = +card.dataset.i; render(); }
+});
+
+/* domains */
+function renderDomains(filter = "") {
+  const f = filter.toLowerCase();
+  const items = DATA_AREAS.filter(([a, d]) => (a + " " + d).toLowerCase().includes(f));
+  $("#domains").innerHTML = `<div class="dlist">${items.map(([a, d]) =>
+    `<button data-area="${esc(a)}" title="${esc(d)}"><span class="aname">${esc(a)}</span><span class="adesc">${esc(d)}</span></button>`).join("")}</div>` +
+    `<div class="small muted" style="margin-top:10px">The full pipeline tracks 63 areas (<span class="mono">config/areas.yaml</span>); this deployment runs on the 2-area sample.</div>`;
+}
+$("#domains").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-area]"); if (!b) return;
+  const q = $("#question"); q.value = `Which ${b.dataset.area} projects gained the most stars in the past 30 days?`; q.focus();
+});
+$("#examples").innerHTML = EXAMPLES.map(([x, tag]) => `<button class="chip" type="button" data-q="${esc(x)}">${esc(x)} <span class="tag-${tag.replace(/\s+/g, "-")} etag">${esc(tag)}</span></button>`).join("");
+$("#examples").addEventListener("click", (e) => { const b = e.target.closest(".chip"); if (b) { $("#question").value = b.dataset.q; $("#question").focus(); } });
+
+/* init */
+$("#apiInput").value = S.api;
+renderDomains(); updateFbCount(); render(); checkHealth();
+})();
+</script>
+</body>
+</html>
