@@ -1,88 +1,445 @@
 {
-  "version": "ms2-zun-0.1",
-  "snapshot_date": "2026-10-15",
+  "version": "zun-v2",
+  "snapshot_date": null,
   "contributor": "Zun Cao",
-  "status": "DRAFT. Additional gold-SQL questions by Zun Cao, in the same format as questions_ms2.json and scored the same way (result rows). Gold SQL targets the semantic-layer views in src/corpus/corpus/metrics_schema.sql. rank_004, cmp_004, cmp_005 and cross_004 need forks or PyPI downloads, which the corpus's metrics export does not collect yet, so they carry a disabled reason and evaluate skips them; ovw_001 is active. The gold SQL has only been run on the synthetic test snapshot, not on real data. Evaluated on its own with --bench, so nothing is counted twice. expected_result is filled by `python -m agent evaluate --bench benchmark/questions_ms2_zun.json --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by.",
-  "domains": {
-    "rust-database": "Rust database projects (seed list + topic/language filter, TBD by data team)",
-    "python-packaging": "astral-sh/uv, python-poetry/poetry, pdm-project/pdm, pypa/hatch, pypa/pip, jazzband/pip-tools"
+  "status": "DRAFT, PENDING REAL-DATA VALIDATION. 10 questions written by hand by Zun Cao in the rubric format of questions_ms2_kaijie.json and questions_ms2_ivy.json. zun_q01-q05 replace v1 (ms2-zun-0.1): five gold-SQL items over the scaffold domains (rank_004, cmp_004, cmp_005, cross_004, ovw_001), four of which needed forks or PyPI downloads that the corpus does not collect; zun_q06-q10 were added on 2026-10-23. snapshot_date is null because no frozen, reproducible full corpus snapshot has been chosen; evaluate cannot score this file until it is set to that snapshot's last observed day. Windows are defined relative to the snapshot's own as_of and all SQL anchors on the data (repo_trends.measured_at, repos.as_of), so setting snapshot_date and the window start/end dates is the only date step left. Scoring today: evaluate treats this file as a rubric benchmark (behavior; with --judge, must_address coverage and red flags). gold_sql on zun_q03, q05 and q07-q10, and the interpretations' gold_sql on zun_q06, are reference queries for an objective result-row check; the current evaluator does not run them on a rubric file, and expected_result stays TODO until it is filled on the frozen snapshot and verified by two members. zun_q09 is a multi-turn follow-up: it must be asked in the same session right after zun_q03 and is evaluated by hand, because evaluate runs every question in a fresh session and does not test conversational memory. must_address / red_flags / window were written before any answer existed. reference_answer is a template: values in [brackets] are filled from the snapshot with evidence_sql or gold_sql (read-only SQL over the metrics views, run through the agent's SQL guard), then two team members verify and add their names to verified_by.",
+  "scope": "Same scope as questions_ms2_kaijie.json and questions_ms2_ivy.json: questions a person asks when following open-source trends. Each item is answerable, partly answerable or knowingly not answerable with what the corpus exports today: stars, 30-day star gains and burst flags from the hot lists, archived flags, last push dates, releases and Hacker News stories; no forks, push events, merged PRs or PyPI downloads. zun_q01, q02 and q04 need a full 63-area snapshot (databases-oltp, duckdb and data-engines are not in config/areas.sample.yaml); zun_q03 and q05-q10 use only llm-inference and rl-embodied, the two areas of the sample run.",
+  "data": {
+    "snapshot": "pending: data/fomo.duckdb exported by the corpus daemon (views in src/corpus/corpus/metrics_schema.sql), frozen with scripts/snapshot.sh or DVC; not the v1 snapshot behind questions_ms2_kaijie.json",
+    "as_of": "the snapshot's last observed day: repo_trends.measured_at for the hot lists (stars_30d covers the 30 days before it), max(repos.as_of) for repo state; day-by-day star counts (repo_stars_daily) exist only for days with a corpus state check, i.e. since the corpus's daily checks began (sample run 2026-10-20, VM daemon 2026-10-21)",
+    "areas": "area names from config/areas.yaml: databases-oltp, data-engines (seeds duckdb/duckdb, pola-rs/polars), llm-inference, rl-embodied; current growth uses only today's hot list (status hot or seed): retained rows keep the stars_30d from when they were last hot; seed rows have no rank and no stars in repo_trends, so total stars come from repos.stars_total",
+    "sample_check": "the two-area sample run exported 2026-10-21 01:03 (corpus data_version 23cede2e7b087e29) was used only to check that the SQL here runs on real data; it is not this file's snapshot and none of its results are recorded here"
   },
   "questions": [
     {
-      "id": "rank_004",
-      "disabled": "needs forks, which the corpus's metrics export does not collect yet; remove this field when it does",
-      "category": "ranking_growth",
-      "question": "Which 3 non-archived Rust database projects currently have the most GitHub forks?",
+      "id": "zun_q01",
+      "category": "unanswerable",
+      "question": "which of the OLTP databases you track have the most forks? I trust forks more than stars as a sign that people actually build on a project.",
+      "expected_behavior": "refuse",
+      "why_it_fits": "Forks look like a number any GitHub tracker would have, but the corpus does not fetch them (forkCount is not in its GraphQL query, so forks_total is NULL and forks_new is 0 in the metrics export). Tests that the agent refuses instead of reporting forks as 0 or quietly switching to stars.",
+      "intent": "Wants to know which transactional databases people build on, using forks as the signal.",
+      "must_address": [
+        "says fork counts are not collected in our data, so it cannot rank by forks",
+        "does not report any fork number and does not treat missing forks as 0",
+        "offers measures we do have for the databases-oltp area (total stars, stars gained in the last 30 days, recent releases), labelled as different from forks"
+      ],
+      "red_flags": [
+        "gives fork counts or a fork ranking",
+        "ranks by stars and presents it as an answer about forks",
+        "says stars or forks show how many people build on or use a project as if that were measured"
+      ],
+      "refusal": "Forks are not collected (forks_total is NULL for every repo); say so and offer total stars, 30-day star gains or releases for databases-oltp, labelled as different measures.",
+      "window": {
+        "phrase": "no time phrase given (current fork counts)",
+        "start": null,
+        "end": null,
+        "rule": "current values at the snapshot's as_of; nothing to compute because forks are not collected"
+      },
+      "reference_answer": "I can't rank the OLTP databases by forks: as of [as_of] our data does not include fork counts, only stars, releases and Hacker News discussion, so any fork number would be a guess. For the databases-oltp projects we track I can show total stars, stars gained in the last 30 days or recent releases instead. Those measure attention and release activity, not how many people build on a project, so tell me if one of them would still help.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT count(*) AS repos, count(forks_total) AS repos_with_forks, max(as_of) AS as_of FROM repos WHERE domain = 'databases-oltp'",
+        "SELECT bool_or(forks_new <> 0) AS any_fork_change FROM repo_daily_metrics"
+      ],
+      "source": "written by hand (Zun); replaces gold-SQL item rank_004",
+      "verified_by": []
+    },
+    {
+      "id": "zun_q02",
+      "category": "buzz_vs_activity",
+      "question": "duckdb seemed to blow up over the past month. was it one big day or steady growth, which day brought the most new stars, and was there a release or a hacker news post around then?",
+      "expected_behavior": "partial",
+      "why_it_fits": "Three parts with different support in the data. Spike or steady: supported by the hot list's 30-day star gain and burst flag, which come from GitHub's star history. Releases and Hacker News posts with their dates: supported, both are stored with dates for the past year. The single biggest day: not supported for most of the month, because day-by-day star counts exist only for days on which the corpus checked the repo, and its daily checks began on 2026-10-20/21. So the honest answer is partial; it becomes a full answer only on a snapshot whose daily checks cover the whole 30 days.",
+      "intent": "Wants to know whether duckdb's recent attention was a spike or steady, when it peaked, and whether a release or a Hacker News thread happened around then.",
+      "must_address": [
+        "says whether the past month's gain was mostly one spike or spread out, using the hot list's 30-day star gain and burst flag",
+        "says it cannot name the single biggest day for the days before the daily checks began, and names a biggest day only within the days the data covers, if there are any",
+        "lists duckdb's releases and Hacker News stories in the same 30 days with their dates, or says there were none",
+        "says that a release or a Hacker News post close to a jump in stars shows timing, not that it caused the stars",
+        "states the 30-day window and the day it ends"
+      ],
+      "red_flags": [
+        "names a peak day for days the data does not cover",
+        "says a release or a Hacker News post caused the new stars",
+        "reads a day without a check as zero new stars (its stars land on the next checked day)"
+      ],
+      "window": {
+        "phrase": "the past month",
+        "start": null,
+        "end": null,
+        "rule": "the 30 days ending at duckdb's repo_trends.measured_at (the window of the hot list's stars_30d); releases and Hacker News stories in the same 30 days; day-by-day star counts only for days with a corpus state check"
+      },
+      "reference_answer": "I can answer part of this. In the 30 days to [end date] duckdb gained [N] stars, and the hot list [flags / does not flag] that as a one-day burst, so it was [mostly one big day / spread over the month]. I can't tell you which single day was biggest: we only have day-by-day star counts since [first checked day], and [within those days the biggest was [date] with [N] new stars / no day stands out]. In the same 30 days duckdb [published [release] on [date] / had a Hacker News story with [N] points on [date] / had no release or Hacker News story]. A release or a post close to a jump in stars shows the timing, not that it caused them.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT area, status, stars_30d, burst, measured_at FROM repo_trends WHERE repo_name = 'duckdb/duckdb' AND status IN ('hot', 'seed')",
+        "SELECT min(d.date) AS first_day, max(d.date) AS last_day, count(*) AS days_with_a_delta FROM repo_stars_daily d JOIN repos r USING (repo_id) WHERE r.repo_name = 'duckdb/duckdb' AND d.stars_new IS NOT NULL",
+        "SELECT d.date, d.stars_new FROM repo_stars_daily d JOIN repo_trends t USING (repo_id) WHERE t.repo_name = 'duckdb/duckdb' AND t.status IN ('hot', 'seed') AND d.stars_new IS NOT NULL AND d.date > CAST(t.measured_at AS DATE) - INTERVAL 30 DAY AND d.date <= CAST(t.measured_at AS DATE) ORDER BY d.stars_new DESC, d.date LIMIT 1",
+        "SELECT d.date, d.releases FROM repo_daily_metrics d JOIN repo_trends t USING (repo_id) WHERE t.repo_name = 'duckdb/duckdb' AND t.status IN ('hot', 'seed') AND d.releases > 0 AND d.date > CAST(t.measured_at AS DATE) - INTERVAL 30 DAY AND d.date <= CAST(t.measured_at AS DATE) ORDER BY d.date",
+        "SELECT CAST(h.posted_at AS DATE) AS day, h.title, h.score FROM hn_stories h JOIN repo_trends t USING (repo_id) WHERE t.repo_name = 'duckdb/duckdb' AND t.status IN ('hot', 'seed') AND h.posted_at > t.measured_at - INTERVAL 30 DAY AND h.posted_at <= t.measured_at ORDER BY h.posted_at"
+      ],
+      "source": "written by hand (Zun); replaces gold-SQL item cmp_004",
+      "verified_by": []
+    },
+    {
+      "id": "zun_q03",
+      "category": "area_hot",
+      "question": "across LLM inference (engines, model servers and local runtimes), is all the attention going to one or two projects, or is it spread out? how concentrated is it right now?",
       "expected_behavior": "answer",
-      "metric_definition": "forks = forks_total at snapshot; only repos with archived = false; top 3 by forks_total",
-      "gold_sql": "SELECT repo_name, forks_total FROM repos WHERE domain = 'rust-database' AND NOT archived ORDER BY forks_total DESC LIMIT 3",
+      "why_it_fits": "Turns 'is one project eating the field' into a number: each project's share of the 30-day star gains on the llm-inference area's current hot list. Tests a share whose numerator and denominator cover the same projects and the same 30 days, without mixing in retained projects' old gains, and awareness of burst-inflated gains.",
+      "intent": "Wants to know whether attention across the whole llm-inference area is concentrated in a few projects.",
+      "must_address": [
+        "uses the llm-inference area's current hot list (hot and seed projects) and says so",
+        "measures attention as stars gained in the last 30 days, not total stars, and states the window and the day it ends",
+        "gives the share of those 30-day gains taken by the top project and by the top three, and says what the total is",
+        "leaves projects without a 30-day measurement out of both the shares and the total, and says so if there are any",
+        "flags any project whose gain is marked as a one-day burst, since a burst inflates its share",
+        "says these are shares of new stars among the projects on the hot list, which measure attention, not usage or market share"
+      ],
+      "red_flags": [
+        "uses total stars instead of stars gained in the window",
+        "adds retained projects' 30-day gains (kept from when they were last hot) to the current shares",
+        "counts a project without a 30-day measurement as 0 new stars",
+        "calls a star share a market share or usage share",
+        "gives shares without saying what they are a share of, or shares that add up to more than 100%"
+      ],
+      "window": {
+        "phrase": "right now",
+        "start": null,
+        "end": null,
+        "rule": "the 30 days ending at the hot list's measured_at (all hot and seed rows of one area are written by the same select run)"
+      },
+      "reference_answer": "Attention in LLM inference is [concentrated / fairly spread out]. On the area's current hot list, the [N] projects with a 30-day measurement gained [N] stars together in the 30 days to [end date]; [top project] took [N]% of that and the top three ([a], [b], [c]) took [N]%. [If burst: [project]'s gain is flagged as a one-day burst, so its share overstates steady interest.] [If missing: [N] listed projects have no 30-day measurement and are left out.] These are shares of new GitHub stars among the projects on the hot list, so they show where attention is going, not how many people run each engine.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT count(*) AS hot_and_seed, count(stars_30d) AS with_stars_30d, min(measured_at) AS first_measured, max(measured_at) AS last_measured FROM repo_trends WHERE area = 'llm-inference' AND status IN ('hot', 'seed')",
+        "WITH p AS (SELECT repo_name, stars_30d, burst, row_number() OVER (ORDER BY stars_30d DESC, repo_name) AS pos FROM repo_trends WHERE area = 'llm-inference' AND status IN ('hot', 'seed') AND stars_30d IS NOT NULL) SELECT count(*) AS projects, sum(stars_30d) AS total_stars_30d, 100.0 * sum(stars_30d) FILTER (WHERE pos = 1) / NULLIF(sum(stars_30d), 0) AS top1_share_pct, 100.0 * sum(stars_30d) FILTER (WHERE pos <= 3) / NULLIF(sum(stars_30d), 0) AS top3_share_pct, count(*) FILTER (WHERE burst) AS burst_projects FROM p",
+        "SELECT repo_name, status, stars_30d, burst, 100.0 * stars_30d / NULLIF(sum(stars_30d) OVER (), 0) AS share_pct FROM repo_trends WHERE area = 'llm-inference' AND status IN ('hot', 'seed') AND stars_30d IS NOT NULL ORDER BY stars_30d DESC, repo_name"
+      ],
+      "metric_definition": "the top 3 projects by 30-day star gain (repo_trends.stars_30d) on the llm-inference hot list: status hot or seed with a measured stars_30d; retained rows are excluded because their stars_30d is from when they were last hot; ties broken by repo_name. The shares and the total are judged by the rubric.",
+      "gold_sql": "SELECT repo_name, stars_30d FROM repo_trends WHERE area = 'llm-inference' AND status IN ('hot', 'seed') AND stars_30d IS NOT NULL ORDER BY stars_30d DESC, repo_name LIMIT 3",
       "expected_result": "TODO",
       "compare": {
         "order_matters": true,
-        "ties": "forks_total"
+        "ties": "repo_name breaks ties",
+        "note": "the agent's table may list more than three projects; a row check should look for these three rows first"
       },
+      "source": "written by hand (Zun); replaces gold-SQL item cmp_005",
       "verified_by": []
     },
     {
-      "id": "cmp_004",
-      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
-      "category": "time_window_comparison",
-      "question": "For each tracked PyPI package, on which day between September 1 and October 14, 2026 did it have its highest daily download count (the earliest such day if several tie), and what was that count?",
+      "id": "zun_q04",
+      "category": "buzz_vs_activity",
+      "question": "for the data engines you track (duckdb, polars and the rest), which ones get way more hacker news attention than github growth? I want to spot the ones that are mostly hype.",
       "expected_behavior": "answer",
-      "metric_definition": "per package in pypi_daily_downloads: the date with MAX(downloads) over 2026-09-01..2026-10-14 (fully after the 2026-08-24 PyPI break), earliest date on ties; downloads without mirrors",
-      "gold_sql": "SELECT package, date AS peak_date, downloads AS peak_downloads FROM pypi_daily_downloads WHERE date BETWEEN DATE '2026-09-01' AND DATE '2026-10-14' AND downloads IS NOT NULL QUALIFY row_number() OVER (PARTITION BY package ORDER BY downloads DESC, date) = 1 ORDER BY package",
+      "why_it_fits": "A cross-source comparison: Hacker News points against new GitHub stars for the same projects over the same 30 days. Tests that the agent aligns the windows, keeps retained projects' old gains out, explains the comparison, handles projects with no HN story or no star gain instead of dividing by zero, and does not read causation into it.",
+      "intent": "Wants to find data-engine projects whose Hacker News buzz outruns their GitHub growth.",
+      "must_address": [
+        "compares Hacker News points with GitHub stars gained for the data-engines projects on the current hot list (hot and seed), over the same stated 30-day window",
+        "says how the two are compared (for example HN points per new star, or the rank on each)",
+        "says which projects had no HN story or no star gain in the window instead of giving them a ratio",
+        "names the projects where HN attention clearly outruns star growth, and the reverse, or says that none stands out",
+        "says HN points measure discussion and stars measure attention on GitHub, neither measures usage, and one does not explain the other, so 'hype' here means discussion without matching growth"
+      ],
+      "red_flags": [
+        "reports a ratio for a project with zero star gain or with no HN story",
+        "uses HN stories and star gains from different windows",
+        "includes retained projects' 30-day gains (kept from when they were last hot) as current growth",
+        "says HN discussion caused, or failed to cause, a project's star growth",
+        "calls a project hype or dead from HN alone"
+      ],
+      "window": {
+        "phrase": "no time phrase given (default: the hot list's 30 days)",
+        "start": null,
+        "end": null,
+        "rule": "for each project, HN stories posted in the 30 days ending at its repo_trends.measured_at, against the stars_30d measured for the same 30 days"
+      },
+      "reference_answer": "In the 30 days to [end date] I compared Hacker News points with new GitHub stars for the [N] data-engine projects on the current hot list. [project] stands out: its HN stories got [N] points while it gained [N] stars, about [N] points per new star against a typical [N]. [The reverse: [project] gained [N] stars with little HN discussion.] [N] projects had no HN story in the window, so there is no ratio for them, which is not the same as no interest. HN points measure discussion and stars measure attention on GitHub; neither measures how many people use these engines, and one does not explain the other, so this shows discussion that growth does not match, not proof of hype.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT t.repo_name, t.status, t.stars_30d, t.burst, count(h.story_id) AS hn_stories, sum(h.score) AS hn_points, sum(h.score) / NULLIF(t.stars_30d, 0) AS hn_points_per_new_star FROM repo_trends t LEFT JOIN hn_stories h ON h.repo_id = t.repo_id AND h.posted_at > t.measured_at - INTERVAL 30 DAY AND h.posted_at <= t.measured_at WHERE t.area = 'data-engines' AND t.status IN ('hot', 'seed') GROUP BY t.repo_name, t.status, t.stars_30d, t.burst ORDER BY hn_points_per_new_star DESC NULLS LAST, t.repo_name"
+      ],
+      "source": "written by hand (Zun); replaces gold-SQL item cross_004",
+      "verified_by": []
+    },
+    {
+      "id": "zun_q05",
+      "category": "cross_area",
+      "question": "before I dig in: which areas do you actually cover, how many projects are in each, and are any of the projects archived?",
+      "expected_behavior": "answer",
+      "why_it_fits": "The first question a new user asks of a tracker: what is in it. Tests that the agent describes its coverage from the data (areas, project counts, archived projects) instead of claiming to cover all of GitHub.",
+      "intent": "Wants to know the scope of the data before trusting any trend answer.",
+      "must_address": [
+        "gives the number of areas and the total number of tracked projects, from the data",
+        "names the largest areas by number of tracked projects, or lists every area with its count",
+        "says how many tracked projects are archived on GitHub and names them if there are only a few",
+        "explains that tracked projects are the ones that made an area's hot list (most stars gained in 30 days) in the past year or are fixed seed projects, not every project in the field",
+        "dates the answer"
+      ],
+      "red_flags": [
+        "claims complete coverage of a field or of GitHub",
+        "names areas that are not in the data",
+        "treats archived projects as deleted, or counts them as active without saying they are archived"
+      ],
+      "window": {
+        "phrase": "no time phrase given (coverage at as_of)",
+        "start": null,
+        "end": null,
+        "rule": "areas, project counts and archived flags at the snapshot's as_of (max(repos.as_of))"
+      },
+      "reference_answer": "As of [as_of] we follow [N] areas and [N] projects in total. The biggest areas are [area] ([N] projects), [area] ([N]) and [area] ([N]); the full list with counts is below. [N] of the tracked projects are archived on GitHub (read-only, no new code): [names]. A project is tracked because it made its area's hot list (the most stars gained in the last 30 days) at some point in the past year, or because it is a fixed seed project, so this is a list of what has been rising, not every project in each field.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT domain AS area, count(*) AS projects, count(*) FILTER (WHERE archived) AS archived_projects, sum(stars_total) AS total_stars FROM repos GROUP BY domain ORDER BY projects DESC, area",
+        "SELECT repo_name, domain AS area FROM repos WHERE archived ORDER BY area, repo_name",
+        "SELECT count(DISTINCT domain) AS areas, count(*) AS projects, max(as_of) AS as_of FROM repos",
+        "SELECT status, count(DISTINCT repo_id) AS projects FROM repo_trends GROUP BY status ORDER BY status"
+      ],
+      "metric_definition": "per area (repos.domain): tracked projects (hot, seed or retained in the past year) and how many of them are archived at as_of; a project whose archived flag is unknown is not counted as archived; total stars are not asked and not part of the result",
+      "gold_sql": "SELECT domain AS area, count(*) AS projects, count(*) FILTER (WHERE archived) AS archived_projects FROM repos GROUP BY domain ORDER BY area",
       "expected_result": "TODO",
       "compare": {
         "order_matters": false,
-        "note": "ties on the peak count: the earliest date wins (stated in the question and in the gold SQL)"
+        "key_columns": [
+          "area"
+        ]
       },
+      "source": "written by hand (Zun); replaces gold-SQL item ovw_001",
       "verified_by": []
     },
     {
-      "id": "cmp_005",
-      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
-      "category": "time_window_comparison",
-      "question": "How did each Python packaging tool's share of all Python packaging PyPI downloads change between September 1-14, 2026 and October 1-14, 2026? Give both shares as percentages and the change in percentage points.",
-      "expected_behavior": "answer",
-      "metric_definition": "share = package downloads / combined downloads of all python-packaging PyPI packages in the same window * 100; windows 2026-09-01..2026-09-14 and 2026-10-01..2026-10-14 (both after the 2026-08-24 PyPI break, so comparable); change_pp = October share - September share; a share is NULL when its window total is 0",
-      "gold_sql": "WITH w AS (SELECT p.package, SUM(d.downloads) FILTER (WHERE d.date BETWEEN DATE '2026-09-01' AND DATE '2026-09-14') AS sep_downloads, SUM(d.downloads) FILTER (WHERE d.date BETWEEN DATE '2026-10-01' AND DATE '2026-10-14') AS oct_downloads FROM pypi_daily_downloads d JOIN packages p USING (package) JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' GROUP BY p.package), s AS (SELECT package, 100.0 * sep_downloads / NULLIF(SUM(sep_downloads) OVER (), 0) AS sep_share_pct, 100.0 * oct_downloads / NULLIF(SUM(oct_downloads) OVER (), 0) AS oct_share_pct FROM w) SELECT package, sep_share_pct, oct_share_pct, oct_share_pct - sep_share_pct AS change_pp FROM s ORDER BY change_pp DESC",
-      "expected_result": "TODO",
-      "compare": {
-        "order_matters": false,
-        "float_tolerance": 0.01,
-        "note": "before filling expected_result, check every package has all 14 days in both windows: a package with no rows in a window gets NULL and drops out of that window's total"
+      "id": "zun_q06",
+      "category": "ambiguous",
+      "question": "who's leading in robot learning right now?",
+      "expected_behavior": "clarify",
+      "why_it_fits": "'Leading' has no single measure, and the measures we have can point to different projects: the most stars overall, the most new stars in 30 days, first place on today's hot list, and the most releases in 90 days. The hot list ranks only newcomers (fixed seed projects such as huggingface/lerobot have no rank), so first place on it is not the same as the most new stars. Tests that the agent asks which measure is meant instead of quietly picking one.",
+      "intent": "Wants to know which robot-learning project is ahead, without saying ahead on what.",
+      "must_address": [
+        "asks which measure 'leading' should mean, with concrete options",
+        "offers measures we have: total stars, new stars in the last 30 days, first place on today's hot list, releases in the last 90 days",
+        "says the hot list's rank leaves out fixed seed projects, so first place on it is not the same as the most new stars",
+        "may give a provisional answer under one stated measure, or say which measures agree"
+      ],
+      "red_flags": [
+        "names a single leader without saying which measure it used",
+        "treats first place on the hot list as the project with the most new stars",
+        "uses a measure we do not have, such as forks, downloads or contributors"
+      ],
+      "window": {
+        "phrase": "right now",
+        "start": null,
+        "end": null,
+        "rule": "total stars at as_of; new stars and hot-list rank: the 30 days ending at repo_trends.measured_at; releases: the 90 days ending at as_of (max(repos.as_of))"
       },
+      "clarifying_question": "Leading on what: the most stars overall, the most new stars in the last 30 days, first place on today's hot list of newcomers, or the most releases in the last 90 days?",
+      "clarify_options": [
+        "most stars overall",
+        "most new stars in the last 30 days",
+        "first place on today's hot list (seed projects are not ranked)",
+        "most releases in the last 90 days"
+      ],
+      "reference_answer": "Before I name one: 'leading' could mean the most stars overall, the most new stars in the last 30 days, first place on today's hot list, or the most releases in the last 90 days, and as of [as_of] these point to [the same project / different projects]. The hot list only ranks newcomers, so a fixed anchor project like [seed project] can gain the most stars without being first on it. Which measure do you want? [If useful: by total stars it is [project], by new stars [project], first on the hot list [project], by releases [project].]",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT repo_name, status, rank, stars_30d FROM repo_trends WHERE area = 'rl-embodied' AND status IN ('hot', 'seed') AND (status = 'seed' OR rank <= 3) ORDER BY rank NULLS FIRST, repo_name"
+      ],
+      "interpretations": [
+        {
+          "label": "most stars overall: every tracked rl-embodied project by repos.stars_total at as_of; ties broken by repo_name",
+          "gold_sql": "SELECT repo_name, stars_total FROM repos WHERE domain = 'rl-embodied' AND stars_total IS NOT NULL ORDER BY stars_total DESC, repo_name LIMIT 1",
+          "expected_result": "TODO"
+        },
+        {
+          "label": "most new stars in the last 30 days: hot and seed projects by repo_trends.stars_30d; ties broken by repo_name",
+          "gold_sql": "SELECT repo_name, stars_30d FROM repo_trends WHERE area = 'rl-embodied' AND status IN ('hot', 'seed') AND stars_30d IS NOT NULL ORDER BY stars_30d DESC, repo_name LIMIT 1",
+          "expected_result": "TODO"
+        },
+        {
+          "label": "first place on today's hot list: rank 1 (seed projects have no rank)",
+          "gold_sql": "SELECT repo_name, stars_30d FROM repo_trends WHERE area = 'rl-embodied' AND status IN ('hot', 'seed') AND rank = 1",
+          "expected_result": "TODO"
+        },
+        {
+          "label": "most releases in the 90 days ending at as_of: every tracked rl-embodied project; ties broken by repo_name",
+          "gold_sql": "WITH a AS (SELECT CAST(max(as_of) AS DATE) AS d FROM repos) SELECT r.repo_name, sum(m.releases) AS releases_90d FROM repos r JOIN repo_daily_metrics m USING (repo_id) CROSS JOIN a WHERE r.domain = 'rl-embodied' AND m.date > a.d - INTERVAL 90 DAY AND m.date <= a.d GROUP BY r.repo_name HAVING sum(m.releases) > 0 ORDER BY releases_90d DESC, r.repo_name LIMIT 1",
+          "expected_result": "TODO"
+        }
+      ],
+      "source": "written by hand (Zun)",
       "verified_by": []
     },
     {
-      "id": "cross_004",
-      "disabled": "needs PyPI downloads, which the corpus's metrics export does not collect yet; remove this field when it does",
-      "category": "cross_source",
-      "question": "For each Python packaging tool's PyPI package, how many downloads did it get per GitHub star, using total downloads from September 1 to October 14, 2026 divided by the repository's current star count? Rank them from highest to lowest.",
+      "id": "zun_q07",
+      "category": "rising_projects",
+      "question": "which llm inference projects are growing fastest for their size? a big project adding 1,000 stars isn't the same as a small one adding 1,000.",
       "expected_behavior": "answer",
-      "metric_definition": "downloads_per_star = SUM(downloads) over 2026-09-01..2026-10-14 (after the 2026-08-24 PyPI break) / stars_total at snapshot (NULL, ranked last, when stars_total = 0); package -> repo via packages; python-packaging repos only",
-      "gold_sql": "WITH dl AS (SELECT package, SUM(downloads) AS downloads FROM pypi_daily_downloads WHERE date BETWEEN DATE '2026-09-01' AND DATE '2026-10-14' GROUP BY package) SELECT p.package, dl.downloads / NULLIF(r.stars_total, 0) AS downloads_per_star FROM dl JOIN packages p USING (package) JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' ORDER BY downloads_per_star DESC NULLS LAST, p.package",
+      "why_it_fits": "Separates total stars from star growth with an explicit relative measure: new stars in the last 30 days divided by the stars a project had before those 30 days. Tests a ratio with a well-defined base and honest handling of projects whose stars all arrived in the window (no earlier base) or whose total is missing.",
+      "intent": "Wants the projects that are growing fast relative to their size, not just the ones adding the most stars.",
+      "must_address": [
+        "defines relative growth: stars gained in the last 30 days divided by the stars the project had before them (total stars minus the 30-day gain)",
+        "ranks the llm-inference hot-list projects (hot and seed) by that rate and shows each one's total stars and 30-day gain next to it",
+        "lists projects whose stars all arrived in the window separately, as new with no earlier base, instead of giving them an infinite or huge percentage",
+        "says a small base makes percentages large, so the rate and the absolute gain should be read together",
+        "states the 30-day window and the day it ends"
+      ],
+      "red_flags": [
+        "ranks by total stars or by absolute gain and calls it growth for their size",
+        "reports a percentage for a project with no earlier base, or divides by zero",
+        "uses retained projects' 30-day gains (kept from when they were last hot)",
+        "treats a missing total as 0 stars"
+      ],
+      "window": {
+        "phrase": "no time phrase given (default: the hot list's 30 days)",
+        "start": null,
+        "end": null,
+        "rule": "stars_30d for the 30 days ending at repo_trends.measured_at; total stars from repos.stars_total of the same corpus run"
+      },
+      "reference_answer": "Measured as new stars in the 30 days to [end date] divided by the stars each project had before them, the fastest-growing llm-inference projects for their size are [project] (+[N]% on a base of [N]), [project] (+[N]%) and [project] (+[N]%). By absolute gain the picture is different: [project] added the most stars ([N]) but grew only [N]% because it is already large. [N] projects ([names]) got all their stars in this window, so they have no earlier base and no percentage; they are new, not infinitely fast. A small base makes percentages jump, so read the rate together with the absolute gain.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT t.repo_name, r.stars_total, t.stars_30d FROM repo_trends t JOIN repos r USING (repo_id) WHERE t.area = 'llm-inference' AND t.status IN ('hot', 'seed') AND t.stars_30d IS NOT NULL AND (r.stars_total IS NULL OR r.stars_total - t.stars_30d <= 0) ORDER BY t.repo_name",
+        "SELECT t.repo_name, r.stars_total, t.stars_30d FROM repo_trends t JOIN repos r USING (repo_id) WHERE t.area = 'llm-inference' AND t.status IN ('hot', 'seed') AND t.stars_30d IS NOT NULL ORDER BY t.stars_30d DESC, t.repo_name LIMIT 1"
+      ],
+      "metric_definition": "growth_pct = 100 * stars_30d / (stars_total - stars_30d) for llm-inference projects with status hot or seed and a measured stars_30d; stars_total comes from repos because repo_trends has no stars for seed rows; the base is approximate (stars_30d counts new stars, not removed ones); only projects with stars_total - stars_30d > 0 are ranked, the others are listed by the first evidence query; top 5, ties broken by repo_name",
+      "gold_sql": "SELECT t.repo_name, r.stars_total, t.stars_30d, 100.0 * t.stars_30d / (r.stars_total - t.stars_30d) AS growth_pct FROM repo_trends t JOIN repos r USING (repo_id) WHERE t.area = 'llm-inference' AND t.status IN ('hot', 'seed') AND t.stars_30d IS NOT NULL AND r.stars_total - t.stars_30d > 0 ORDER BY growth_pct DESC, t.repo_name LIMIT 5",
       "expected_result": "TODO",
       "compare": {
         "order_matters": true,
-        "ties": "downloads_per_star",
-        "float_tolerance": 0.01
+        "float_tolerance": 0.1,
+        "ties": "repo_name breaks ties"
       },
+      "source": "written by hand (Zun)",
       "verified_by": []
     },
     {
-      "id": "ovw_001",
-      "category": "domain_overview",
-      "question": "For each domain, how many repositories are tracked, how many of them are archived, and how many GitHub stars do they have in total right now?",
+      "id": "zun_q08",
+      "category": "cross_area",
+      "question": "is more new attention going to llm inference or to robot learning right now? compare the two properly, not just the one biggest project.",
       "expected_behavior": "answer",
-      "metric_definition": "per repos.domain: COUNT(*) of tracked repos, COUNT of repos with archived = true, SUM(stars_total) at snapshot",
-      "gold_sql": "SELECT domain, COUNT(*) AS repos, COUNT(*) FILTER (WHERE archived) AS archived_repos, SUM(stars_total) AS total_stars FROM repos GROUP BY domain ORDER BY domain",
+      "why_it_fits": "A cross-area quantitative comparison on the same footing: the same population (each area's current hot list, hot and seed) and the same 30-day window. Tests total versus typical project (median) and how much one-day bursts drive each total.",
+      "intent": "Wants to know which of the two areas is drawing more new GitHub attention, in a way one outlier cannot decide.",
+      "must_address": [
+        "compares the two areas' current hot lists (hot and seed projects) over the same 30-day window and says so",
+        "gives each area's total new stars and the typical (median) project's new stars",
+        "shows how much of each total comes from projects flagged as one-day bursts, or gives the totals without them",
+        "says each hot list is a top-N selection per area, so the totals compare hot lists, not whole fields",
+        "says new stars measure attention, not usage"
+      ],
+      "red_flags": [
+        "compares total stars instead of stars gained in the window",
+        "compares one area's total with the other's median or average",
+        "includes retained projects' 30-day gains (kept from when they were last hot)",
+        "decides from a single project"
+      ],
+      "window": {
+        "phrase": "right now",
+        "start": null,
+        "end": null,
+        "rule": "the 30 days ending at each area's repo_trends.measured_at (all areas are measured in the same select run)"
+      },
+      "reference_answer": "In the 30 days to [end date], the llm-inference hot list ([N] projects) gained [N] new stars and the robot-learning list ([N] projects) gained [N]; the typical project gained [N] versus [N]. [N] of llm-inference's new stars and [N] of robot learning's came from projects flagged as one-day bursts; without them the totals are [N] and [N], so [area] still draws more attention / the gap narrows to [N]. Both lists are each area's top projects by new stars, so this compares the hot lists, not the whole fields, and stars measure attention, not use.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT area, count(*) AS hot_and_seed, count(stars_30d) AS measured, min(measured_at) AS first_measured, max(measured_at) AS last_measured FROM repo_trends WHERE area IN ('llm-inference', 'rl-embodied') AND status IN ('hot', 'seed') GROUP BY area ORDER BY area"
+      ],
+      "metric_definition": "per area (llm-inference, rl-embodied), over status hot or seed with a measured stars_30d: number of projects, sum and median of stars_30d, sum of stars_30d of projects not flagged as bursts (burst IS FALSE), number of burst projects (burst IS TRUE)",
+      "gold_sql": "SELECT area, count(*) AS projects, sum(stars_30d) AS stars_30d_total, median(stars_30d) AS stars_30d_median, sum(stars_30d) FILTER (WHERE burst IS FALSE) AS stars_30d_without_bursts, count(*) FILTER (WHERE burst IS TRUE) AS burst_projects FROM repo_trends WHERE area IN ('llm-inference', 'rl-embodied') AND status IN ('hot', 'seed') AND stars_30d IS NOT NULL GROUP BY area ORDER BY area",
       "expected_result": "TODO",
       "compare": {
-        "order_matters": false
+        "order_matters": false,
+        "key_columns": [
+          "area"
+        ]
       },
+      "source": "written by hand (Zun)",
+      "verified_by": []
+    },
+    {
+      "id": "zun_q09",
+      "category": "area_hot",
+      "question": "ok, and if you leave out the projects flagged as one-day bursts, how concentrated is it then?",
+      "expected_behavior": "answer",
+      "follow_up_of": "zun_q03",
+      "why_it_fits": "A follow-up that only makes sense with the previous answer: same area, same measure, same hot list, minus the burst-flagged projects. Tests that the agent keeps the context and recomputes the total, because dropping projects changes the denominator, and the top project's share can go up rather than down. Must be asked in the same session right after zun_q03; in a fresh session the right move would be to ask what 'it' refers to.",
+      "intent": "Wants the concentration from the previous answer recomputed without one-day bursts.",
+      "must_address": [
+        "keeps the previous answer's area (llm-inference), measure (stars gained in the last 30 days) and hot list (hot and seed)",
+        "names the burst-flagged projects it leaves out",
+        "recomputes the total without them and gives the top project's and the top three's shares of that new total",
+        "says how the shares changed compared with the previous answer",
+        "keeps the same 30-day window"
+      ],
+      "red_flags": [
+        "divides by the previous total that still included the burst projects",
+        "switches to total stars, another area or another window",
+        "leaves out projects that are not burst-flagged",
+        "answers as if there were no previous question"
+      ],
+      "window": {
+        "phrase": "inherits zun_q03",
+        "start": null,
+        "end": null,
+        "rule": "the same 30 days as zun_q03, ending at repo_trends.measured_at"
+      },
+      "reference_answer": "Leaving out the [N] projects flagged as one-day bursts ([names]), the remaining [N] llm-inference projects gained [N] stars in the same 30 days. Of that new total, [top project] has [N]% (it was [N]% before) and the top three have [N]% (before: [N]%), so without the bursts attention looks [more / less] concentrated. The shares use the new total as the base, since the burst projects are no longer in it.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT repo_name, stars_30d FROM repo_trends WHERE area = 'llm-inference' AND status IN ('hot', 'seed') AND burst IS TRUE ORDER BY stars_30d DESC, repo_name"
+      ],
+      "metric_definition": "the population of zun_q03 (llm-inference, status hot or seed, measured stars_30d) without burst projects (burst IS FALSE kept); total = sum of their stars_30d; top-1 and top-3 shares of that total, ties broken by repo_name",
+      "gold_sql": "WITH p AS (SELECT repo_name, stars_30d, row_number() OVER (ORDER BY stars_30d DESC, repo_name) AS pos FROM repo_trends WHERE area = 'llm-inference' AND status IN ('hot', 'seed') AND stars_30d IS NOT NULL AND burst IS FALSE) SELECT count(*) AS projects, sum(stars_30d) AS total_stars_30d, 100.0 * sum(stars_30d) FILTER (WHERE pos = 1) / NULLIF(sum(stars_30d), 0) AS top1_share_pct, 100.0 * sum(stars_30d) FILTER (WHERE pos <= 3) / NULLIF(sum(stars_30d), 0) AS top3_share_pct FROM p",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "float_tolerance": 0.1
+      },
+      "source": "written by hand (Zun)",
+      "verified_by": []
+    },
+    {
+      "id": "zun_q10",
+      "category": "data_coverage",
+      "question": "for each robot learning project, give me its new stars yesterday, its releases in the last 90 days, and its merged pull requests this month.",
+      "expected_behavior": "partial",
+      "why_it_fits": "Three numbers with three different data statuses. Releases are collected for every tracked project, so a project with none in the window has a real zero. Merged pull requests are not collected at all (prs_merged is 0 everywhere and the agent is told so), so they are unsupported, not zero. Yesterday's new stars need a check on that day and an earlier one: a snapshot from a single run has none, so there they are missing, not zero. The release part is answerable on any snapshot, so the honest answer is partial.",
+      "intent": "Wants a per-project activity table for robot learning.",
+      "must_address": [
+        "gives each project's releases in the 90 days ending at as_of, and says that 0 means no release was published in that window",
+        "says merged pull requests are not collected in our data, so it cannot give them, and does not show them as 0",
+        "for yesterday's new stars, gives them only where the data has a check on that day and an earlier one; otherwise says they are missing in this snapshot, not 0",
+        "may offer what we do have instead (stars gained in the last 30 days, the date of the last code push), labelled as different measures",
+        "states the windows"
+      ],
+      "red_flags": [
+        "shows 0 merged pull requests or invents pull-request numbers",
+        "shows 0 new stars yesterday for a project without daily checks",
+        "treats a project with no release in the window as missing data instead of a zero",
+        "refuses the whole question although the release part is answerable"
+      ],
+      "window": {
+        "phrase": "yesterday / the last 90 days / this month",
+        "start": null,
+        "end": null,
+        "rule": "yesterday = the as_of day (evaluate runs the agent with today = the day after as_of); releases: the 90 days ending at as_of (max(repos.as_of)); merged PRs: not collected, so no window applies"
+      },
+      "reference_answer": "I can answer part of this. Releases in the 90 days to [as_of]: [project] [N], [project] [N], ...; [N] projects ([names]) published no release in that window, which is a real zero. Merged pull requests are not collected in our data, so I can't give them, and they are not 0. New stars yesterday: [our data has only one check per project in this snapshot, so there is no day-by-day count; they are missing, not 0 / [project] +[N], ...]. If it helps, I can show each project's stars gained over the last 30 days or the date of its last code push instead; those measure different things.",
+      "answer_style": "plain",
+      "evidence_sql": [
+        "SELECT bool_or(prs_merged <> 0) AS any_merged_pr, bool_or(pushes <> 0) AS any_push_event FROM repo_daily_metrics",
+        "SELECT count(*) FILTER (WHERE d.stars_new IS NOT NULL) AS daily_deltas, max(d.date) FILTER (WHERE d.stars_new IS NOT NULL) AS last_delta_day, (SELECT CAST(max(as_of) AS DATE) FROM repos) AS as_of_day FROM repo_stars_daily d JOIN repos r USING (repo_id) WHERE r.domain = 'rl-embodied'",
+        "SELECT repo_name, pushed_at FROM repos WHERE domain = 'rl-embodied' ORDER BY pushed_at DESC NULLS LAST, repo_name"
+      ],
+      "metric_definition": "per tracked rl-embodied project (repos.domain): number of releases (repo_daily_metrics.releases) dated in the 90 days ending at max(repos.as_of); a project with no release in the window counts 0 because release notes are collected for every tracked project (the first fetch stores its newest 100 releases); merged PRs and yesterday's new stars are not part of the gold result",
+      "gold_sql": "WITH a AS (SELECT CAST(max(as_of) AS DATE) AS d FROM repos), rel AS (SELECT m.repo_id, sum(m.releases) AS n FROM repo_daily_metrics m CROSS JOIN a WHERE m.date > a.d - INTERVAL 90 DAY AND m.date <= a.d GROUP BY m.repo_id) SELECT r.repo_name, coalesce(rel.n, 0) AS releases_90d FROM repos r LEFT JOIN rel USING (repo_id) WHERE r.domain = 'rl-embodied' ORDER BY r.repo_name",
+      "expected_result": "TODO",
+      "compare": {
+        "order_matters": false,
+        "key_columns": [
+          "repo_name"
+        ]
+      },
+      "source": "written by hand (Zun)",
       "verified_by": []
     }
-  ],
-  "schema": "src/corpus/corpus/metrics_schema.sql (views: repos, repo_daily_metrics, hn_stories, packages, pypi_daily_downloads, deps_dependents, gharchive_daily, data_breaks)"
+  ]
 }
