@@ -24,10 +24,10 @@ Conversation so far:
 {history}
 
 Decide what to do:
-- "answer": write ONE read-only DuckDB SELECT over the views above. If the retrieved
-  context answers the question by itself (what a project is or does, or a hot list for
-  "what is hot / trending" questions), leave sql empty and cite the context instead;
-  state the date of a hot list in "definition".
+- "answer": write ONE read-only DuckDB SELECT over the views above. Answer "what is hot /
+  trending / gained the most stars recently" questions from repo_trends as its notes say,
+  and state its measured_at date in "definition". If the retrieved context answers the
+  question by itself (what a project is or does), leave sql empty and cite the context.
 - "partial": the data answers only part of the question (e.g. it measures GitHub
   activity, not real-world usage). Answer that part as above and put what the data
   cannot tell in "message".
@@ -67,13 +67,13 @@ Context used:
 {context}
 {limits}
 Rules: answer in the language of the question, in at most 120 words, for a reader with
-no background. Explain a project in a few plain words only if the context above says
-what it is; otherwise just name it, never guess. Only state numbers that appear in the
+no background. Explain a project in a few plain words only if the result or the context
+above says what it is (e.g. a description column); otherwise just name it, never guess. Only state numbers that appear in the
 result or the context, and keep them exact; write counts with thousands separators
 (e.g. 132,331,335, not 132331335). If a query ran: mention the definition and time
 window, and if it returned no rows, say the data has no matching rows instead of
 guessing. If no query ran: answer from the context and say what it comes from (e.g. the
-project's README, or a hot list and its date).
+project's README or release notes).
 
 Reply with JSON only: {{"answer": "<text>"}}
 """

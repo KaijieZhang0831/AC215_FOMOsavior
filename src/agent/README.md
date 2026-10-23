@@ -2,7 +2,7 @@
 
 Answers questions about the tracked open-source projects with verifiable results: every
 number comes from a read-only SQL query over the metrics database the corpus exports or from a
-retrieved document (e.g. the corpus's hot lists), and every answer carries the SQL, the
+retrieved document (e.g. a project's README), and every answer carries the SQL, the
 metric definition, the data window and the sources it used.
 
 ```
@@ -52,7 +52,7 @@ needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
 | `GCP_PROJECT`, `GCP_LOCATION` | –, `global` | Vertex AI project and endpoint |
 | `GEMINI_API_KEY` | – | for `FOMO_LLM=gemini` |
 | `FOMO_RETRIEVER` | `none` | `none` \| `fake` \| `corpus` \| `rag` \| `http` |
-| `FOMO_CORPUS_DIR`, `FOMO_AREAS` | `data`, `config/areas.yaml` | corpus files and area descriptions for `corpus` |
+| `FOMO_CORPUS_DIR` | `data` | where `corpus` finds `docs.jsonl` |
 | `FOMO_CHROMA_PATH` | `./vector_db` | Chroma store for `rag` (read by `src/rag`) |
 | `FOMO_RETRIEVER_URL` | – | RAG service for `http` |
 | `FOMO_TODAY` | today | pin "today", e.g. for demos on a frozen snapshot |
@@ -114,13 +114,15 @@ bare list, in the `Chunk` shape or the current `rag.retrieve` shape.
   `repos`, `repo_daily_metrics`, `repo_trends`, `hn_stories`, `packages`, `pypi_daily_downloads`,
   `data_breaks`, …) and tells the LLM which domains are in the data (`agent/schema_context.py`).
   New views must be added there too.
-- **Documents and hot lists**: `FOMO_RETRIEVER=corpus` reads the files the corpus daemon
-  publishes (never its database): `docs.jsonl` (READMEs, release notes, HN threads; one
-  chunk per document, `id = doc_id`, clipped to 1,500 characters) and `hot.json` (one
-  chunk per area: its top 10 by stars gained in 30 days, with the date and burst flags),
-  plus each area's description from `config/areas.yaml`. "What is hot in X" questions get
-  the matching hot list first. This is keyword search; vector search over the same
-  documents belongs in `src/rag`.
+- **Documents**: `FOMO_RETRIEVER=corpus` reads the documents the corpus daemon publishes
+  (never its database): `docs.jsonl` (READMEs, release notes, HN threads; one chunk per
+  document, `id = doc_id`, clipped to 1,500 characters). This is keyword search; vector
+  search over the same documents belongs in `src/rag`.
+- **What is hot**: answered with SQL over `repo_trends`, not from `hot.json`. The published
+  hot list ranks only the projects the topic search found, so seeds (core projects such as
+  llama.cpp) have no rank even when they gain the most stars, and a retrieved list shows
+  one area's top 10. The view's notes in `agent/schema_context.py` tell the LLM to keep
+  `hot` and `seed`, rank by `stars_30d` and take one row per repo.
 
 ### Infrastructure
 

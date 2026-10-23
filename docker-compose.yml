@@ -36,12 +36,11 @@ x-agent: &agent
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
     FOMO_RETRIEVER: ${FOMO_RETRIEVER:-none}     # none | fake | corpus | rag | http
     FOMO_RETRIEVER_URL: ${FOMO_RETRIEVER_URL:-}
-    FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus publishes docs.jsonl / hot.json
+    FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus publishes docs.jsonl
     FOMO_TODAY: ${FOMO_TODAY:-}
   volumes:
     - ./data:/app/data            # opened read-only by the agent
     - ./benchmark:/app/benchmark  # questions in, results out
-    - ./config:/app/config:ro     # areas.yaml descriptions for FOMO_RETRIEVER=corpus
     - ./secrets:/secrets:ro
 
 x-rag: &rag

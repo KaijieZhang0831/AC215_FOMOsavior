@@ -2,7 +2,7 @@
 
   1. retrieve   top-k chunks from the RAG retriever (optional)
   2. plan       LLM decides answer / partial / clarify / refuse and writes SQL + metric
-                definition (or answers from the retrieved context, e.g. a hot list)
+                definition (or answers from the retrieved context, e.g. a README)
   3. execute    sqlguard checks and runs the SQL read-only; on failure the LLM gets the
                 error and one more try
   4. answer     LLM turns the rows (and cited context) into a short answer

@@ -78,7 +78,7 @@ flowchart TB
     class CORPUS,API box
 ```
 
-Grey = config files, blue = containers, yellow = data under `data/`, purple = Gemini calls, green = the web page. The agent has two inputs from the same corpus: **text** (docs.jsonl / hot.json, via retrieval) for "what is X / what is hot", and **numbers** (fomo.duckdb, via SQL it writes itself) for "how many stars / releases / since when".
+Grey = config files, blue = containers, yellow = data under `data/`, purple = Gemini calls, green = the web page. The agent has two inputs from the same corpus: **text** (docs.jsonl, via retrieval) for "what is X", and **numbers** (fomo.duckdb, via SQL it writes itself) for "what is hot / how many stars / releases / since when"; the hot ranking comes from `repo_trends` there, which also covers the seed projects `hot.json` leaves unranked.
 
 ## Data versioning
 
@@ -205,6 +205,6 @@ learned refresh scheduler, Cloud Run jobs for the daily pipeline.
 
 <p align="center"><img src="img/technical_architecture.svg" alt="Technical architecture" width="900"></p>
 
-The agent has two inputs from the same corpus: **text** (docs.jsonl / hot.json via retrieval, the vector store via
-rag) for "what is X / what is hot", and **numbers** (fomo.duckdb, via SQL it writes itself) for "how many stars /
-releases / since when". Both are produced ahead of time by the daily pipeline; the agent never calls GitHub itself.
+The agent has two inputs from the same corpus: **text** (docs.jsonl via retrieval, the vector store via rag) for
+"what is X", and **numbers** (fomo.duckdb, via SQL it writes itself) for "what is hot / how many stars / releases /
+since when"; the hot ranking is `repo_trends` there, not hot.json. Both are produced ahead of time by the daily pipeline; the agent never calls GitHub itself.
