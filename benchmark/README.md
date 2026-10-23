@@ -12,7 +12,7 @@ These five files are the source of truth: edit them, not the generated files. `e
 
 | File | By | Items | Format | Scored by |
 |---|---|---|---|---|
-| `record/questions_ms2.json` | Zihan (Nick) Su | 21 in 7 categories (ranking, activity, time-window comparison, cross-source, ambiguous → clarify, unanswerable → refuse, data break); 6 carry a `disabled` reason | gold SQL: `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result`, `compare`; clarify items list `interpretations` | `evaluate`: behavior, and for answer items the result rows against `expected_result` by value (column names and order ignored, floats to 2 decimals unless `compare` says otherwise) |
+| `record/questions_ms2.json` | Zihan (Nick) Su | 21 in 7 categories (ranking, activity, time-window comparison, cross-source, ambiguous → clarify, unanswerable → refuse, data break); 7 carry a `disabled` reason | gold SQL: `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result`, `compare`; clarify items list `interpretations` | `evaluate`: behavior, and for answer items the result rows against `expected_result` by value (column names and order ignored, floats to 2 decimals unless `compare` says otherwise) |
 | `record/questions_ms2_kaijie.json` | Kaijie Zhang | 43 broad "what is hot / what took off / is X still alive" questions in 10 categories | rubric: `reference_answer` (all 43), `must_address` (38), `red_flags`, `evidence_sql`, `window` (11) | `evaluate`: behavior; with `--judge` an LLM grades coverage of `must_address` and counts `red_flags` hit |
 | `record/questions_ms2_ivy.json` | Yixuan (Ivy) Xin | 10 in 6 categories | rubric: `intent`, `must_address`, `red_flags`, `window`, `reference_answer` as a template with `[bracketed]` values | as above |
 | `record/questions_ms2_zun.json` | Zun Cao | 10 (`zun_q01`–`zun_q10`) in 7 categories | rubric: `must_address`, `red_flags`, `window`, `reference_answer` as a template whose `[bracketed]` values its `evidence_sql` fills; a clarify item (`zun_q06`) with `interpretations`, a follow-up (`zun_q09` of `zun_q03`) | as above, once `snapshot_date` is set (it is null) |
@@ -82,7 +82,15 @@ cd src/rag && uv run python scripts/evaluate_monica_rag.py --snapshot 2026-10-20
 
 No question has two `verified_by` names yet (`verified` is false for all 89 rows of `record/qa_pairs.jsonl`), and
 `src/agent/tests/test_agent.py` only checks that the files are well formed and that their SQL runs on a synthetic
-snapshot.
+snapshot. For `questions_ms2.json`, `src/agent/tests/test_gold_sql.py` goes further: it checks every gold SQL
+(disabled items and interpretations included) against an answer worked out independently from the synthetic data's
+rules, so a wrong window, join or filter fails the build.
+
+Scoring rules: a gold-SQL item's `compare` can set `order_matters`, `ties` (a column: rows tied on it may come in any
+order), `required_columns` (only these gold columns must appear in the answer; the others are context),
+`float_tolerance` and `note`. Any other key stops a gold-SQL run, so no rule is silently ignored (rubric sets are not
+row-scored, so their `compare` is documentation). A tie at a `LIMIT` cutoff is not visible in the result, so
+verifiers check that by hand.
 
 Versioning: question files are small text and live in git, with `version` and `snapshot_date` inside each file. A
 result can only be traced when the database it ran on is frozen: use a dated snapshot (`scripts/snapshot.sh`, or a
