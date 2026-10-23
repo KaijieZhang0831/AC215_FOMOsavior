@@ -64,29 +64,36 @@ def rank_areas(con, client: Client, areas: list[Area], now: datetime, top_n: int
 
 
 def _search_candidates(client: Client, area: Area, now: datetime) -> dict[str, dict]:
+    """Three searches per topic: most-starred repos carrying the topic, most-starred recently created ones, and
+    most-starred repos naming the topic's words in their name or description. The third one catches big projects
+    that never set any GitHub topic (Genesis, lerobot, trl ...), which the first two cannot see."""
     pushed = (now - timedelta(days=PUSHED_WITHIN_DAYS)).date().isoformat()
     created = (now - timedelta(days=NEW_WITHIN_DAYS)).date().isoformat()
     cands: dict[str, dict] = {}
     area_topics = {t.lower() for t in area.topics}
-    words = {t.lower().replace("-", " ") for t in area.topics}
+    words = {t.lower().replace("-", " ") for t in area.topics} | {k.lower() for k in area.keywords}
+    filters = f"stars:>={MIN_STARS} pushed:>={pushed} archived:false fork:false"
+    queries = []
     for topic in area.topics:
-        base = f"topic:{topic} stars:>={MIN_STARS} pushed:>={pushed} archived:false fork:false"
-        for q in (base, f"{base} created:>={created}"):
-            r = client.get(SEARCH, {"q": q, "sort": "stars", "order": "desc", "per_page": PER_PAGE})
-            time.sleep(SEARCH_PAUSE)
-            for item in (r.body or {}).get("items", []) if r.status == 200 else []:
-                full = item["full_name"]
-                its = {t.lower() for t in item.get("topics") or []}
-                desc = (item.get("description") or "")
-                blob = f"{full} {desc}".lower()
-                if its & EXCLUDE_TOPICS or any(w in blob for w in EXCLUDE_WORDS):
-                    continue
-                matched = its & area_topics
-                desc_words = desc.lower().replace("-", " ")
-                if len(matched) < min(MIN_TOPIC_MATCH, len(area_topics)) and not any(w in desc_words for w in words):
-                    continue  # one incidental topic tag is not membership
-                cands.setdefault(full, {"repo": full, "stars": item.get("stargazers_count"), "language": item.get("language"),
-                                        "description": desc[:200], "matched_topics": sorted(matched)})
+        queries += [f"topic:{topic} {filters}", f"topic:{topic} {filters} created:>={created}"]
+    for phrase in sorted(words):
+        queries.append(f'"{phrase}" in:name,description {filters}')
+    for q in queries:
+        r = client.get(SEARCH, {"q": q, "sort": "stars", "order": "desc", "per_page": PER_PAGE})
+        time.sleep(SEARCH_PAUSE)
+        for item in (r.body or {}).get("items", []) if r.status == 200 else []:
+            full = item["full_name"]
+            its = {t.lower() for t in item.get("topics") or []}
+            desc = (item.get("description") or "")
+            blob = f"{full} {desc}".lower()
+            if its & EXCLUDE_TOPICS or any(w in blob for w in EXCLUDE_WORDS):
+                continue
+            matched = its & area_topics
+            desc_words = desc.lower().replace("-", " ")
+            if len(matched) < min(MIN_TOPIC_MATCH, len(area_topics)) and not any(w in desc_words for w in words):
+                continue  # one incidental topic tag is not membership
+            cands.setdefault(full, {"repo": full, "stars": item.get("stargazers_count"), "language": item.get("language"),
+                                    "description": desc[:200], "matched_topics": sorted(matched)})
     return cands
 
 
