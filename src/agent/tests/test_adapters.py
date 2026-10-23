@@ -222,14 +222,18 @@ def test_data_window_is_not_stretched_by_one_repo_with_old_events(tmp_path):
 
 
 def test_describe_says_which_metrics_are_not_collected(con, tmp_path):
-    # the corpus's export (src/corpus/corpus/metrics_db.py) has releases, but no pushes, merged PRs or PyPI yet
-    assert "repo_daily_metrics.prs_merged" not in describe(con)
+    # the corpus's export (src/corpus/corpus/metrics_db.py) has releases, but no pushes, merged PRs,
+    # PyPI or creation dates yet
+    full = describe(con)
+    assert "repo_daily_metrics.prs_merged" not in full and "repos.created_at" not in full
     path = build_fake_db(tmp_path / "fomo.duckdb")
     with duckdb.connect(str(path)) as c:
         c.execute("DELETE FROM repo_events WHERE type <> 'ReleaseEvent'")
         c.execute("DELETE FROM pypi_daily_downloads")
+        c.execute("UPDATE repo_meta SET created_at = NULL")
         line = next(s for s in describe(c).splitlines() if s.startswith("Not collected"))
-    for name in ("pypi_daily_downloads", "repo_daily_metrics.pushes", "repo_daily_metrics.prs_merged"):
+    for name in ("pypi_daily_downloads", "repo_daily_metrics.pushes", "repo_daily_metrics.prs_merged",
+                 "repos.created_at"):
         assert name in line
     assert "repo_daily_metrics.releases" not in line and "never report them as 0" in line
 

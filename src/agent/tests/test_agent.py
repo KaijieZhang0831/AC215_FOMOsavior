@@ -9,8 +9,8 @@ from datetime import date
 import pytest
 
 from agent import sqlguard
-from agent.baseline import answer
-from agent.evaluate import evaluate, fill_expected, rows_match
+from agent.baseline import Answer, answer
+from agent.evaluate import evaluate, fill_expected, rows_match, score
 
 # fixtures db_path, con and bench live in conftest.py
 
@@ -42,15 +42,37 @@ def test_rows_match_ignores_extra_columns_and_order():
     assert not rows_match([("uv", 10)], gold)
 
 
+def test_ties_and_required_columns():
+    q = {"id": "t", "expected_behavior": "answer",
+         "compare": {"order_matters": True, "ties": "stars", "required_columns": ["repo", "stars"]},
+         "expected_result": {"columns": ["repo", "stars", "forks"], "rows": [["a", 9, 1], ["b", 5, 2], ["c", 5, 3]]}}
+
+    def ok(rows):
+        return score(q, Answer("answer", rows=rows))
+    assert ok([("a", 9), ("c", 5), ("b", 5)])           # b and c tie on stars: either order
+    assert not ok([("b", 5), ("a", 9), ("c", 5)])       # but a has to come first
+    assert ok([("a", 9, 1), ("b", 5, 2), ("c", 5, 3)])  # the optional forks column may be there too
+
+
+def test_unknown_compare_rule_is_an_error_not_ignored(con):
+    bench = {"version": "t", "snapshot_date": "2026-10-15", "questions": [
+        {"id": "x", "category": "c", "question": "q", "expected_behavior": "answer",
+         "gold_sql": "SELECT 1 AS n", "compare": {"key_columns": ["n"]}}]}
+    with pytest.raises(ValueError, match="key_columns"):
+        evaluate(bench, con, agent="gold")
+
+
 # ---------- benchmark pipeline ----------
 
 def test_all_gold_sql_runs_and_gold_agent_scores_100(con, bench):
+    """The pipeline: fill expected results, score, skip disabled items. expected_result comes from
+    the gold SQL itself here, so this cannot show the SQL is right; test_gold_sql.py does that."""
     n = fill_expected(bench, con)
-    assert n == 14  # 19 gold SQL targets, minus 5 in disabled questions
+    assert n == 13  # 19 gold SQL targets, minus 6 in disabled questions
     report = evaluate(bench, con, agent="gold")
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong
-    assert len(report["skipped"]) == 6
+    assert len(report["skipped"]) == 7
     for q in bench["questions"]:  # disabled questions keep SQL that runs, for when their data is collected
         if q.get("disabled") and q.get("gold_sql"):
             sqlguard.run(con, q["gold_sql"])

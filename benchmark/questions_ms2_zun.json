@@ -19,7 +19,7 @@
       "expected_result": "TODO",
       "compare": {
         "order_matters": true,
-        "ties": "any order within tie"
+        "ties": "forks_total"
       },
       "verified_by": []
     },
@@ -34,10 +34,7 @@
       "expected_result": "TODO",
       "compare": {
         "order_matters": false,
-        "key_columns": [
-          "package"
-        ],
-        "ties": "earliest date wins (stated in the question)"
+        "note": "ties on the peak count: the earliest date wins (stated in the question and in the gold SQL)"
       },
       "verified_by": []
     },
@@ -52,9 +49,6 @@
       "expected_result": "TODO",
       "compare": {
         "order_matters": false,
-        "key_columns": [
-          "package"
-        ],
         "float_tolerance": 0.01,
         "note": "before filling expected_result, check every package has all 14 days in both windows: a package with no rows in a window gets NULL and drops out of that window's total"
       },
@@ -71,7 +65,7 @@
       "expected_result": "TODO",
       "compare": {
         "order_matters": true,
-        "ties": "any order within tie",
+        "ties": "downloads_per_star",
         "float_tolerance": 0.01
       },
       "verified_by": []
@@ -85,10 +79,7 @@
       "gold_sql": "SELECT domain, COUNT(*) AS repos, COUNT(*) FILTER (WHERE archived) AS archived_repos, SUM(stars_total) AS total_stars FROM repos GROUP BY domain ORDER BY domain",
       "expected_result": "TODO",
       "compare": {
-        "order_matters": false,
-        "key_columns": [
-          "domain"
-        ]
+        "order_matters": false
       },
       "verified_by": []
     }

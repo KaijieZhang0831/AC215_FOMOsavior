@@ -23,6 +23,13 @@ Contributions so far: the 21 scaffold questions and the agent's scorer (Nick), 5
 (Zun, `questions_ms2_zun.json`; SQL run on synthetic data only), the 43-question reference-answer set (Kaijie). The two formats will be unified once every member has
 added a set; `evaluate.py` already accepts both.
 
+Scoring rules: a gold-SQL item's `compare` can set `order_matters`, `ties` (a column: rows tied on it may come in any
+order), `required_columns` (only these gold columns must appear in the answer; the others are context),
+`float_tolerance` and `note`. Any other key stops the run, so no rule is silently ignored. Every gold SQL in
+`questions_ms2.json` is checked against an answer worked out independently from the synthetic data's rules
+(`src/agent/tests/test_gold_sql.py`); a tie at a `LIMIT` cutoff is not visible in the result, so verifiers check that
+by hand.
+
 Versioning: question files are small text and live in git (`version` and `snapshot_date` inside each file).
 What DVC versions is the data a set was answered on: freeze `data/fomo.duckdb` (`dvc add`) before
 `evaluate --fill-expected`, tag the commit, and record the corpus `data_version` (`data/docs.manifest.json`)
@@ -32,8 +39,8 @@ Open items: `expected_result` in `questions_ms2.json` and `questions_ms2_zun.jso
 snapshot and have two members sign `verified_by`. The metrics database is exported by the corpus (the scaffold
 collector was removed on 2026-10-20): it has stars per day, releases, HN stories and the 30-day hot lists for the
 corpus's 1,800+ projects, but no PyPI downloads and no push / merged-PR events yet, so the PyPI and activity
-questions written against the scaffold currently expect `refuse` or need rewriting against `repo_trends`; the ten that need forks, pushes, merged PRs or PyPI downloads (six in `questions_ms2.json`, four in `questions_ms2_zun.json`) carry a
-`disabled` reason, so `evaluate` skips them (and lists them in the report) until that data is collected. The gold
+questions written against the scaffold currently expect `refuse` or need rewriting against `repo_trends`; the eleven that need data the export does not collect yet (forks, pushes, merged PRs, PyPI downloads, repo creation
+dates; seven in `questions_ms2.json`, four in `questions_ms2_zun.json`) carry a `disabled` reason, so `evaluate` skips them (and lists them in the report) until that data is collected. The gold
 SQL also still filters on the scaffold's two domain names (`rust-database`, `python-packaging`); the corpus files
 repos under its 63 area names (`config/areas.yaml`), so those filters return no rows until the questions are
 rewritten against the areas (e.g. `domain = 'llm-inference'`).

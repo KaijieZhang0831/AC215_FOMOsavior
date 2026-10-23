@@ -13,7 +13,15 @@ Gold-SQL benchmarks (questions_ms2.json) are scored by execution result, not SQL
              one interpretation's expected_result)
   refuse  -> behavior == refuse
 Row matching ignores column names/order and allows extra columns: a predicted row
-matches a gold row if it contains all of the gold row's values.
+matches a gold row if it contains all of the gold row's values. A question's `compare`
+rules (COMPARE_KEYS; any other key is an error, so no rule is silently ignored):
+  order_matters     rows must come in the gold order
+  float_tolerance   e.g. 0.01 -> floats compared to 2 decimals (the default)
+  ties              a column of expected_result (or a list): with order_matters, rows tied on
+                    it may come in any order among themselves. A tie at a LIMIT cutoff is not
+                    visible in the result; whoever verifies the item has to check it.
+  required_columns  only these gold columns must appear in the answer; the others are context
+  note              free text for people
 """
 from __future__ import annotations
 
@@ -22,6 +30,7 @@ import math
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from itertools import groupby
 from pathlib import Path
 
 from . import rubric, sqlguard, workflow
@@ -55,11 +64,8 @@ def _covers(pred_row, gold_row, digits) -> bool:
     return not (Counter(_norm(v, digits) for v in gold_row) - Counter(_norm(v, digits) for v in pred_row))
 
 
-def rows_match(pred: list, gold: list, order_matters: bool = False, digits: int = 2) -> bool:
-    if len(pred) != len(gold):
-        return False
-    if order_matters:
-        return all(_covers(p, g, digits) for p, g in zip(pred, gold))
+def _match_set(pred: list, gold: list, digits: int) -> bool:
+    """Each gold row is covered by a different predicted row, in any order."""
     unused = list(range(len(pred)))
     for g in gold:
         hit = next((i for i in unused if _covers(pred[i], g, digits)), None)
@@ -67,6 +73,52 @@ def rows_match(pred: list, gold: list, order_matters: bool = False, digits: int 
             return False
         unused.remove(hit)
     return True
+
+
+def rows_match(pred: list, gold: list, order_matters: bool = False, digits: int = 2,
+               tie_groups: list[int] | None = None) -> bool:
+    """tie_groups: with order_matters, the sizes of the consecutive runs of gold rows that tie,
+    which may come in any order among themselves (default: every row on its own)."""
+    if len(pred) != len(gold):
+        return False
+    if not order_matters:
+        return _match_set(pred, gold, digits)
+    pos = 0
+    for size in tie_groups or [1] * len(gold):
+        if not _match_set(pred[pos:pos + size], gold[pos:pos + size], digits):
+            return False
+        pos += size
+    return True
+
+
+COMPARE_KEYS = {"order_matters", "float_tolerance", "ties", "required_columns", "note"}
+
+
+def check_compare(bench: dict) -> None:
+    """Fail fast on compare rules the scorer does not implement, instead of ignoring them."""
+    bad = [f"{q['id']} {sorted(set(q.get('compare') or {}) - COMPARE_KEYS)}"
+           for q in bench["questions"] if set(q.get("compare") or {}) - COMPARE_KEYS]
+    if bad:
+        raise ValueError(f"unknown compare rules (supported: {', '.join(sorted(COMPARE_KEYS))}): {'; '.join(bad)}")
+
+
+def _apply_compare(q: dict, gold: list, digits: int) -> tuple[list, list[int] | None]:
+    """compare.ties -> tie groups; compare.required_columns -> gold rows cut to those columns."""
+    cmp, columns = q.get("compare", {}), q["expected_result"].get("columns", [])
+
+    def index(name: str) -> int:
+        if name not in columns:
+            raise ValueError(f"{q['id']}: compare names column {name!r}, not in expected_result {columns}")
+        return columns.index(name)
+
+    groups = None
+    if cmp.get("ties"):
+        tied = [index(c) for c in ([cmp["ties"]] if isinstance(cmp["ties"], str) else cmp["ties"])]
+        groups = [len(list(run)) for _, run in groupby(gold, key=lambda r: [_norm(r[i], digits) for i in tied])]
+    if cmp.get("required_columns"):
+        keep = [index(c) for c in cmp["required_columns"]]
+        gold = [[r[i] for i in keep] for r in gold]
+    return gold, groups
 
 
 def _expected_rows(exp):
@@ -90,7 +142,9 @@ def score(q: dict, a: Answer) -> bool | None:
         return None
     cmp = q.get("compare", {})
     digits = round(-math.log10(cmp["float_tolerance"])) if "float_tolerance" in cmp else 2
-    return a.behavior in ANSWERING and not a.error and rows_match(a.rows, gold, cmp.get("order_matters", False), digits)
+    gold, groups = _apply_compare(q, gold, digits)
+    return (a.behavior in ANSWERING and not a.error
+            and rows_match(a.rows, gold, cmp.get("order_matters", False), digits, groups))
 
 
 # ---------- commands ----------
@@ -143,6 +197,8 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
     is_rubric = rubric.is_rubric(bench)
     if is_rubric and agent == "gold":
         raise ValueError("--agent gold needs a gold-SQL benchmark; rubric benchmarks have no gold_sql")
+    if not is_rubric:
+        check_compare(bench)
     # gold-SQL benchmarks store "today"; rubric ones store as_of, the last day of data
     today = date.fromisoformat(bench["snapshot_date"]) + timedelta(days=1 if is_rubric else 0)
     per_cat = defaultdict(lambda: Counter())

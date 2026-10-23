@@ -37,13 +37,17 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
         parts.append(f"- {name}({col_s})\n  {doc}")
         if con.execute(f"SELECT 1 FROM {name} LIMIT 1").fetchone() is None:
             missing.append(name)
+            continue
+        # a column with no value in any row, e.g. repos.created_at in the corpus export
+        counts = con.execute("SELECT " + ", ".join(f'count("{c}")' for c, _ in cols) + f" FROM {name}").fetchone()
+        missing += [f"{name}.{c}" for (c, _), n in zip(cols, counts) if n == 0]
     if "repo_daily_metrics" in present and "repo_daily_metrics" not in missing:
         seen = con.execute("SELECT " + ", ".join(f"bool_or({c} <> 0)" for c in METRIC_COLUMNS) +
                            " FROM repo_daily_metrics").fetchone()
         missing += [f"repo_daily_metrics.{c}" for c, s in zip(METRIC_COLUMNS, seen) if not s]
-    # a metric the data source does not collect (yet) would otherwise read as 0 or "no rows"
+    # a metric the data source does not collect (yet) would otherwise read as 0, NULL or "no rows"
     if missing:
-        parts.append("Not collected in this database (no rows, or 0 on every row): " + ", ".join(missing) +
+        parts.append("Not collected in this database (no rows, or NULL or 0 on every row): " + ", ".join(missing) +
                      ". Refuse questions that need them and say they are not collected; never report them as 0.")
     # domains come from the data (the corpus's areas), not from code
     domains = [r[0] for r in con.execute("SELECT DISTINCT domain FROM repos ORDER BY 1").fetchall()]
