@@ -39,7 +39,8 @@ def preflight(con, client: Client, areas: list[Area], db_path: Path, min_points:
     out.append(Check("config.topics", not bad, f"areas without topics: {bad}" if bad else ""))
     bad_seeds = [s for a in areas for s in a.seeds if not NAME_RE.match(s)]
     out.append(Check("config.seeds", not bad_seeds, f"seeds must be owner/name: {bad_seeds}" if bad_seeds else ""))
-    out.append(Check("env.github_token", client.has_token, "no token in .env (GITHUB_TOKEN) or secrets/github_token: 60 requests/hour is not enough"))
+    out.append(Check("env.github_token", client.has_token, "token found (value not logged)" if client.has_token else
+                     "no token in .env (GITHUB_TOKEN) or secrets/github_token: 60 requests/hour is not enough"))
     rl = client.rate_limit()
     if rl is None:
         out.append(Check("api.github", False, "GET /rate_limit failed"))

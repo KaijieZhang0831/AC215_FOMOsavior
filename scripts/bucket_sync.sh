@@ -41,7 +41,9 @@ push() {
   local stage; stage="$(mktemp -d)"
   cp "$man" "$stage/docs.manifest.json"                       # freeze the manifest first: it names the version
   local v; v="$(field "$stage/docs.manifest.json" data_version)"
-  [ -n "$v" ] || v="$(sha256sum "$stage/docs.manifest.json" | cut -c1-16)"
+  if [ -z "$v" ]; then   # the daemon also publishes every 15 min while it fetches; only a finished cycle has a version
+    log "manifest has no data_version (a mid-cycle publish): not a release, skipped"; rm -rf "$stage"; return 0
+  fi
   if "$GCLOUD" storage ls "$SERVE/$v/docs.manifest.json" >/dev/null 2>&1; then
     log "version $v already in $SERVE"; rm -rf "$stage"; return 0
   fi
