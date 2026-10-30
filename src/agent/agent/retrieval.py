@@ -20,6 +20,7 @@ as they are.
 """
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import os
@@ -134,14 +135,20 @@ class FakeRetriever(KeywordRetriever):
 class CorpusRetriever(KeywordRetriever):
     """Keyword search over the documents the corpus daemon publishes (src/corpus/corpus/publish.py).
 
-    Reads the published docs.jsonl, never the corpus database, as the corpus README asks.
+    Reads the published docs.jsonl, never the corpus database, as the corpus README asks. The
+    bucket copy is docs.jsonl.gz (agent/fetch_data.py); it is read compressed, because a Cloud Run
+    container's files live in memory.
     """
 
     def __init__(self, corpus_dir: Path | str = "data"):
-        path = Path(corpus_dir) / "docs.jsonl"
-        if not path.exists():
+        plain, packed = Path(corpus_dir) / "docs.jsonl", Path(corpus_dir) / "docs.jsonl.gz"
+        if plain.exists():
+            f = open(plain, encoding="utf-8")
+        elif packed.exists():
+            f = gzip.open(packed, "rt", encoding="utf-8")
+        else:
             raise FileNotFoundError(f"no docs.jsonl in {corpus_dir}: run the corpus daemon first")
-        with open(path, encoding="utf-8") as f:
+        with f:
             super().__init__([to_chunk(json.loads(line)) for line in f if line.strip()], name="corpus")
 
 

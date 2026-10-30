@@ -1,0 +1,9 @@
+# What `gcloud builds submit src/agent` leaves out (scripts/deploy_cloudrun.sh): the image needs only
+# pyproject.toml, uv.lock and agent/.
+.venv/
+.pytest_cache/
+.hypothesis/
+__pycache__/
+tests/
+evidence/
+examples/

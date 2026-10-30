@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.1",
     "fastapi>=0.115",
+    "google-cloud-storage>=2.18",   # serve on Cloud Run: fetch the published data (agent/fetch_data.py)
     "google-genai>=1.0",
     "pydantic>=2.7",
     "pyyaml>=6.0",
@@ -20,6 +21,9 @@ compare = [
 dev = [
     "httpx2>=2.13.1",
     "pytest>=8",
+]
+tracking = [   # `agent evaluate --wandb` (agent/tracking.py)
+    "wandb>=0.19",
 ]
 
 [build-system]

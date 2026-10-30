@@ -17,6 +17,8 @@ data/*
 # benchmark run outputs
 benchmark/results/*
 !benchmark/results/.gitkeep
+# local Weights & Biases run folders (the runs themselves live on wandb.ai)
+wandb/
 
 # python
 __pycache__/

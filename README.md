@@ -155,6 +155,75 @@ docker compose ps                                                               
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
 ```
 
+## Deploy to Cloud Run (Milestone 3)
+
+`agent-api` and the `frontend` also run on Cloud Run as two public services; the corpus daemon stays on the
+pipeline VM. Cloud Run has no `data/` mount, so at startup `agent serve` downloads the newest published version
+(`fomo.duckdb`, `docs.jsonl.gz`, `hot.json`) from `gs://fomosavior-dvc-508704/serving/` (`FOMO_DATA_BUCKET`,
+[`src/agent/agent/fetch_data.py`](src/agent/agent/fetch_data.py)). It runs as its own service account through
+Application Default Credentials (Vertex AI user, bucket reader): no key file anywhere.
+
+```bash
+scripts/deploy_cloudrun.sh setup     # once: enable APIs, create the image repository and the service account
+scripts/deploy_cloudrun.sh deploy    # build both images (Cloud Build, tagged with the git commit) and deploy;
+                                     # run it again to redeploy after a code change
+scripts/deploy_cloudrun.sh refresh   # new agent-api revision, which downloads the newest data version
+scripts/deploy_cloudrun.sh urls      # the two service URLs
+```
+
+Settings (in the script): region `us-east1`; agent-api 2 GiB, 0 to 1 instances (conversation memory lives in the
+process, and one instance caps Gemini cost; a cold start downloads the latest data); the frontend is built with the
+agent-api URL baked in ([`src/frontend/cloudbuild.yaml`](src/frontend/cloudbuild.yaml)), and agent-api only allows
+that page's origin (`FOMO_CORS_ORIGINS`).
+
+**API.** Endpoints ([`src/agent/agent/api.py`](src/agent/agent/api.py); schemas at `<url>/docs`, sample responses in
+[`src/agent/examples/`](src/agent/examples/)):
+
+| endpoint | input | output |
+|---|---|---|
+| `POST /ask` | `{"question": "...", "session_id": "optional, from the last response"}` | `AgentResponse`: `behavior` (answer / partial / clarify / refuse / error), `answer`, `definition`, `sql`, `table`, `sources`, `data_window`, `trace` (time per step) |
+| `GET /health` | – | provider, model, retriever, database status |
+| `DELETE /sessions/{id}` | – | forgets a conversation |
+
+```bash
+API=$(gcloud run services describe fomo-agent-api --region us-east1 --format 'value(status.url)')
+curl -s "$API/health"
+curl -s -X POST "$API/ask" -H 'Content-Type: application/json' \
+  -d '{"question": "Which rl-embodied projects gained the most stars in the last 30 days?"}'
+```
+
+Tests: `src/agent/tests/test_api.py` (endpoints, sessions, error responses) and
+[`test_serving.py`](src/agent/tests/test_serving.py) (log entries, data download), offline with the fake LLM.
+
+## Monitoring
+
+Every `POST /ask` writes one log entry. On Cloud Run it is a JSON line that Cloud Logging stores as `jsonPayload`
+([`src/agent/agent/logs.py`](src/agent/agent/logs.py)); locally it is a text line with the same summary.
+
+| field | meaning |
+|---|---|
+| `behavior` | answer / partial / clarify / refuse / error |
+| `latency_ms`, `steps_ms` | total time and time per step: `retrieve`, `schema`, `plan`, `query`, `retry`, `answer` |
+| `llm_calls`, `sql_attempts`, `retrieved` | Gemini calls, SQL tries, documents retrieved |
+| `error`, `answer_error`, `retrieval_error` | why the request failed or was degraded |
+| `data_version`, `model`, `session_id`, `question_chars` | which data and model answered (the question text itself is not logged) |
+
+Severity: `ERROR` when the agent failed, `WARNING` when the answer step or retrieval failed but a result was still
+returned, `INFO` otherwise. Startup logs record the data version that was downloaded (`event: fetch_data`).
+
+Where to look: Cloud Console → Logging → Logs Explorer, or from a terminal:
+
+```bash
+F='resource.type="cloud_run_revision" AND resource.labels.service_name="fomo-agent-api" AND jsonPayload.event="ask"'
+gcloud logging read "$F" --limit 20                                   # latest requests
+gcloud logging read "$F AND severity>=ERROR" --limit 20               # failures only
+gcloud logging read "$F AND jsonPayload.latency_ms>30000" --limit 20  # slow answers
+gcloud logging metrics create agent_ask_errors --description "agent-api requests that failed" \
+  --log-filter "$F AND severity>=ERROR"                               # a counter to chart or alert on
+```
+
+Cloud Run's own metrics (requests, latency, instance count, memory) are on the service's Metrics tab.
+
 ## Benchmark
 
 Question sets, formats, scoring and versioning: [`benchmark/README.md`](benchmark/README.md). The gold-SQL sets are
@@ -174,6 +243,25 @@ docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zu
 docker compose run --rm agent evaluate
 docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zun.json
 ```
+
+## Fine-tuning and experiment tracking (Milestone 3)
+
+[`src/training/`](src/training/README.md) fine-tunes Gemini on Vertex AI for the answer-writing behaviour.
+`python -m training split` freezes a train / validation / test split of every benchmark question
+([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json): the team's hand-made sets are always test;
+the 500-item agent-written set is split 70 / 10 / 20 by project, so no project is in both train and test).
+`python -m training build` writes the Vertex tuning JSONL from the train and validation splits (366 + 51
+examples), and `python -m training tune` uploads them, runs the tuning job and logs it to Weights & Biases.
+
+Both training and evaluation log to one W&B project (`$WANDB_PROJECT`, default `fomosavior`):
+
+| run | command | logged |
+|---|---|---|
+| train | `uv run --project src/training python -m training tune` | hyperparameters, split version and data hashes, data artifact, job state, tuned model, loss curves from Vertex |
+| eval | `uv run --project src/agent --group tracking python -m agent evaluate --bench <file> --agent workflow --split test --wandb` | accuracy overall, per behaviour and per category; rubric coverage and red flags with `--judge`; one table row per question |
+
+Report scores on `--split test` only: the train and validation questions are what the model was tuned on.
+`WANDB_API_KEY` logs in; `WANDB_MODE=offline` keeps a run on disk; `tune --dry-run` makes no GCP calls.
 
 ## Tests
 

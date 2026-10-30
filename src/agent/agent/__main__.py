@@ -10,10 +10,13 @@
   python -m agent fake-db [--out data/fake.duckdb]   synthetic snapshot for offline work
 
 Config comes from the environment: FOMO_DB_PATH, FOMO_LLM, FOMO_RETRIEVER (see README).
+`serve` also reads FOMO_DATA_BUCKET (download the latest data first, agent/fetch_data.py),
+FOMO_LOG_FORMAT (json | text, agent/logs.py) and PORT (Cloud Run).
 """
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from contextlib import closing
 from datetime import date, timedelta
@@ -87,13 +90,18 @@ def cmd_chat(_args) -> int:
 
 
 def cmd_serve(args) -> int:
-    import logging
-
     import uvicorn
 
+    from . import logs
     from .api import create_app
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
-    uvicorn.run(create_app(), host=args.host, port=args.port)
+    use_json = logs.setup()
+    bucket = os.environ.get("FOMO_DATA_BUCKET")
+    if bucket:   # Cloud Run: no mounted data/, so copy the newest published version first
+        from .fetch_data import fetch
+        fetch(bucket, sqlguard.DB_PATH, os.environ.get("FOMO_CORPUS_DIR") or "data")
+    # with JSON logs, uvicorn's own loggers (startup, access) go through the same JSON handler
+    extra = {"log_config": None} if use_json else {}
+    uvicorn.run(create_app(), host=args.host, port=args.port, **extra)   # create_app loads the fetched files
     return 0
 
 
@@ -121,7 +129,7 @@ def main(argv=None) -> int:
     sub.add_parser("chat").set_defaults(fn=cmd_chat)
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
-    s.add_argument("--port", type=int, default=8000)
+    s.add_argument("--port", type=int, default=int(os.environ.get("PORT", 8000)))   # Cloud Run sets PORT
     s.set_defaults(fn=cmd_serve)
     e = sub.add_parser("evaluate")
     e.add_argument("--fill-expected", action="store_true")
@@ -129,6 +137,10 @@ def main(argv=None) -> int:
     e.add_argument("--agent", choices=["baseline", "workflow", "gold"], default="baseline")
     e.add_argument("--bench", help="benchmark file (default benchmark/record/questions_ms2.json)")
     e.add_argument("--judge", action="store_true", help="rubric benchmarks: grade answers with the LLM")
+    e.add_argument("--split", choices=["train", "validation", "test"],
+                   help="only this split of benchmark/splits/split_v1.json (report scores on test)")
+    e.add_argument("--split-file", help="split file (default benchmark/splits/split_v1.json)")
+    e.add_argument("--wandb", action="store_true", help="log the scores to Weights & Biases (needs --group tracking)")
     e.set_defaults(fn=evaluate.main)
     c = sub.add_parser("compare", help="agent vs plain LLMs + latency per step (needs the compare group)")
     c.add_argument("--plain", help="comma-separated: gemini,claude,openai (default: all three)")

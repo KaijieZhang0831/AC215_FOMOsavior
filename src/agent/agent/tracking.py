@@ -1,0 +1,54 @@
+"""Weights & Biases logging for benchmark runs: `agent evaluate --wandb`.
+
+One W&B run per evaluation (job_type "eval", project $WANDB_PROJECT, default "fomosavior"), in the same
+project as the fine-tuning runs of src/training, so a tuned model's scores sit next to the base model's:
+
+  config   benchmark file and version, agent (workflow / baseline / gold), LLM provider and model,
+           split (e.g. test of split_v1), the data version of the database it ran on
+  summary  accuracy overall, per expected behaviour (answer / partial / clarify / refuse) and per category;
+           for rubric benchmarks graded with --judge, coverage of must_address and red flags hit
+  table    one row per question: expected vs got, result, error
+
+Needs the optional dependency group: `uv run --group tracking python -m agent evaluate ... --wandb`.
+WANDB_API_KEY logs in; WANDB_MODE=offline keeps the run on disk.
+"""
+from __future__ import annotations
+
+import os
+from collections import Counter, defaultdict
+
+
+def summarize(report: dict) -> dict:
+    """Accuracy numbers from an evaluate() report (correct / (correct + wrong); unlabeled items excluded)."""
+    def acc(c: Counter):
+        scored = c["correct"] + c["wrong"]
+        return round(c["correct"] / scored, 4) if scored else None
+
+    total, by_behaviour, by_category = Counter(), defaultdict(Counter), defaultdict(Counter)
+    for it in report["items"]:
+        total[it["result"]] += 1
+        by_behaviour[it["expected"]][it["result"]] += 1
+        by_category[it["category"]][it["result"]] += 1
+    out = {"accuracy": acc(total), "n_items": len(report["items"]), "n_correct": total["correct"],
+           "n_wrong": total["wrong"], "n_unlabeled": total["unlabeled"], "n_skipped": len(report.get("skipped") or [])}
+    out.update({f"accuracy/behaviour/{b}": acc(c) for b, c in by_behaviour.items()})
+    out.update({f"accuracy/category/{k}": acc(c) for k, c in by_category.items()})
+    if report.get("rubric"):
+        judged = sum(v["judged"] for v in report["rubric"].values())
+        if judged:
+            out["rubric/coverage"] = round(sum(v["coverage"] * v["judged"] for v in report["rubric"].values()) / judged, 4)
+            out["rubric/red_flags"] = sum(v["red_flags"] for v in report["rubric"].values())
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def log_eval(report: dict, config: dict) -> str | None:
+    import wandb
+    run = wandb.init(project=os.environ.get("WANDB_PROJECT", "fomosavior"), entity=os.environ.get("WANDB_ENTITY"),
+                     job_type="eval", config=config,
+                     name=f"eval-{config.get('benchmark_file', 'bench')}-{config.get('agent')}-{config.get('split') or 'all'}")
+    run.summary.update(summarize(report))
+    cols = ["id", "category", "expected", "got", "result", "error"]
+    run.log({"items": wandb.Table(columns=cols, data=[[it.get(c) for c in cols] for it in report["items"]])})
+    url = run.url
+    run.finish()
+    return url

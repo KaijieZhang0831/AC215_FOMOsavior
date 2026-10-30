@@ -8,7 +8,8 @@
 Agent-level problems (no LLM credentials, SQL that keeps failing, missing database)
 come back as 200 with behavior "error", so the frontend handles one response shape.
 The database is opened read-only per request and closed again, so the corpus can
-swap in a new export between requests.
+swap in a new export between requests. Every /ask writes one log entry with the
+behaviour, time per step and any error (request_fields; JSON on Cloud Run, see logs.py).
 """
 from __future__ import annotations
 
@@ -27,6 +28,35 @@ from .memory import SessionMemory
 from .retrieval import Retriever, get_retriever
 
 log = logging.getLogger("agent.api")
+
+
+def data_version(con: duckdb.DuckDBPyConnection) -> str | None:
+    """The corpus data version the metrics database was exported from (None for databases without it)."""
+    try:
+        row = con.execute("SELECT data_version FROM export_meta LIMIT 1").fetchone()
+    except duckdb.Error:
+        return None
+    return row[0] if row else None
+
+
+def request_level(resp: AgentResponse) -> int:
+    """ERROR when the agent failed, WARNING when it answered in a degraded way, INFO otherwise."""
+    if resp.behavior == "error":
+        return logging.ERROR
+    if resp.trace.answer_error or resp.trace.retrieval_error:
+        return logging.WARNING
+    return logging.INFO
+
+
+def request_fields(req: AskRequest, resp: AgentResponse, version: str | None) -> dict:
+    """One structured log entry per /ask (jsonPayload on Cloud Logging). The question text is not
+    logged, only its length, so nothing a user types ends up in the logs."""
+    t = resp.trace
+    return {"event": "ask", "session_id": resp.session_id, "behavior": resp.behavior,
+            "latency_ms": t.latency_ms, "steps_ms": t.steps_ms, "llm_calls": t.llm_calls,
+            "sql_attempts": t.sql_attempts, "retrieved": len(t.retrieved_ids), "model": t.model,
+            "data_version": version, "question_chars": len(req.question),
+            "error": resp.error, "answer_error": t.answer_error, "retrieval_error": t.retrieval_error}
 
 
 def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = None,
@@ -53,15 +83,19 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
         try:
             con = sqlguard.connect_readonly(db_path)
         except duckdb.Error as e:
+            log.error("ask database unavailable: %s", e,
+                      extra={"fields": {"event": "ask", "behavior": "error", "error": f"database: {e}"}})
             return AgentResponse(session_id=req.session_id or "", question=req.question, behavior="error",
                                  answer="The database is not available right now.", error=f"database: {e}")
         with closing(con):
             resp = workflow.run(req.question, con, llm=llm, retriever=retriever, memory=memory,
                                 session_id=req.session_id, today=workflow.today_from_env(), model=model)
+            version = data_version(con)
         problems = "".join(f" {k}={v!r}" for k, v in (("error", resp.error),
                                                          ("answer_error", resp.trace.answer_error)) if v)
-        log.info("ask session=%s behavior=%s total_ms=%d steps_ms=%s%s", resp.session_id, resp.behavior,
-                 resp.trace.latency_ms, resp.trace.steps_ms, problems)
+        log.log(request_level(resp), "ask session=%s behavior=%s total_ms=%d steps_ms=%s%s", resp.session_id,
+                resp.behavior, resp.trace.latency_ms, resp.trace.steps_ms, problems,
+                extra={"fields": request_fields(req, resp, version)})
         return resp
 
     @app.delete("/sessions/{session_id}")

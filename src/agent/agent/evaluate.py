@@ -6,6 +6,9 @@
   python -m agent evaluate --agent gold         sanity check: gold SQL as the "agent" (answer items -> 100%)
   python -m agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow [--judge]
                                                 rubric benchmark, see rubric.py
+  ... --split test                              only the questions benchmark/splits/split_v1.json puts in test
+                                                (report on this after fine-tuning: train/validation were tuned on)
+  ... --wandb                                   also log the scores to Weights & Biases (tracking.py)
 
 Gold-SQL benchmarks (questions_ms2.json) are scored by execution result, not SQL text:
   answer  -> behavior answer (or partial) AND result rows match expected_result
@@ -42,6 +45,21 @@ ANSWERING = workflow.ANSWERING
 
 BENCH = Path("benchmark/record/questions_ms2.json")
 RESULTS = Path("benchmark/results")
+SPLITS = Path("benchmark/splits/split_v1.json")   # written by src/training (`python -m training split`)
+
+
+def select_split(bench: dict, split_file: Path, split: str) -> dict:
+    """Keep only the questions the frozen split assigns to `split` (ids it does not list are dropped)."""
+    assignments = json.loads(split_file.read_text(encoding="utf-8"))["assignments"]
+    return {**bench, "questions": [q for q in bench["questions"] if assignments.get(q["id"]) == split]}
+
+
+def db_data_version(con) -> str | None:
+    try:
+        row = con.execute("SELECT data_version FROM export_meta LIMIT 1").fetchone()
+        return row[0] if row else None
+    except Exception:  # noqa: BLE001 - databases without export_meta (fake snapshots)
+        return None
 
 
 # ---------- matching ----------
@@ -267,12 +285,25 @@ def main(args) -> int:
             print("--judge needs a real LLM (FOMO_LLM=vertex or gemini); the fake LLM can't grade")
             return 1
         judge_llm = get_llm()
+    split = getattr(args, "split", None)
+    if split:
+        split_file = Path(getattr(args, "split_file", None) or SPLITS)
+        bench = select_split(bench, split_file, split)
+        print(f"{split} split of {split_file.name}: {len(bench['questions'])} questions")
     con = sqlguard.connect_readonly()
     retriever = get_retriever() if args.agent == "workflow" else None
     report = evaluate(bench, con, agent=args.agent, retriever=retriever, judge_llm=judge_llm)
+    report["split"] = split
     RESULTS.mkdir(parents=True, exist_ok=True)
-    out = RESULTS / f"{path.stem}_{args.agent}_{datetime.now():%Y%m%d_%H%M%S}.json"
+    out = RESULTS / f"{path.stem}_{args.agent}{f'_{split}' if split else ''}_{datetime.now():%Y%m%d_%H%M%S}.json"
     out.write_text(json.dumps(report, indent=2, default=str) + "\n")
     print_report(report)
     print(f"\ndetails: {out}")
+    if getattr(args, "wandb", False):
+        from .tracking import log_eval
+        url = log_eval(report, {"benchmark_file": path.name, "benchmark_version": bench.get("version"),
+                                "agent": args.agent, "llm": provider_name(), "model": model_name(),
+                                "split": split, "judge": judge_llm is not None,
+                                "data_version": db_data_version(con), "report_file": out.name})
+        print(f"W&B: {url}")
     return 0
