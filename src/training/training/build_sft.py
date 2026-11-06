@@ -9,8 +9,8 @@ context documents, the partial-answer note) and the model turn is the JSON reply
                   {"role": "model", "parts": [{"text": "{\"answer\": \"...\"}"}]}]}
 
 Sources:
-  1. benchmark/record/questions_ms3_generated.json, answer and partial items in the train and validation splits.
-     The result rows are the item's evidence SQL re-run on the frozen snapshot (benchmark/evidence/, written by
+  1. benchmark/questions/questions_ms3.json, answer and partial items in the train and validation splits.
+     The result rows are the item's evidence SQL re-run on the frozen snapshot (benchmark/query_results/, written by
      `python -m training evidence`); the reviewed reference answer is the reply. An item is left out if a
      result does not match the benchmark's hash, or if one of its key facts is not in the prompt (e.g. beyond
      the 30 rows the prompt shows), since the model would learn to state numbers it was not given.
@@ -35,8 +35,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
-KCC_FILE = "questions_ms3_generated.json"
-EVIDENCE = "benchmark/evidence/ms3_generated_results.json"   # training/evidence.py
+KCC_FILE = "questions_ms3.json"
+EVIDENCE = "benchmark/query_results/ms3_query_results.json"   # training/evidence.py
 WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -201,7 +201,7 @@ def sha256(path: Path) -> str:
 
 
 def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = None) -> dict:
-    record = root / "benchmark/record"
+    record = root / "benchmark/questions"
     evidence = json.loads((root / EVIDENCE).read_text(encoding="utf-8"))
     test_texts = set()
     for path in record.glob("questions_*.json"):

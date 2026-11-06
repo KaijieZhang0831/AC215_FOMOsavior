@@ -26,3 +26,17 @@ def test_select_split_keeps_only_that_split(tmp_path):
     bench = {"version": "v", "questions": [{"id": "q1"}, {"id": "q2"}, {"id": "q3"}]}
     assert [q["id"] for q in select_split(bench, f, "test")["questions"]] == ["q1"]
     assert select_split(bench, f, "test")["version"] == "v"
+
+
+def test_failed_judgments_and_agent_errors_are_counted_not_dropped():
+    from agent.rubric import summarize as rubric_summary
+    items = [{"category": "hot", "got": "answer", "judge": {"coverage": 0.5, "red_flags_hit": 0}},
+             {"category": "hot", "got": "error", "judge": {"error": "ClientError: 403"}},
+             {"category": "limits", "got": "error", "judge": {"error": "judge did not return JSON"}}]
+    r = rubric_summary(items)
+    assert r["hot"] == {"judged": 1, "failed": 1, "coverage": 0.5, "red_flags": 0}
+    assert r["limits"]["coverage"] is None and r["limits"]["failed"] == 1
+    report = {"items": [{**it, "id": str(i), "expected": "answer", "result": "wrong"} for i, it in enumerate(items)],
+              "rubric": r}
+    s = summarize(report)
+    assert s["rubric/judge_failed"] == 2 and s["n_agent_errors"] == 2 and s["rubric/coverage"] == 0.5

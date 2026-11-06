@@ -72,15 +72,21 @@ def judge(q: dict, behavior: str, answer_text: str, llm: Callable[[str], str]) -
 
 
 def summarize(items: list[dict]) -> dict:
-    """Per category: mean coverage and total red flags over the judged items."""
+    """Per category: mean coverage and total red flags over the judged items, and how many items the judge
+    failed to grade. The judge is an LLM call that can fail (quota, outage, no JSON); a failed grading is
+    counted, not dropped, so a run with many failures cannot pass for a run on fewer items."""
     out: dict[str, dict] = {}
     for it in items:
-        j = it.get("judge") or {}
-        if j.get("coverage") is None:
+        j = it.get("judge")
+        if not j:
             continue
-        s = out.setdefault(it["category"], {"judged": 0, "coverage_sum": 0.0, "red_flags": 0})
-        s["judged"] += 1
-        s["coverage_sum"] += j["coverage"]
-        s["red_flags"] += j["red_flags_hit"]
-    return {c: {"judged": s["judged"], "coverage": round(s["coverage_sum"] / s["judged"], 3),
+        s = out.setdefault(it["category"], {"judged": 0, "failed": 0, "coverage_sum": 0.0, "red_flags": 0})
+        if j.get("error"):
+            s["failed"] += 1
+        elif j.get("coverage") is not None:   # None: the item has no must-address points
+            s["judged"] += 1
+            s["coverage_sum"] += j["coverage"]
+            s["red_flags"] += j["red_flags_hit"]
+    return {c: {"judged": s["judged"], "failed": s["failed"],
+                "coverage": round(s["coverage_sum"] / s["judged"], 3) if s["judged"] else None,
                 "red_flags": s["red_flags"]} for c, s in out.items()}

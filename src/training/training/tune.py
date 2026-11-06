@@ -2,32 +2,31 @@
 
     python -m training tune --dry-run                    check files and config, log to W&B offline, no GCP calls
     python -m training tune                              upload, start the job, wait, log the result
-    python -m training tune --base-model gemini-2.5-flash --epochs 3 --lr-multiplier 1.0 --adapter-size 4
+    python -m training tune --base-model gemini-3.5-flash --epochs 3 --lr-multiplier 1.0 --adapter-size 4
     ... --endpoint-out PATH                              also write the tuned model's endpoint there (pipeline)
 
 What goes to W&B (project $WANDB_PROJECT, default "fomosavior", job_type "train"):
   config    base model, hyperparameters, split version, example counts, sha256 of each data file,
             the training image and the code version (its tag) the run used
   artifact  the training and validation files themselves (type "dataset"); the full Vertex job record
-            (type "job"); the raw metric files Vertex wrote (type "metrics")
+            (type "tuning-record"); the loss curves as Vertex recorded them (type "metrics")
   history   two x-axes, so neither series is dropped: `job/minute` (job state every minute while it runs)
-            and `vertex/step` (the loss/metric rows Vertex writes to the job's gcs_metrics_uri, read every
-            minute while it runs and once more at the end, each row logged once)
+            and `vertex/step` (training and validation loss per step, read every minute from the Vertex
+            TensorBoard behind the job's experiment, and once more at the end; each value logged once)
   summary   tuned model and endpoint, Vertex's tuning_data_stats, final state, wall time, console link
 
 The same record is also written to disk next to the tuning files, as <gcs-prefix>/<run>/tuning_record.json:
 the config, the job as Vertex returned it at the start and at the end, and every state change with its time.
 It stays in the bucket even without W&B.
 
-The base model must be one Vertex can tune. The agent itself runs gemini-3.8-flash, which is not tunable;
-gemini-2.5-flash is the default here because it supports both supervised and preference (DPO-style)
-tuning, so the later preference run starts from the same model. Credentials: Application Default
-Credentials (your gcloud login, or a service account on Vertex AI); WANDB_API_KEY for W&B.
+The base model must be one Vertex can tune. The agent itself runs gemini-3.8-flash, which is not tunable.
+gemini-3.5-flash is the default: the strongest model Vertex can tune that is still supported (to May 2027 or
+later; the 2.5 models retired on 2026-10-20), and it also supports reinforcement learning fine-tuning and
+tuning checkpoints for a later run. It is tuned and served in the `us` multi-region. Credentials:
+Application Default Credentials (your gcloud login, or a service account on Vertex AI); WANDB_API_KEY for W&B.
 """
 from __future__ import annotations
 
-import csv
-import io
 import json
 import os
 import time
@@ -64,56 +63,50 @@ def upload(paths: list[Path], gcs_prefix: str, project: str | None) -> dict[str,
     return uris
 
 
-def metric_rows(text: str) -> list[dict]:
-    """Rows from a metrics file in JSONL, JSON or CSV form; keeps numeric fields only."""
-    rows = []
-    stripped = text.strip()
-    if not stripped:
-        return rows
-    try:
-        data = json.loads(stripped)
-        rows = data if isinstance(data, list) else [data]
-    except ValueError:
-        try:
-            rows = [json.loads(line) for line in stripped.splitlines() if line.strip()]
-        except ValueError:
-            rows = list(csv.DictReader(io.StringIO(stripped)))
-    out = []
-    for r in rows:
-        if not isinstance(r, dict):
-            continue
-        num = {}
-        for k, v in r.items():
-            try:
-                num[k] = float(v)
-            except (TypeError, ValueError):
+def new_series_points(series: dict[str, list[tuple[int, float]]], seen: set) -> list[dict]:
+    """W&B points for the curve values not logged yet, one point per training step with every curve's value at
+    that step. series maps a curve name (train_total_loss, eval_total_loss, ...) to its (step, value) pairs;
+    seen holds the (curve, step) pairs already logged and is updated, so reading the curves again every minute
+    logs each value exactly once."""
+    by_step: dict[int, dict] = {}
+    for name in sorted(series):
+        for step, value in series[name]:
+            if (name, step) in seen:
                 continue
-        if num:
-            out.append(num)
-    return out
+            seen.add((name, step))
+            by_step.setdefault(step, {})[f"vertex/{name}"] = value
+    return [{"vertex/step": step, **by_step[step]} for step in sorted(by_step)]
 
 
-def new_metric_points(files: dict[str, str], seen: set) -> list[dict]:
-    """W&B points for the metric rows not logged yet. files maps a metric file name to its text; seen holds
-    (file, row index) pairs already logged and is updated, so reading the files again every minute logs each
-    row exactly once. A row without a step number gets its index within the file."""
-    points = []
-    for name in sorted(files):
-        for i, row in enumerate(metric_rows(files[name])):
-            if (name, i) in seen:
-                continue
-            seen.add((name, i))
-            step = int(row.pop("step", i))
-            points.append({"vertex/step": step, **{f"vertex/{k}": v for k, v in row.items()}})
-    return points
+def read_tuning_curves(experiment: str) -> dict[str, list[tuple[int, float]]]:
+    """The curves Vertex has recorded so far for a tuning job, curve name -> [(step, value)].
 
+    experiment is the job's `experiment` field (a Vertex AI Experiment). Vertex writes the training and
+    validation loss there, into the experiment's backing TensorBoard, not to files in a bucket."""
+    import google.auth
+    from google.auth.transport.requests import AuthorizedSession
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    http = AuthorizedSession(creds)
+    loc = experiment.split("/")[3]
+    host = {"global": "aiplatform.googleapis.com"}.get(loc) or (
+        f"aiplatform.{loc}.rep.googleapis.com" if loc in ("us", "eu") else f"{loc}-aiplatform.googleapis.com")
+    api = f"https://{host}/v1/"
 
-def read_metric_files(uri: str, project: str | None) -> dict[str, str]:
-    """Every metric file Vertex has written under uri so far, name -> text (empty while there are none)."""
-    from google.cloud import storage
-    bucket_name, _, prefix = uri.removeprefix("gs://").partition("/")
-    client = storage.Client(project=project)
-    return {b.name.rsplit("/", 1)[-1]: b.download_as_text() for b in client.list_blobs(bucket_name, prefix=prefix)}
+    def get(path: str) -> dict:
+        r = http.get(api + path)
+        r.raise_for_status()
+        return r.json()
+
+    tensorboard = get(experiment).get("metadata", {}).get("backing_tensorboard_resource")
+    if not tensorboard:
+        return {}
+    curves = {}
+    for tb_run in get(f"{tensorboard}/experiments/{experiment.rsplit('/', 1)[-1]}/runs").get("tensorboardRuns", []):
+        for ts in get(f"{tb_run['name']}/timeSeries").get("tensorboardTimeSeries", []):
+            values = get(f"{ts['name']}:read").get("timeSeriesData", {}).get("values", [])
+            curves[ts["displayName"].strip("/")] = [(int(v.get("step", 0)), float(v["scalar"]["value"]))
+                                                    for v in values if "scalar" in v]
+    return curves
 
 
 def console_url(job_name: str, project: str | None) -> str:
@@ -191,7 +184,7 @@ def main(args) -> int:
     print(f"started {job.name}")
     print(f"  console: {run.summary['vertex_console']}")
     record = {"config": config, "data_uris": uris, "job_at_start": _dump(job), "timeline": []}
-    seen, metric_files, last_state = set(), {}, None
+    seen, curves, last_state = set(), {}, None
     while True:
         state = getattr(job.state, "name", str(job.state))
         minute = round((time.time() - t0) / 60, 2)
@@ -201,39 +194,34 @@ def main(args) -> int:
             print(f"{minute:7.1f} min  {state}")
             last_state = state
         run.log({"job/minute": minute, "job/state": STATE_CODE.get(state, 0)})
-        uri = getattr(job, "gcs_metrics_uri", None)
-        if uri:
+        if getattr(job, "experiment", None):
             try:
-                metric_files = read_metric_files(uri, project)
-            except Exception as e:  # metrics are optional while the job runs; the next minute retries
-                print(f"metrics not readable yet: {type(e).__name__}")
-            for point in new_metric_points(metric_files, seen):
+                curves = read_tuning_curves(job.experiment)
+            except Exception as e:  # curves are optional while the job runs; the next minute retries
+                print(f"curves not readable yet: {type(e).__name__}")
+            for point in new_series_points(curves, seen):
                 run.log(point)
         if state not in RUNNING:
             break
         time.sleep(60)
         job = client.tunings.get(name=job.name)
 
-    run.summary.update({"state": state, "wall_minutes": round((time.time() - t0) / 60, 1), "metric_rows": len(seen)})
+    run.summary.update({"state": state, "wall_minutes": round((time.time() - t0) / 60, 1), "curve_values": len(seen)})
     if job.tuned_model:
         run.summary.update({"tuned_model": job.tuned_model.model, "tuned_endpoint": job.tuned_model.endpoint})
     if job.tuning_data_stats:
         run.summary["tuning_data_stats"] = job.tuning_data_stats.model_dump(exclude_none=True, mode="json")
     if job.error:
         run.summary["error"] = str(job.error)
-    if metric_files:
-        metrics_art = wandb.Artifact("vertex-tuning-metrics", type="metrics")
-        for fname, text in metric_files.items():
-            with metrics_art.new_file(fname) as f:
-                f.write(text)
-        run.log_artifact(metrics_art)
+    if curves:
+        log_curves_artifact(run, curves)
     record.update({"job_at_end": _dump(job), "final_state": state, "wall_minutes": run.summary["wall_minutes"],
-                   "metric_rows_logged": len(seen), "wandb_run": getattr(run, "url", None)})
+                   "curve_values_logged": len(seen), "wandb_run": getattr(run, "url", None)})
     try:
         run.summary["record"] = write_record(record, config["gcs_prefix"], project)
     except Exception as e:  # the W&B artifact below still holds the record
         print(f"could not write tuning_record.json: {type(e).__name__}: {e}")
-    job_art = wandb.Artifact(f"vertex-tuning-job-{name}", type="job")
+    job_art = wandb.Artifact(f"vertex-tuning-job-{name}", type="tuning-record")   # "job" is reserved by W&B
     with job_art.new_file("tuning_record.json") as f:
         f.write(json.dumps(record, indent=1, default=str))
     run.log_artifact(job_art)
@@ -244,3 +232,38 @@ def main(args) -> int:
         Path(args.endpoint_out).write_text(endpoint)
     print(f"{state}: {endpoint or 'no tuned model'}")
     return 0 if state == "JOB_STATE_SUCCEEDED" else 1
+
+
+def log_curves_artifact(run, curves: dict) -> None:
+    import wandb
+    art = wandb.Artifact("vertex-tuning-curves", type="metrics")
+    with art.new_file("curves.json") as f:
+        f.write(json.dumps(curves, indent=1))
+    run.log_artifact(art)
+
+
+def backfill(args) -> int:
+    """Copy a tuning job's curves into an existing W&B run (for runs made before the tune step read them)."""
+    import wandb
+    from google import genai
+    from .credentials import load_wandb_key
+    load_wandb_key()
+    project = os.environ.get("GCP_PROJECT")
+    client = genai.Client(vertexai=True, project=project, location=args.location)
+    name = args.job if "/" in args.job else f"projects/{project}/locations/{args.location}/tuningJobs/{args.job}"
+    job = client.tunings.get(name=name)
+    curves = read_tuning_curves(job.experiment) if job.experiment else {}
+    if not curves:
+        print("no curves recorded for this job yet")
+        return 1
+    run = wandb.init(project=os.environ.get("WANDB_PROJECT", "fomosavior"), entity=os.environ.get("WANDB_ENTITY"),
+                     id=args.wandb_run, resume="must")
+    run.define_metric("vertex/step")
+    run.define_metric("vertex/*", step_metric="vertex/step")
+    points = new_series_points(curves, set())
+    for point in points:
+        run.log(point)
+    log_curves_artifact(run, curves)
+    run.finish()
+    print(f"logged {len(points)} steps of {', '.join(sorted(curves))} to run {args.wandb_run}")
+    return 0

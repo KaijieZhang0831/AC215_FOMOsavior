@@ -4,7 +4,7 @@
   python -m agent evaluate                      score the baseline agent, per category
   python -m agent evaluate --agent workflow     score the full workflow (retrieval, retry, answer step)
   python -m agent evaluate --agent gold         sanity check: gold SQL as the "agent" (answer items -> 100%)
-  python -m agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow [--judge]
+  python -m agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow [--judge]
                                                 rubric benchmark, see rubric.py
   ... --split test                              only the questions benchmark/splits/split_v1.json puts in test
                                                 (report on this after fine-tuning: train/validation were tuned on)
@@ -46,7 +46,7 @@ from .retrieval import get_retriever
 
 ANSWERING = workflow.ANSWERING
 
-BENCH = Path("benchmark/record/questions_ms2.json")
+BENCH = Path("benchmark/questions/questions_ms2.json")
 RESULTS = Path("benchmark/results")
 SPLITS = Path("benchmark/splits/split_v1.json")   # written by src/training (`python -m training split`)
 
@@ -265,9 +265,13 @@ def print_report(report: dict) -> None:
     if report.get("skipped"):
         print(f"skipped {len(report['skipped'])} disabled: " + ", ".join(s["id"] for s in report["skipped"]))
     if report.get("rubric"):
-        print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'red flags':>11}")
+        print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'red flags':>11}{'judge failed':>14}")
         for c, v in report["rubric"].items():
-            print(f"{c:<24}{v['judged']:>8}{v['coverage']:>10.0%}{v['red_flags']:>11}")
+            cov = f"{v['coverage']:.0%}" if v["coverage"] is not None else "-"
+            print(f"{c:<24}{v['judged']:>8}{cov:>10}{v['red_flags']:>11}{v.get('failed', 0):>14}")
+    errors = sum(it.get("got") == "error" for it in report["items"])
+    if errors:
+        print(f"\n{errors} of {len(report['items'])} questions ended in an agent error (see each item's error)")
 
 
 def main(args) -> int:
@@ -301,6 +305,9 @@ def main(args) -> int:
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"{path.stem}_{args.agent}{f'_{split}' if split else ''}_{datetime.now():%Y%m%d_%H%M%S}.json"
     out.write_text(json.dumps(report, indent=2, default=str) + "\n")
+    if getattr(args, "report_out", None):   # pipeline step output (Vertex AI stores it as an artifact)
+        Path(args.report_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report_out).write_text(out.read_text())
     print_report(report)
     print(f"\ndetails: {out}")
     if getattr(args, "wandb", False):

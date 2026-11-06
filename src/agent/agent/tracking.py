@@ -30,13 +30,16 @@ def summarize(report: dict) -> dict:
         by_behaviour[it["expected"]][it["result"]] += 1
         by_category[it["category"]][it["result"]] += 1
     out = {"accuracy": acc(total), "n_items": len(report["items"]), "n_correct": total["correct"],
+           "n_agent_errors": sum(it.get("got") == "error" for it in report["items"]),
            "n_wrong": total["wrong"], "n_unlabeled": total["unlabeled"], "n_skipped": len(report.get("skipped") or [])}
     out.update({f"accuracy/behaviour/{b}": acc(c) for b, c in by_behaviour.items()})
     out.update({f"accuracy/category/{k}": acc(c) for k, c in by_category.items()})
     if report.get("rubric"):
         judged = sum(v["judged"] for v in report["rubric"].values())
+        out["rubric/judge_failed"] = sum(v.get("failed", 0) for v in report["rubric"].values())
         if judged:
-            out["rubric/coverage"] = round(sum(v["coverage"] * v["judged"] for v in report["rubric"].values()) / judged, 4)
+            out["rubric/coverage"] = round(sum(v["coverage"] * v["judged"] for v in report["rubric"].values()
+                                               if v["judged"]) / judged, 4)
             out["rubric/red_flags"] = sum(v["red_flags"] for v in report["rubric"].values())
     return {k: v for k, v in out.items() if v is not None}
 

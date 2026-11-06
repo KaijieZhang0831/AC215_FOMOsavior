@@ -72,7 +72,7 @@ running.
   API       : http://localhost:${AGENT_API_PORT:-8000}/docs      health: curl localhost:${AGENT_API_PORT:-8000}/health
   ask       : docker compose run --rm agent ask "What is hot in llm-agents right now?"
   retrieve  : docker compose run --rm rag query "what changed in ollama recently" --top-k 3
-  benchmark : docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow
+  benchmark : docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow
   versions  : ./scripts/snapshot.sh --list
   stop      : docker compose down
 EOF

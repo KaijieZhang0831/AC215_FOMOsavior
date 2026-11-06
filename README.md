@@ -18,7 +18,7 @@ Milestone 3 adds training, serverless deployment, an automated ML pipeline and p
 Milestone 2 system. Everything from Milestone 2 still works as before; the sections it documents are kept below.
 
 - **Fine-tuning with experiment tracking (new component).** [`src/training/`](src/training/README.md) fine-tunes
-  Gemini on Vertex AI for the agent's answer step, using LoRA supervised tuning of `gemini-2.5-flash`. Every tuning
+  Gemini on Vertex AI for the agent's answer step, using LoRA supervised tuning of `gemini-3.5-flash`. Every tuning
   run and every evaluation is logged to one Weights & Biases project, so the tuned model can be compared with the
   base model and with the model in production. See
   [Fine-tuning and experiment tracking](#fine-tuning-and-experiment-tracking-milestone-3).
@@ -30,18 +30,18 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
   data folder, the agent now downloads the newest published data version from the team bucket when it starts
   ([`src/agent/agent/fetch_data.py`](src/agent/agent/fetch_data.py)). See
   [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3).
-- **Monitoring (new).** Every question the API answers now writes one structured log entry with its behaviour,
-  latency per step, errors and the data version, which Cloud Logging stores on Cloud Run
-  ([`src/agent/agent/logs.py`](src/agent/agent/logs.py)). See [Monitoring](#monitoring) for what is logged and how
-  to read it.
+- **Monitoring (new).** Monitoring is organized in three layers: data quality (the corpus checks and the data
+  version behind every answer), model performance (benchmark scores per model in W&B, with the limits of the LLM
+  judge stated), and system health (one structured Cloud Logging entry per question with behaviour, latency per
+  step and errors, [`src/agent/agent/logs.py`](src/agent/agent/logs.py)). See [Monitoring](#monitoring).
 - **Agent changes.** The answer step can use a separate model (`LLM_ANSWER_MODEL`, for example the tuned endpoint)
   while planning and SQL stay on `gemini-3.8-flash`. `agent evaluate` can now score one split of the benchmark
   (`--split test`) and log the scores to W&B (`--wandb`, [`src/agent/agent/tracking.py`](src/agent/agent/tracking.py)).
   New tests cover the deployment path and the tracking ([`test_serving.py`](src/agent/tests/test_serving.py),
   [`test_tracking.py`](src/agent/tests/test_tracking.py)).
 - **Benchmark.** A 500-question set written from the frozen data version `fa1124059b1db141`
-  ([`benchmark/record/questions_ms3_generated.json`](benchmark/record/questions_ms3_generated.json)) was added,
-  with the results of its evidence queries in [`benchmark/evidence/`](benchmark/evidence/). A fixed
+  ([`benchmark/questions/questions_ms3.json`](benchmark/questions/questions_ms3.json)) was added,
+  with the results of its evidence queries in [`benchmark/query_results/`](benchmark/query_results/). A fixed
   train / validation / test split ([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json)) keeps the
   questions we tune on apart from the questions we report scores on.
 - **Docker Compose.** A `training` service runs the fine-tuning commands locally, and the credentials override
@@ -207,7 +207,7 @@ scripts/deploy_cloudrun.sh refresh   # new agent-api revision, which downloads t
 scripts/deploy_cloudrun.sh urls      # the two service URLs
 ```
 
-Settings (in the script): region `us-east1`; agent-api 2 GiB, 0 to 1 instances (conversation memory lives in the
+Settings (in the script): region `us-east1`; agent-api 4 GiB (the keyword index alone takes about 1.2 GiB), 0 to 1 instances (conversation memory lives in the
 process, and one instance caps Gemini cost; a cold start downloads the latest data); the frontend is built with the
 agent-api URL baked in ([`src/frontend/cloudbuild.yaml`](src/frontend/cloudbuild.yaml)), and agent-api only allows
 that page's origin (`FOMO_CORS_ORIGINS`).
@@ -233,6 +233,67 @@ Tests: `src/agent/tests/test_api.py` (endpoints, sessions, error responses) and
 
 ## Monitoring
 
+Monitoring is organized in three layers: whether the data is right, whether the model still answers well, and
+whether the service is up. A problem in one layer is usually invisible in the others (a perfectly healthy
+service can serve answers built on broken data), so each layer has its own checks. For each layer, the list
+below says what we check, where the result shows up, and what is not covered yet.
+
+### 1. Data quality: is the data the agent answers from correct?
+
+The agent answers only from the data the corpus daemon collects, so a broken collection run would make answers
+wrong without raising any error.
+
+- **Checks on every collection cycle** ([`src/corpus/corpus/checks.py`](src/corpus/corpus/checks.py)). Before a
+  cycle, `preflight` checks the configuration, the GitHub token and quota, disk space and the schema, and stops
+  the cycle when one fails. After it, `postcheck` checks rules the data must satisfy: the ranking has hot
+  projects, no document has two current versions or a date in the future, every document's hash matches its
+  text, HTML has been cleaned out, and at least 90 % of tracked projects have a README. Results are stored in
+  the `health_check` table, and `corpus status` prints the latest failures (`corpus check` reruns them).
+- **Which data answered.** Every published version has a `data_version`. The agent logs the version it
+  downloaded at startup (`event: fetch_data`) and the version behind every answer (`data_version` in each
+  `ask` entry below), so a wrong answer can be traced to the data it came from.
+- **Data used for training.** The tuning data is built from evidence query results on the frozen version
+  `fa1124059b1db141`. Each result is checked against the hash the benchmark stored for it
+  (`evidence_result_sha`), and the 3 items whose result no longer matches are left out instead of trained on.
+- **Not covered yet.** Nothing compares today's metrics with a reference period to detect drift (for example
+  a Kolmogorov-Smirnov test per metric over a rolling window). That would be a scheduled Cloud Run job, planned
+  for Milestone 4.
+
+### 2. Model performance: are the answers still good?
+
+Live questions have no ground truth, so answer quality is measured offline on the benchmark and watched online
+through indirect signals.
+
+- **Offline, on the frozen test split.** `agent evaluate --split test` scores two things. Behaviour (whether
+  the agent answered, answered partly, asked to clarify or refused, as expected) is compared directly, with no
+  LLM involved. Answer text is graded by an LLM judge against each question's rubric (`--judge`). Every
+  evaluation run is logged to W&B with the model, the data version and the split, so runs can be compared.
+- **Champion and challenger.** The pipeline evaluates the deployed setup, the untuned base model and the tuned
+  model on the same test split in the same run. The tuned model replaces the deployed answer step only if it
+  beats the deployed setup there; the switch is one setting on the running service
+  (`gcloud run services update fomo-agent-api --region us-east1 --update-env-vars LLM_ANSWER_MODEL=<endpoint>,GCP_ANSWER_LOCATION=us`),
+  and removing it switches back.
+- **Online signals.** The request logs (layer 3) record the behaviour of every answer and the number of SQL
+  attempts. A rise in errors, refusals or SQL retries after a data or model change is the signal to rerun the
+  benchmark.
+- **The judge can be wrong too.** The judge is itself an LLM call, so its scores have their own failure
+  modes, and we read them with these limits in mind:
+  - The judge runs on `LLM_MODEL` (gemini-3.8-flash), the same model as the deployed agent, so it may prefer
+    answers written in its own style. This favours the deployed setup: a tuned model that still scores higher
+    is a convincing result, while a small lead for the deployed setup is not.
+  - The reference answers were written on a different data snapshot, so the judge checks whether the required
+    points are covered and the listed mistakes avoided, not whether the numbers match.
+  - A judge call can fail (quota, outage, a reply that is not JSON). Failed gradings are counted
+    (`judge failed` in the report, `rubric/judge_failed` in W&B) instead of being dropped, so a run where many
+    gradings failed cannot pass for a run on fewer questions. Agent errors are counted the same way
+    (`n_agent_errors`).
+  - Behaviour accuracy does not depend on the judge, so the two scores are read together. The judge prompt is
+    fixed in code ([`src/agent/agent/rubric.py`](src/agent/agent/rubric.py)) and the same for every model compared.
+  - **Not covered yet.** We have not measured how often the judge agrees with a person grading the same
+    answers; a hand-graded sample of the test split would give that number.
+
+### 3. System health: is the service up and fast?
+
 Every `POST /ask` writes one log entry. On Cloud Run it is a JSON line that Cloud Logging stores as `jsonPayload`
 ([`src/agent/agent/logs.py`](src/agent/agent/logs.py)); locally it is a text line with the same summary.
 
@@ -245,7 +306,7 @@ Every `POST /ask` writes one log entry. On Cloud Run it is a JSON line that Clou
 | `data_version`, `model`, `session_id`, `question_chars` | which data and model answered (the question text itself is not logged) |
 
 Severity: `ERROR` when the agent failed, `WARNING` when the answer step or retrieval failed but a result was still
-returned, `INFO` otherwise. Startup logs record the data version that was downloaded (`event: fetch_data`).
+returned, `INFO` otherwise. `GET /health` reports the model, the retriever and whether the database is present.
 
 Where to look: Cloud Console → Logging → Logs Explorer, or from a terminal:
 
@@ -254,16 +315,18 @@ F='resource.type="cloud_run_revision" AND resource.labels.service_name="fomo-age
 gcloud logging read "$F" --limit 20                                   # latest requests
 gcloud logging read "$F AND severity>=ERROR" --limit 20               # failures only
 gcloud logging read "$F AND jsonPayload.latency_ms>30000" --limit 20  # slow answers
+gcloud logging read "$F AND jsonPayload.behavior=\"refuse\"" --limit 20   # refusals (layer 2 signal)
 gcloud logging metrics create agent_ask_errors --description "agent-api requests that failed" \
   --log-filter "$F AND severity>=ERROR"                               # a counter to chart or alert on
 ```
 
-Cloud Run's own metrics (requests, latency, instance count, memory) are on the service's Metrics tab.
+Cloud Run's own metrics (requests, latency, instance count, memory) are on the service's Metrics tab. No alert
+policy is set up yet: the `agent_ask_errors` counter is what one would watch.
 
 ## Benchmark
 
 Question sets, formats, scoring and versioning: [`benchmark/README.md`](benchmark/README.md). The gold-SQL sets are
-`benchmark/record/questions_ms2.json` (the scaffold set, one group per category) and `benchmark/record/questions_ms2_zun.json` (Zun
+`benchmark/questions/questions_ms2.json` (the scaffold set, one group per category) and `benchmark/questions/questions_ms2_zun.json` (Zun
 Cao's additions, same format and scoring: filter + sort + LIMIT, GROUP BY with a conditional count, per-package peak
 day, a three-table join with a ratio, a window-function share change). `evaluate` reads one file per run, so each set is
 filled and scored on its own with `--bench` and nothing is counted twice. Questions that need forks, pushes, merged
@@ -274,17 +337,17 @@ snapshot, and `expected_result` is still `TODO` in both: nothing is verified on 
 ```bash
 # on the frozen snapshot: fill expected_result once per gold-SQL file, then two members verify and sign verified_by
 docker compose run --rm agent evaluate --fill-expected
-docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zun.json --fill-expected
+docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_zun.json --fill-expected
 # score the agent (one report per file in benchmark/results/)
 docker compose run --rm agent evaluate
-docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zun.json
+docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_zun.json
 ```
 
 ## Fine-tuning and experiment tracking (Milestone 3)
 
 [`src/training/`](src/training/README.md) fine-tunes Gemini on Vertex AI for the agent's **answer step** only:
 planning and SQL stay on `gemini-3.8-flash` (checked by sqlguard and the gold results), and the tuned model
-(LoRA supervised tuning of `gemini-2.5-flash`, which Vertex can tune and later preference-tune) writes the
+(LoRA supervised tuning of `gemini-3.5-flash`, the strongest model Vertex can still tune) writes the
 answer text when `LLM_ANSWER_MODEL` points the agent at its endpoint (`GCP_ANSWER_LOCATION` for its region).
 `python -m training split` freezes a train / validation / test split of every benchmark question
 ([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json): the team's hand-made sets are always test;
@@ -309,7 +372,12 @@ written on, with the rubric judge, since only the answer text differs between an
 **Vertex AI Pipelines.** [`src/training/training/pipeline.py`](src/training/training/pipeline.py) (KFP v2) chains it:
 build the tuning data, run the tuning job, then evaluate the tuned endpoint; the deployed setup and the untuned
 base model are evaluated at the same time as baselines. Every step runs the training image
-([`src/training/Dockerfile`](src/training/Dockerfile), also `docker compose run --rm training ...`):
+([`src/training/Dockerfile`](src/training/Dockerfile), also `docker compose run --rm training ...`), and each step
+is one command of that image (`python -m training <step>`), so a step that fails on Vertex can be rerun locally.
+`build` pushes the image to Artifact Registry; `run` describes the steps and their inputs with the Kubeflow
+Pipelines DSL, compiles them to `src/training/pipeline.yaml` (generated, not in git) and submits that file
+with the `fomo-pipeline` service account. Vertex AI then starts each step when its inputs are ready, which is
+why the two baseline evaluations run while the model is being tuned:
 
 ```bash
 scripts/run_pipeline.sh setup    # once: pipeline service account, W&B key into Secret Manager (needs WANDB_API_KEY)
@@ -332,7 +400,7 @@ CI (`.github/workflows/test.yml`) runs all three and validates the compose stack
 - [x] stack running on a GCP VM (`fomo-ms2`, us-east1-b): screenshots in `slides_n_screenshots/vm/`
 - [x] app screenshots in `slides_n_screenshots/frontend/`
 - [ ] slides PDF in `slides_n_screenshots/`
-- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/record/questions_ms2.json`, `questions_ms2_zun.json`)
+- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/questions/questions_ms2.json`, `questions_ms2_zun.json`)
 
 Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
 a service with `repo_name` / `source_url` in results, chunk-size comparison; version the vector store with DVC too; MS3:

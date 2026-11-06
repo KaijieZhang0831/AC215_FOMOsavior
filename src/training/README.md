@@ -6,11 +6,12 @@ evaluates it, and tracks every run in Weights & Biases. Run from the repo root:
 ```bash
 uv sync --project src/training --group dev
 uv run --project src/training python -m training split    # freeze train/validation/test -> benchmark/splits/split_v1.json
-uv run --project src/training python -m training evidence --snapshot <dir>   # once: evidence results -> benchmark/evidence/
+uv run --project src/training python -m training evidence --snapshot <dir>   # once: evidence results -> benchmark/query_results/
 uv run --project src/training python -m training build    # Vertex tuning files -> data/training/ (git-ignored)
 uv run --project src/training python -m training tune --dry-run   # check config, W&B offline, no GCP calls
 uv run --project src/training python -m training tune             # upload, start the job, wait, log to W&B
-uv run --project src/training python -m training evaluate --answer-model <endpoint> --answer-location us-central1
+uv run --project src/training python -m training curves --job <id> --wandb-run <run>   # copy a job's loss curves into a W&B run
+uv run --project src/training python -m training evaluate --answer-model <endpoint> --answer-location us
 uv run --project src/training --group pipeline python -m training pipeline compile   # Vertex AI pipeline spec
 uv run --project src/training --group dev --group pipeline pytest -q src/training/tests
 ```
@@ -26,9 +27,9 @@ retried once) and **answer** (turn the rows into a short answer). Only the answe
 verifier (gold results) and works well on `gemini-3.8-flash`, while answer quality (stating the definition and
 window, not over-claiming, clarifying or refusing in the right tone) is what the reviewed reference answers
 teach. So the tuned model replaces the answer step only: the agent reads `LLM_ANSWER_MODEL` (the tuned
-endpoint) and `GCP_ANSWER_LOCATION` (its region, us-central1); with them unset nothing changes. Method: Vertex
-supervised tuning with a LoRA adapter (`--adapter-size`) on `gemini-2.5-flash`; the planned preference (DPO-style)
-run, from team ratings of answer pairs, starts from the same base model.
+endpoint) and `GCP_ANSWER_LOCATION` (its location, `us`); with them unset nothing changes. Method: Vertex
+supervised tuning with a LoRA adapter (`--adapter-size`) on `gemini-3.5-flash`. A tuned endpoint answers with
+thinking level MINIMAL, as Vertex recommends for tuned Gemini 3 models, since tuning teaches the answer directly.
 
 ## Split (`training/split.py`)
 
@@ -37,7 +38,7 @@ The benchmark is both what we tune on and what we report, so each question is as
 | set | rule | count (split_v1) |
 |---|---|---|
 | test | the team's hand-made sets (`questions_ms2*.json`, `questions_monica_rag.json`), always; plus 20 % of the agent-written set | 174 |
-| validation | 10 % of the agent-written set (`questions_ms3_generated.json`) | 51 |
+| validation | 10 % of the agent-written set (`questions_ms3.json`) | 51 |
 | train | 70 % of the agent-written set | 364 |
 
 The agent-written set is split by **group**, not by question: questions about the same project (or, without
@@ -61,13 +62,13 @@ The user turn is `agent.prompts.answer`: the question; the item's definitions an
 the item's evidence SQL and its result rows (the first 30, as the agent shows them; several queries are numbered
 in one block); the evidence documents and document queries as context; for partial items the note to say what
 the data cannot tell. The model turn is the JSON the agent parses. The results come from
-`benchmark/evidence/ms3_generated_results.json` (`python -m training evidence`, `training/evidence.py`): every
+`benchmark/query_results/ms3_query_results.json` (`python -m training evidence`, `training/evidence.py`): every
 evidence query re-run on the frozen snapshot (data version fa1124059b1db141) and checked against the
 benchmark's `evidence_result_sha`, so `build` needs neither the snapshot nor GCP.
 
 | source | used | left out |
 |---|---|---|
-| `questions_ms3_generated.json` (500) | 272 train + 38 validation | 85 test split; 91 clarify / refuse (decided by the plan step, they never reach the answer step); 11 with a key fact missing from the prompt (beyond the rows shown); 3 whose result no longer matches the benchmark's hash |
+| `questions_ms3.json` (500) | 272 train + 38 validation | 85 test split; 91 clarify / refuse (decided by the plan step, they never reach the answer step); 11 with a key fact missing from the prompt (beyond the rows shown); 3 whose result no longer matches the benchmark's hash |
 | `benchmark/qa_finetune.jsonl` (63) | 0 | all: a different prompt (system prompt + `Data:` list of facts) from what the agent sends, and 61 are test questions |
 | `sft_trajectories_v1.jsonl` (30, AC215 workspace, `--trajectories`) | 19 to `fc_train.jsonl` | 11: test split |
 
@@ -81,15 +82,22 @@ source and split, everything left out with the reason, and the sha256 of each fi
 
 ## Tuning job and W&B (`training/tune.py`)
 
-Base model `gemini-2.5-flash` (`--base-model`): the agent runs gemini-3.8-flash, which Vertex cannot tune,
-and 2.5 Flash supports both supervised and preference tuning, so the planned preference (DPO-style) run starts
-from the same model. Defaults: 3 epochs, learning-rate multiplier 1.0, adapter size 4, `us-central1`.
+Base model `gemini-3.5-flash` (`--base-model`). The agent runs gemini-3.8-flash, which Vertex cannot tune.
+Of the models Vertex can tune (3.5 Flash, 3.5 Flash-Lite, 3.1 Flash-Lite; the 2.5 models retired on
+2026-10-20), 3.5 Flash is the strongest, so the tuned model has a fair chance against the deployed 3.8 Flash; it
+is supported until May 2027 or later, and it also supports reinforcement learning fine-tuning and tuning
+checkpoints. Preference tuning was only offered for the retired 2.5 models, so a later run would use
+reinforcement learning fine-tuning with our own checks (behaviour, gold results) as rewards. Tuning costs
+$0.01 per 1,000 training tokens: about 0.43 M tokens per epoch here, so roughly $13 for 3 epochs. Defaults:
+3 epochs, learning-rate multiplier 1.0, adapter size 4, location `us` (the multi-region where Vertex tunes and
+serves 3.5 Flash).
 
 W&B project `$WANDB_PROJECT` (default `fomosavior`), `job_type` train. The config holds the hyperparameters,
 the split version, the data file hashes, and the training image with its tag, so every run names the code
 that produced it. The data files are logged as a dataset artifact. While the job runs, the step records the
-job state every minute and reads the metric files Vertex writes to the job's `gcs_metrics_uri`, so the loss
-curves appear in W&B as they are written; the two series use their own x-axes (`job/minute` and
+job state every minute and reads the training and validation loss from the Vertex TensorBoard behind the
+job's experiment (Vertex records them there, not in the bucket), so the loss curves appear in W&B as they are
+written; the two series use their own x-axes (`job/minute` and
 `vertex/step`), so neither drops the other's points. At the end it logs the tuned model and endpoint and
 Vertex's `tuning_data_stats`. The full run record, which is the config, the job as Vertex returned it at the
 start and at the end, and every state change with its time, is saved both as a W&B artifact (type `job`) and
@@ -108,7 +116,7 @@ answers. Behaviour and SQL do not depend on the answer model; the answer text do
 | run | `--answer-model` | question it answers |
 |---|---|---|
 | deployed | (empty: `LLM_MODEL`, gemini-3.8-flash) | what production does today |
-| base | `gemini-2.5-flash` | the starting point of tuning |
+| base | `gemini-3.5-flash` | the starting point of tuning |
 | tuned | the tuned endpoint | what tuning changed (vs base) and whether it beats production (vs deployed) |
 
 ## Vertex AI pipeline (`training/pipeline.py`)

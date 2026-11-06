@@ -59,3 +59,13 @@ def test_fetch_copies_the_latest_version(tmp_path):
     del bucket["gs://b/serving/latest.json"]
     assert fetch("gs://b/serving", tmp_path / "pinned/fomo.duckdb", tmp_path / "pinned", read=bucket.__getitem__,
                  version="v2") == "v2"
+
+
+def test_log_entries_name_the_data_version_the_exporter_wrote(tmp_path):
+    import duckdb
+    from agent.api import data_version
+    con = duckdb.connect(str(tmp_path / "m.duckdb"))
+    con.execute("CREATE TABLE export_meta (exported_at TIMESTAMP, corpus_data_version VARCHAR, note VARCHAR)")
+    con.execute("INSERT INTO export_meta VALUES ('2026-10-28 04:37:02', 'fa1124059b1db141', 'x')")
+    assert data_version(con) == "fa1124059b1db141"
+    assert data_version(duckdb.connect()) is None   # databases without export_meta

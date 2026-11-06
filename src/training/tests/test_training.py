@@ -4,10 +4,10 @@ from pathlib import Path
 
 from training import split as sp
 from training.build_sft import answer_prompt, build, check, missing_facts, norm
-from training.tune import console_url, job_config, metric_rows, new_metric_points
+from training.tune import console_url, job_config, new_series_points
 
 ROOT = Path(__file__).resolve().parents[3]
-RECORD = ROOT / "benchmark/record"
+RECORD = ROOT / "benchmark/questions"
 
 
 def test_split_is_frozen_and_matches_the_committed_file():
@@ -76,13 +76,10 @@ def test_several_queries_and_documents_share_one_prompt():
     assert missing_facts({"key_facts": [{"fact": "f", "value": 999}]}, text) == ["f"]
 
 
-def test_job_config_and_metric_parsing():
+def test_job_config():
     cfg = job_config("run", 3, 1.0, 4, "gs://b/v.jsonl")
     assert cfg.epoch_count == 3 and cfg.adapter_size.value == "ADAPTER_SIZE_FOUR"
     assert cfg.validation_dataset.gcs_uri == "gs://b/v.jsonl"
-    assert metric_rows('{"step": 1, "loss": "0.5", "note": "x"}\n{"step": 2, "loss": 0.4}') == \
-        [{"step": 1.0, "loss": 0.5}, {"step": 2.0, "loss": 0.4}]
-    assert metric_rows("step,loss\n1,0.9\n") == [{"step": 1.0, "loss": 0.9}]
 
 
 def test_evaluate_pins_the_snapshot_and_routes_only_the_answer_step(monkeypatch, tmp_path):
@@ -122,15 +119,16 @@ def test_pipeline_compiles_with_tuning_before_the_tuned_evaluation(tmp_path):
     assert "WANDB_API_KEY" not in json.dumps([e["container"].get("env") for e in spec["deploymentSpec"]["executors"].values()]).replace("WANDB_API_KEY_SECRET", "")
 
 
-def test_metric_rows_are_logged_once_on_their_own_axis():
+def test_curve_values_are_logged_once_per_step_on_their_own_axis():
     seen = set()
-    first = {"metrics.jsonl": '{"step": 10, "loss": 0.9}\n{"step": 20, "loss": 0.7}'}
-    assert new_metric_points(first, seen) == [{"vertex/step": 10, "vertex/loss": 0.9},
-                                              {"vertex/step": 20, "vertex/loss": 0.7}]
-    # the next poll sees the same file grown by one row: only the new row is logged
-    grown = {"metrics.jsonl": first["metrics.jsonl"] + '\n{"step": 30, "loss": 0.5}'}
-    assert new_metric_points(grown, seen) == [{"vertex/step": 30, "vertex/loss": 0.5}]
-    assert new_metric_points(grown, seen) == []
+    first = {"train_total_loss": [(10, 0.9), (20, 0.7)], "eval_total_loss": [(20, 0.8)]}
+    assert new_series_points(first, seen) == [{"vertex/step": 10, "vertex/train_total_loss": 0.9},
+                                              {"vertex/step": 20, "vertex/eval_total_loss": 0.8,
+                                               "vertex/train_total_loss": 0.7}]
+    # the next poll sees the curve grown by one value: only the new value is logged
+    grown = {**first, "train_total_loss": first["train_total_loss"] + [(30, 0.5)]}
+    assert new_series_points(grown, seen) == [{"vertex/step": 30, "vertex/train_total_loss": 0.5}]
+    assert new_series_points(grown, seen) == []
 
 
 def test_console_url_points_at_the_tuning_job():

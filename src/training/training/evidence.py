@@ -5,7 +5,7 @@
 The tuning examples (build_sft.py) use the agent's own answer prompt, which shows query results. Those come
 from re-running each item's evidence SQL on the snapshot the benchmark was written on (data version
 fa1124059b1db141, as_of 2026-10-28), and every result is checked against the item's evidence_result_sha, so a
-wrong snapshot cannot slip in. The results are stored in benchmark/evidence/ (committed, a few MB), so building
+wrong snapshot cannot slip in. The results are stored in benchmark/query_results/ (committed, a few MB), so building
 the tuning files later needs neither the 300 MB snapshot nor the bucket.
 
 Only answer and partial items are stored: clarify and refuse are decided by the plan step and never reach
@@ -22,7 +22,7 @@ from pathlib import Path
 
 MAX_ROWS = 30        # agent.prompts.MAX_PROMPT_ROWS: rows beyond this are only counted in the prompt
 DOC_CHARS = 4000     # start of each evidence document kept as context
-OUT = "benchmark/evidence/ms3_generated_results.json"
+OUT = "benchmark/query_results/ms3_query_results.json"
 
 
 def plain(v):

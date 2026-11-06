@@ -134,7 +134,7 @@ def test_zun_rubric_benchmark_scores_behavior(con, bench_zun):
 
 def test_benchmark_ids_are_unique_across_files():
     """Each file is evaluated on its own (--bench) and qa_pairs.jsonl merges them, so no id may repeat."""
-    ids = [q["id"] for p in sorted((ROOT / "benchmark/record").glob("questions_*.json"))
+    ids = [q["id"] for p in sorted((ROOT / "benchmark/questions").glob("questions_*.json"))
            for q in json.loads(p.read_text(encoding="utf-8"))["questions"]]
     assert len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1)
 
@@ -143,12 +143,12 @@ def test_qa_pairs_jsonl_is_generated_from_every_question_file():
     spec = importlib.util.spec_from_file_location("build_qa_pairs", ROOT / "benchmark/build_qa_pairs.py")
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
-    files = sorted(p.name for p in (ROOT / "benchmark/record").glob("questions_*.json"))
+    files = sorted(p.name for p in (ROOT / "benchmark/questions").glob("questions_*.json"))
     assert sorted(name for name, _ in build.SOURCES) == files  # a new question file must be added to SOURCES
     text = build.render()
     assert build.OUT.read_text(encoding="utf-8").replace("\r\n", "\n") == text, \
-        "benchmark/record/qa_pairs.jsonl is stale: rerun benchmark/build_qa_pairs.py"
-    n = sum(len(json.loads((ROOT / "benchmark/record" / f).read_text(encoding="utf-8"))["questions"]) for f in files)
+        "benchmark/questions/qa_pairs.jsonl is stale: rerun benchmark/build_qa_pairs.py"
+    n = sum(len(json.loads((ROOT / "benchmark/questions" / f).read_text(encoding="utf-8"))["questions"]) for f in files)
     assert text.count("\n") == n
 
 
@@ -173,3 +173,18 @@ def test_baseline_unsafe_sql_is_wrong_not_crash(con, bench):
     bad = lambda p: json.dumps({"behavior": "answer", "sql": "DROP TABLE repos"})
     report = evaluate({**bench, "questions": [q]}, con, llm=bad)
     assert report["items"][0]["result"] == "wrong" and "UnsafeSQL" in report["items"][0]["error"]
+
+
+def test_evaluate_writes_the_report_out_file_for_the_pipeline(con, tmp_path, monkeypatch):
+    import agent.evaluate as ev
+    from agent import __main__ as cli
+    bench = {"version": "t", "snapshot_date": "2026-10-15", "questions": [
+        {"id": "x", "category": "c", "question": "q", "expected_behavior": "answer", "gold_sql": "SELECT 1 AS n"}]}
+    fill_expected(bench, con)
+    path = tmp_path / "bench.json"
+    path.write_text(json.dumps(bench))
+    monkeypatch.setattr(ev.sqlguard, "connect_readonly", lambda *a, **k: con)
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    out = tmp_path / "artifact" / "report"
+    assert cli.main(["evaluate", "--bench", str(path), "--agent", "gold", "--report-out", str(out)]) == 0
+    assert json.loads(out.read_text())["items"][0]["result"] == "correct"

@@ -101,7 +101,7 @@ def run(benchmark_path: Path, database_path: Path, output: Path, frozen_source: 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--snapshot", default="2026-10-20")
-    ap.add_argument("--benchmark", default=str(REPO_ROOT / "benchmark" / "record" / "questions_monica_rag.json"))
+    ap.add_argument("--benchmark", default=str(REPO_ROOT / "benchmark" / "questions" / "questions_monica_rag.json"))
     ap.add_argument("--db", default=None, help="Override path to a local Chroma index")
     args = ap.parse_args()
     database = Path(args.db) if args.db else RAG_ROOT / "snapshots" / args.snapshot / "vector_db"

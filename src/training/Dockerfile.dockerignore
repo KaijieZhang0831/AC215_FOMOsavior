@@ -6,7 +6,7 @@
 !src/training/pyproject.toml
 !src/training/uv.lock
 !src/training/training/
-!benchmark/record/
+!benchmark/questions/
 !benchmark/splits/
-!benchmark/evidence/
+!benchmark/query_results/
 **/__pycache__/

@@ -1,8 +1,8 @@
 """Score one answer model on the test split, on the data the benchmark was written on.
 
     python -m training evaluate                                   the agent as deployed (one model for every step)
-    python -m training evaluate --answer-model gemini-2.5-flash   the untuned base model writes the answers
-    python -m training evaluate --answer-model projects/.../endpoints/123 --answer-location us-central1
+    python -m training evaluate --answer-model gemini-3.5-flash --answer-location us   the untuned base model
+    python -m training evaluate --answer-model projects/.../endpoints/123 --answer-location us
                                                                   the tuned model writes the answers
 
 Fine-tuning changes only the answer step (README, "Fine-tuning"), so planning and SQL stay on the agent's
