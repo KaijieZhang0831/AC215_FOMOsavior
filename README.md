@@ -8,8 +8,44 @@ Hacker News data it collects itself every day. Vague metrics ("popular", "active
 clarifying question; every answer carries the SQL it ran, the time window and the documents it cited; when the data
 cannot answer, it says so.
 
-Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 2 branch: `milestone2`
+Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 3 branch: `milestone3`
+(Milestone 2: `milestone2`)
 http://35.231.179.67:3000/fomosavior.html
+
+## What changed since Milestone 2
+
+Milestone 3 adds training, serverless deployment, an automated ML pipeline and production monitoring on top of the
+Milestone 2 system. Everything from Milestone 2 still works as before; the sections it documents are kept below.
+
+- **Fine-tuning with experiment tracking (new component).** [`src/training/`](src/training/README.md) fine-tunes
+  Gemini on Vertex AI for the agent's answer step, using LoRA supervised tuning of `gemini-2.5-flash`. Every tuning
+  run and every evaluation is logged to one Weights & Biases project, so the tuned model can be compared with the
+  base model and with the model in production. See
+  [Fine-tuning and experiment tracking](#fine-tuning-and-experiment-tracking-milestone-3).
+- **Vertex AI pipeline (new).** [`src/training/training/pipeline.py`](src/training/training/pipeline.py) chains
+  building the tuning data, running the tuning job and evaluating the tuned model as one Kubeflow pipeline on
+  Vertex AI, and [`scripts/run_pipeline.sh`](scripts/run_pipeline.sh) sets it up, builds its image and submits it.
+- **Serverless deployment (new).** `agent-api` and the `frontend` can run on Cloud Run as two public services,
+  deployed and redeployed with [`scripts/deploy_cloudrun.sh`](scripts/deploy_cloudrun.sh). Because Cloud Run has no
+  data folder, the agent now downloads the newest published data version from the team bucket when it starts
+  ([`src/agent/agent/fetch_data.py`](src/agent/agent/fetch_data.py)). See
+  [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3).
+- **Monitoring (new).** Every question the API answers now writes one structured log entry with its behaviour,
+  latency per step, errors and the data version, which Cloud Logging stores on Cloud Run
+  ([`src/agent/agent/logs.py`](src/agent/agent/logs.py)). See [Monitoring](#monitoring) for what is logged and how
+  to read it.
+- **Agent changes.** The answer step can use a separate model (`LLM_ANSWER_MODEL`, for example the tuned endpoint)
+  while planning and SQL stay on `gemini-3.8-flash`. `agent evaluate` can now score one split of the benchmark
+  (`--split test`) and log the scores to W&B (`--wandb`, [`src/agent/agent/tracking.py`](src/agent/agent/tracking.py)).
+  New tests cover the deployment path and the tracking ([`test_serving.py`](src/agent/tests/test_serving.py),
+  [`test_tracking.py`](src/agent/tests/test_tracking.py)).
+- **Benchmark.** A 500-question set written from the frozen data version `fa1124059b1db141`
+  ([`benchmark/record/questions_ms3_kaijie_cc.json`](benchmark/record/questions_ms3_kaijie_cc.json)) was added,
+  with the results of its evidence queries in [`benchmark/evidence/`](benchmark/evidence/). A fixed
+  train / validation / test split ([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json)) keeps the
+  questions we tune on apart from the questions we report scores on.
+- **Docker Compose.** A `training` service runs the fine-tuning commands locally, and the credentials override
+  ([`docker-compose.adc.example.yml`](docker-compose.adc.example.yml)) now also mounts your Google login into it.
 
 ## Run it (one command)
 
