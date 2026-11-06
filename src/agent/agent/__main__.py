@@ -141,6 +141,7 @@ def main(argv=None) -> int:
                    help="only this split of benchmark/splits/split_v1.json (report scores on test)")
     e.add_argument("--split-file", help="split file (default benchmark/splits/split_v1.json)")
     e.add_argument("--wandb", action="store_true", help="log the scores to Weights & Biases (needs --group tracking)")
+    e.add_argument("--report-out", help="also write the report to this path (Vertex AI pipeline output)")
     e.set_defaults(fn=evaluate.main)
     c = sub.add_parser("compare", help="agent vs plain LLMs + latency per step (needs the compare group)")
     c.add_argument("--plain", help="comma-separated: gemini,claude,openai (default: all three)")

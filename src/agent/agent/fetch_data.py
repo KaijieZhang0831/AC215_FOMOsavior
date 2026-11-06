@@ -47,13 +47,18 @@ def _write(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def fetch(prefix: str, db_path: Path | str, corpus_dir: Path | str, read: Reader | None = None) -> str:
-    """Copy the latest published version under `prefix`; returns its data version."""
+def fetch(prefix: str, db_path: Path | str, corpus_dir: Path | str, read: Reader | None = None,
+          version: str | None = None) -> str:
+    """Copy the latest published version under `prefix` (or the given `version`, e.g. the frozen
+    snapshot a benchmark was written on); returns its data version."""
     read = read or gcs_reader()
     prefix = prefix.rstrip("/")
-    latest = json.loads(read(f"{prefix}/latest.json"))
-    version = latest["data_version"]
-    src = (latest.get("prefix") or f"{prefix}/{version}").rstrip("/")
+    if version:
+        src = f"{prefix}/{version}"
+    else:
+        latest = json.loads(read(f"{prefix}/latest.json"))
+        version = latest["data_version"]
+        src = (latest.get("prefix") or f"{prefix}/{version}").rstrip("/")
     targets = {"fomo.duckdb": Path(db_path), "docs.jsonl.gz": Path(corpus_dir) / "docs.jsonl.gz",
                "hot.json": Path(corpus_dir) / "hot.json"}
     for name in FILES:

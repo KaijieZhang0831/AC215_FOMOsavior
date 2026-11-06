@@ -246,12 +246,17 @@ docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_zu
 
 ## Fine-tuning and experiment tracking (Milestone 3)
 
-[`src/training/`](src/training/README.md) fine-tunes Gemini on Vertex AI for the answer-writing behaviour.
+[`src/training/`](src/training/README.md) fine-tunes Gemini on Vertex AI for the agent's **answer step** only:
+planning and SQL stay on `gemini-3.8-flash` (checked by sqlguard and the gold results), and the tuned model
+(LoRA supervised tuning of `gemini-2.5-flash`, which Vertex can tune and later preference-tune) writes the
+answer text when `LLM_ANSWER_MODEL` points the agent at its endpoint (`GCP_ANSWER_LOCATION` for its region).
 `python -m training split` freezes a train / validation / test split of every benchmark question
 ([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json): the team's hand-made sets are always test;
 the 500-item agent-written set is split 70 / 10 / 20 by project, so no project is in both train and test).
-`python -m training build` writes the Vertex tuning JSONL from the train and validation splits (366 + 51
-examples), and `python -m training tune` uploads them, runs the tuning job and logs it to Weights & Biases.
+`python -m training build` writes the Vertex tuning JSONL from the train and validation splits (272 + 38
+examples, each one answer-step call of the agent: its answer prompt over the item's evidence results ->
+`{"answer": <reviewed reference answer>}`), and `python -m training tune` uploads them, runs the tuning job and
+logs it to Weights & Biases.
 
 Both training and evaluation log to one W&B project (`$WANDB_PROJECT`, default `fomosavior`):
 
@@ -262,6 +267,20 @@ Both training and evaluation log to one W&B project (`$WANDB_PROJECT`, default `
 
 Report scores on `--split test` only: the train and validation questions are what the model was tuned on.
 `WANDB_API_KEY` logs in; `WANDB_MODE=offline` keeps a run on disk; `tune --dry-run` makes no GCP calls.
+`python -m training evaluate [--answer-model M]` runs that evaluation on the frozen snapshot the benchmark was
+written on, with the rubric judge, since only the answer text differs between answer models.
+
+**Vertex AI Pipelines.** [`src/training/training/pipeline.py`](src/training/training/pipeline.py) (KFP v2) chains it:
+build the tuning data, run the tuning job, then evaluate the tuned endpoint; the deployed setup and the untuned
+base model are evaluated at the same time as baselines. Every step runs the training image
+([`src/training/Dockerfile`](src/training/Dockerfile), also `docker compose run --rm training ...`):
+
+```bash
+scripts/run_pipeline.sh setup    # once: pipeline service account, W&B key into Secret Manager (needs WANDB_API_KEY)
+scripts/run_pipeline.sh build    # training image -> Artifact Registry
+scripts/run_pipeline.sh run      # compile + submit; prints the Vertex AI console link (costs: tuning + 3 judged evaluations)
+uv run --project src/training --group pipeline python -m training pipeline compile   # pipeline.yaml only, offline
+```
 
 ## Tests
 

@@ -1,8 +1,11 @@
 """Fine-tuning CLI (run from the repo root).
 
   python -m training split                       freeze train/validation/test: benchmark/splits/split_v1.json
+  python -m training evidence --snapshot DIR      re-run the benchmark's evidence SQL: benchmark/evidence/
   python -m training build [--trajectories PATH] Vertex tuning files from the train/validation splits: data/training/
   python -m training tune [--dry-run] [...]      Vertex AI supervised tuning job, tracked in W&B
+  python -m training evaluate [--answer-model M]  test split on the frozen snapshot, M writes the answers
+  python -m training pipeline compile | run       the Vertex AI pipeline of all of the above (pipeline.py)
 """
 from __future__ import annotations
 
@@ -23,6 +26,13 @@ def cmd_split(args) -> int:
     return 0
 
 
+def cmd_evidence(args) -> int:
+    from .evidence import OUT, write
+    data = write(Path(args.bench), Path(args.snapshot), ROOT / OUT)
+    print(f"wrote {OUT}: {len(data['items'])} items; results that differ from the benchmark: {data['mismatched']}")
+    return 0
+
+
 def cmd_build(args) -> int:
     from .build_sft import build
     split = json.loads(Path(args.split).read_text(encoding="utf-8"))
@@ -36,12 +46,33 @@ def cmd_tune(args) -> int:
     return main(args)
 
 
+def cmd_evaluate(args) -> int:
+    from .evaluate import main
+    return main(args)
+
+
+def cmd_pipeline(args) -> int:
+    from . import pipeline as pl
+    image = args.image or pl.IMAGE
+    spec = pl.compile_pipeline(Path(args.out), image)
+    print(f"compiled {spec} (image {image})")
+    if args.action == "run":
+        params = {"base_model": args.base_model, "epochs": args.epochs, "lr_multiplier": args.lr_multiplier,
+                  "adapter_size": args.adapter_size}
+        print(f"submitted: {pl.submit(spec, params, cache=not args.no_cache)}")
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="training")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("split")
     s.add_argument("--out", default=str(SPLIT_FILE))
     s.set_defaults(fn=cmd_split)
+    v = sub.add_parser("evidence")
+    v.add_argument("--snapshot", required=True, help="folder with the frozen fomo.duckdb and docs.duckdb")
+    v.add_argument("--bench", default=str(ROOT / "benchmark/record/questions_ms3_kaijie_cc.json"))
+    v.set_defaults(fn=cmd_evidence)
     b = sub.add_parser("build")
     b.add_argument("--split", default=str(SPLIT_FILE))
     b.add_argument("--out", default=str(ROOT / "data/training"))
@@ -57,7 +88,29 @@ def main(argv=None) -> int:
     t.add_argument("--gcs-prefix", default=os.environ.get("TUNING_GCS_PREFIX", "gs://fomosavior-dvc-508704/training"))
     t.add_argument("--name", help="tuned model display name and W&B run name (default from the data hash)")
     t.add_argument("--dry-run", action="store_true", help="no GCP calls; W&B in offline mode")
+    t.add_argument("--endpoint-out", help="write the tuned model's endpoint to this file (pipeline output)")
     t.set_defaults(fn=cmd_tune)
+    e = sub.add_parser("evaluate")
+    e.add_argument("--answer-model", default="", help="model or tuned endpoint for the answer step (default: LLM_MODEL)")
+    e.add_argument("--answer-location", default="", help="its region, e.g. us-central1 for a tuned endpoint")
+    e.add_argument("--bench", default=str(ROOT / "benchmark/record/questions_ms3_kaijie_cc.json"))
+    e.add_argument("--split", choices=["train", "validation", "test"], default="test")
+    e.add_argument("--serving", default="gs://fomosavior-dvc-508704/serving", help="published data versions")
+    e.add_argument("--data-dir", default=str(ROOT / "data/eval_snapshot"), help="where the snapshot is copied")
+    e.add_argument("--no-fetch", action="store_true", help="the snapshot is already in --data-dir")
+    e.add_argument("--no-wandb", action="store_true")
+    e.add_argument("--report-out", help="also write the report to this path (pipeline output)")
+    e.set_defaults(fn=cmd_evaluate)
+    pp = sub.add_parser("pipeline")
+    pp.add_argument("action", choices=["compile", "run"])
+    pp.add_argument("--out", default=str(ROOT / "src/training/pipeline.yaml"))
+    pp.add_argument("--image", default=os.environ.get("TRAINING_IMAGE") or None)
+    pp.add_argument("--base-model", default="gemini-2.5-flash")
+    pp.add_argument("--epochs", type=int, default=3)
+    pp.add_argument("--lr-multiplier", type=float, default=1.0)
+    pp.add_argument("--adapter-size", type=int, choices=[1, 2, 4, 8, 16], default=4)
+    pp.add_argument("--no-cache", action="store_true", help="rerun every step (tune never uses the cache)")
+    pp.set_defaults(fn=cmd_pipeline)
     args = p.parse_args(argv)
     return args.fn(args)
 

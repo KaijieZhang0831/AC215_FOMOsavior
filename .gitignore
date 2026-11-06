@@ -19,6 +19,8 @@ benchmark/results/*
 !benchmark/results/.gitkeep
 # local Weights & Biases run folders (the runs themselves live on wandb.ai)
 wandb/
+# compiled Vertex AI pipeline (python -m training pipeline compile); the source is src/training/training/pipeline.py
+src/training/pipeline.yaml
 
 # python
 __pycache__/

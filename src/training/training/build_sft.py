@@ -1,16 +1,22 @@
-"""Build the Vertex AI supervised-tuning files from the benchmark, keeping test questions out.
+"""Build the Vertex AI supervised-tuning files for the agent's answer step, keeping test questions out.
 
-Sources, each turned into Vertex's JSONL format (one example per line):
+The tuned model replaces one call of the agent's workflow, the answer step (README, "What is tuned"), so every
+example is that call exactly: the user turn is agent.prompts.answer (question, definition, SQL, result rows,
+context documents, the partial-answer note) and the model turn is the JSON reply the agent parses,
+{"answer": "<text>"}. No system instruction, because the agent sends none. Vertex's JSONL, one example per line:
 
-    {"systemInstruction": {"role": "system", "parts": [{"text": ...}]},
-     "contents": [{"role": "user", "parts": [{"text": ...}]}, {"role": "model", "parts": [{"text": ...}]}]}
+    {"contents": [{"role": "user", "parts": [{"text": "TASK: answer\nWrite the final answer ..."}]},
+                  {"role": "model", "parts": [{"text": "{\"answer\": \"...\"}"}]}]}
 
-  1. benchmark/qa_finetune.jsonl (63 chat examples). 61 of them are benchmark questions that the split
-     puts in test, so only the rest can be trained on.
-  2. benchmark/record/questions_ms3_kaijie_cc.json, train and validation splits only: the question plus a
-     "Data:" section built from the item's verified key facts, window and definitions (the same layout as
-     qa_finetune.jsonl), and the reviewed reference answer as the model turn. Clarify items have no Data
-     section, which is how the system prompt tells the model to ask instead of answer.
+Sources:
+  1. benchmark/record/questions_ms3_kaijie_cc.json, answer and partial items in the train and validation splits.
+     The result rows are the item's evidence SQL re-run on the frozen snapshot (benchmark/evidence/, written by
+     `python -m training evidence`); the reviewed reference answer is the reply. An item is left out if a
+     result does not match the benchmark's hash, or if one of its key facts is not in the prompt (e.g. beyond
+     the 30 rows the prompt shows), since the model would learn to state numbers it was not given.
+     Clarify and refuse items are decided by the plan step and never reach the answer step.
+  2. benchmark/qa_finetune.jsonl is not used: its prompt (a system prompt plus a "Data:" list of facts) is not
+     what the agent sends, and 61 of its 63 examples are test questions.
   3. Optionally eval/benchmark/v1/sft_trajectories_v1.jsonl (tool-calling trajectories of the earlier
      v1 agent, kept in the AC215 workspace). They use tools the current agent does not have, so they go to
      a separate file (fc_<split>.jsonl, functionCall / functionResponse parts) and are not tuned on by default.
@@ -30,6 +36,7 @@ from collections import Counter
 from pathlib import Path
 
 KCC_FILE = "questions_ms3_kaijie_cc.json"
+EVIDENCE = "benchmark/evidence/ms3_kaijie_cc_results.json"   # training/evidence.py
 WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -37,15 +44,7 @@ def norm(text: str) -> str:
     return " ".join(WORD.findall(text.lower()))
 
 
-def system_prompt(qa_finetune: list[dict]) -> str:
-    """The system prompt of qa_finetune.jsonl, so every source trains the same instruction."""
-    prompts = {m["content"] for r in qa_finetune for m in r["messages"] if m["role"] == "system"}
-    if len(prompts) != 1:
-        raise ValueError(f"expected one system prompt in qa_finetune.jsonl, found {len(prompts)}")
-    return prompts.pop()
-
-
-def example(system: str, turns: list[tuple[str, list[dict]]]) -> dict:
+def example(system: str | None, turns: list[tuple[str, list[dict]]]) -> dict:
     """turns: (role, parts) with role user/model; consecutive turns of the same role are merged."""
     contents = []
     for role, parts in turns:
@@ -53,7 +52,10 @@ def example(system: str, turns: list[tuple[str, list[dict]]]) -> dict:
             contents[-1]["parts"].extend(parts)
         else:
             contents.append({"role": role, "parts": list(parts)})
-    return {"systemInstruction": {"role": "system", "parts": [{"text": system}]}, "contents": contents}
+    ex = {"contents": contents}
+    if system:
+        ex = {"systemInstruction": {"role": "system", "parts": [{"text": system}]}, **ex}
+    return ex
 
 
 def check(ex: dict) -> None:
@@ -68,57 +70,101 @@ def check(ex: dict) -> None:
                 raise ValueError("empty text part")
 
 
-def data_section(q: dict, as_of: str) -> str:
-    """The 'Data:' block of qa_finetune.jsonl, filled from a benchmark item's verified fields."""
-    facts = q.get("key_facts") or []
-    if not facts:
-        return ""
-    sqls = q.get("evidence_sql") or []
+PARTIAL_NOTE = "the data covers only part of what was asked"   # stands in for the plan step's message
 
-    def from_docs(f):
-        i = f.get("sql_index")
-        return isinstance(i, int) and 0 <= i < len(sqls) and "d.docs" in sqls[i]
 
+def definition_text(q: dict) -> str:
+    """What the plan step states as the definition: the item's definitions and its time window."""
+    parts = [f"{k}: {v}" for k, v in (q.get("definitions") or {}).items()]
     w = q.get("window") or {}
-    lines = ["Data:", f"as_of: {as_of}; window: {w.get('start')} to {w.get('end')}"
-             + (f" ({w['rule']})" if w.get("rule") else "")]
-    if q.get("definitions"):
-        lines.append("Definitions: " + "; ".join(f"{k} = {v}" for k, v in q["definitions"].items()))
-    metric = [f["fact"] for f in facts if not from_docs(f)]
-    docs = [f["fact"] for f in facts if from_docs(f)]
-    if metric:
-        lines += ["Facts from the metrics database:"] + [f"- {x}" for x in metric]
-    if docs:
-        lines += ["Facts from the documents (README, release notes, Hacker News):"] + [f"- {x}" for x in docs]
-    return "\n".join(lines)
+    if w.get("start") or w.get("end"):
+        parts.append(f"window {w.get('start')} to {w.get('end')}" + (f" ({w['rule']})" if w.get("rule") else ""))
+    return "; ".join(parts)
 
 
-def kcc_examples(bench: dict, system: str, split: dict, test_texts: set[str]):
-    as_of = bench["snapshot_date"]
+def rows_text(columns: list[str], rows: list[list], n_rows: int) -> str:
+    """The rows block of agent.prompts.answer (same layout, same row limit)."""
+    from agent.prompts import MAX_PROMPT_ROWS
+    shown = rows[:MAX_PROMPT_ROWS]
+    out = "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(columns, r)) for r in shown) or "(no rows)"
+    if n_rows > len(shown):
+        out += f"\n... {n_rows - len(shown)} more rows"
+    return out
+
+
+def answer_prompt(q: dict, ev: dict) -> str:
+    """agent.prompts.answer for this item. Queries on the metrics database are the SQL result (several are
+    numbered in one block); queries on the documents and the evidence documents are the context, as the
+    retriever would supply them."""
+    from agent import prompts
+    from agent.contracts import Chunk
+    sql_q = [x for x in ev["queries"] if "d.docs" not in x["sql"]]
+    chunks = [Chunk(id=d["doc_id"], text=d["text"], source=d["doc_type"], repo=d["repo_name"], title=d["title"])
+              for d in ev["docs"]]
+    for i, x in enumerate(x for x in ev["queries"] if "d.docs" in x["sql"]):
+        for j, r in enumerate(x["rows"]):
+            cells = dict(zip(x["columns"], r))
+            chunks.append(Chunk(id=str(cells.get("doc_id") or f"{q['id']}:docs{i}:{j}"),
+                                text="; ".join(f"{c}={v}" for c, v in cells.items() if c != "doc_id"),
+                                source=str(cells.get("doc_type") or "docs"), repo=cells.get("repo_name")))
+    limits = PARTIAL_NOTE if q["expected_behavior"] == "partial" else ""
+    if len(sql_q) <= 1:
+        x = sql_q[0] if sql_q else {"sql": "", "columns": [], "rows": [], "n_rows": 0}
+        # the agent's own function, so a single-query prompt is exactly what the agent sends; rows past the
+        # stored ones are placeholders that the prompt only counts ("... N more rows")
+        padded = x["rows"] + [[None] * len(x["columns"])] * (x["n_rows"] - len(x["rows"]))
+        return prompts.answer(q["question"], definition_text(q), x["sql"], x["columns"], padded, False, chunks, limits)
+    blocks = [f"[{i}] {x['n_rows']} rows, columns: {', '.join(x['columns'])}\n"
+              + rows_text(x["columns"], x["rows"], x["n_rows"]) for i, x in enumerate(sql_q, 1)]
+    return prompts.ANSWER.format(
+        question=q["question"], definition=definition_text(q) or "(none stated)",
+        sql="\n".join(f"[{i}] {x['sql']}" for i, x in enumerate(sql_q, 1)),
+        n_rows=sum(x["n_rows"] for x in sql_q), truncated="", columns=f"{len(sql_q)} queries, each below",
+        rows="\n".join(blocks), context=prompts.format_context(chunks),
+        limits=f"This is a partial answer. Say clearly what the data cannot tell: {limits}\n" if limits else "")
+
+
+NUM = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+
+
+def missing_facts(q: dict, prompt: str) -> list[str]:
+    """Key facts whose value does not appear in the prompt (numbers within 0.5 %, text case-insensitive)."""
+    nums = [float(x.replace(",", "")) for x in NUM.findall(prompt)]
+    low = prompt.lower()
+    missing = []
+    for f in q.get("key_facts") or []:
+        v = f.get("value")
+        if isinstance(v, bool):
+            ok = str(v) in prompt
+        elif isinstance(v, (int, float)):
+            ok = any(abs(n - v) <= max(abs(v) * 0.005, 0.006) for n in nums)
+        else:
+            ok = str(v).lower() in low
+        if not ok:
+            missing.append(f.get("fact", ""))
+    return missing
+
+
+def answer_examples(bench: dict, evidence: dict, split: dict, test_texts: set[str]):
     for q in bench["questions"]:
+        b = q.get("expected_behavior")
         where = split["assignments"].get(q["id"])
+        ev = evidence["items"].get(q["id"])
         if where not in ("train", "validation"):
-            yield q["id"], where or "unassigned", None, q.get("expected_behavior")
-            continue
-        if norm(q["question"]) in test_texts:
-            yield q["id"], "same question text in test", None, q.get("expected_behavior")
-            continue
-        data = data_section(q, as_of)
-        user = q["question"] + (f"\n\n{data}" if data else "")
-        yield q["id"], where, example(system, [("user", [{"text": user}]), ("model", [{"text": q["reference_answer"]}])]), \
-            q.get("expected_behavior")
-
-
-def qa_finetune_examples(rows: list[dict], system: str, split: dict, test_texts: set[str]):
-    for r in rows:
-        where = split["assignments"].get(r["id"], "train")   # ids that are not benchmark questions may be trained on
-        user = next(m["content"] for m in r["messages"] if m["role"] == "user")
-        if where == "test" or norm(user.split("\n\nData:")[0]) in test_texts:
-            yield r["id"], "test", None, r["metadata"].get("behavior")
-            continue
-        turns = [("user" if m["role"] == "user" else "model", [{"text": m["content"]}])
-                 for m in r["messages"] if m["role"] != "system"]
-        yield r["id"], where, example(system, turns), r["metadata"].get("behavior")
+            yield q["id"], where or "unassigned", None, b
+        elif b not in ("answer", "partial"):
+            yield q["id"], f"{b}: decided by the plan step, never reaches the answer step", None, b
+        elif norm(q["question"]) in test_texts:
+            yield q["id"], "same question text in test", None, b
+        elif ev is None or not all(x["sha_ok"] for x in ev["queries"]):
+            yield q["id"], "evidence result differs from the benchmark's hash", None, b
+        else:
+            prompt = answer_prompt(q, ev)
+            if missing_facts(q, prompt):
+                yield q["id"], "a key fact is not in the prompt (e.g. beyond the rows shown)", None, b
+                continue
+            reply = json.dumps({"answer": q["reference_answer"]}, ensure_ascii=False)
+            yield q["id"], where, example(None, [("user", [{"text": prompt}]), ("model", [{"text": reply}])]), b
 
 
 def trajectory_examples(rows: list[dict], split: dict, test_texts: set[str]):
@@ -156,16 +202,15 @@ def sha256(path: Path) -> str:
 
 def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = None) -> dict:
     record = root / "benchmark/record"
-    qa_rows = [json.loads(l) for l in (root / "benchmark/qa_finetune.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
-    system = system_prompt(qa_rows)
+    evidence = json.loads((root / EVIDENCE).read_text(encoding="utf-8"))
     test_texts = set()
     for path in record.glob("questions_*.json"):
         for q in json.loads(path.read_text(encoding="utf-8"))["questions"]:
             if split["assignments"].get(q["id"]) == "test":
                 test_texts.add(norm(q["question"]))
 
-    sources = {"qa_finetune": qa_finetune_examples(qa_rows, system, split, test_texts),
-               "kaijie_cc": kcc_examples(json.loads((record / KCC_FILE).read_text(encoding="utf-8")), system, split, test_texts)}
+    sources = {"kaijie_cc": answer_examples(json.loads((record / KCC_FILE).read_text(encoding="utf-8")), evidence,
+                                            split, test_texts)}
     files = {"sft": {"train": [], "validation": []}, "fc": {"train": [], "validation": []}}
     used, left_out = Counter(), []
     behaviours = Counter()
@@ -189,6 +234,8 @@ def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = No
             used[f"trajectories_v1/{where}"] += 1
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    for old in [*out_dir.glob("sft_*.jsonl"), *out_dir.glob("fc_*.jsonl")]:   # from an earlier build
+        old.unlink()
     written = {}
     for kind, by_split in files.items():
         for where, rows in by_split.items():
@@ -200,6 +247,8 @@ def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = No
     manifest = {"split_version": split["version"], "split_salt": split["salt"], "files": written,
                 "examples_by_source": dict(sorted(used.items())), "behaviour_by_split": dict(sorted(behaviours.items())),
                 "left_out": left_out, "left_out_by_reason": dict(Counter(f"{x['source']}: {x['reason']}" for x in left_out)),
-                "format": "Vertex AI supervised tuning JSONL (systemInstruction + contents, roles user/model)"}
+                "evidence": {"file": EVIDENCE, "data_version": evidence["data_version"]},
+                "format": "Vertex AI supervised tuning JSONL (contents, roles user/model): the agent's answer-step "
+                          "prompt -> {\"answer\": ...}"}
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
     return manifest

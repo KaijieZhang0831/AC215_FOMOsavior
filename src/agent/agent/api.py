@@ -63,7 +63,8 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
                retriever: Retriever | None = None, memory: SessionMemory | None = None) -> FastAPI:
     """Arguments left as None come from the environment (FOMO_DB_PATH, FOMO_LLM, FOMO_RETRIEVER)."""
     db_path = Path(db_path or sqlguard.DB_PATH)
-    model = llm_mod.model_name() if llm is None else "custom"
+    model = llm_mod.models_label() if llm is None else "custom"
+    answer_llm = llm_mod.get_answer_llm() if llm is None else None   # LLM_ANSWER_MODEL, e.g. a tuned model
     llm = llm or llm_mod.get_llm()
     retriever = retriever if retriever is not None else get_retriever()
     memory = memory or SessionMemory()
@@ -89,7 +90,8 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
                                  answer="The database is not available right now.", error=f"database: {e}")
         with closing(con):
             resp = workflow.run(req.question, con, llm=llm, retriever=retriever, memory=memory,
-                                session_id=req.session_id, today=workflow.today_from_env(), model=model)
+                                session_id=req.session_id, today=workflow.today_from_env(), model=model,
+                                answer_llm=answer_llm)
             version = data_version(con)
         problems = "".join(f" {k}={v!r}" for k, v in (("error", resp.error),
                                                          ("answer_error", resp.trace.answer_error)) if v)

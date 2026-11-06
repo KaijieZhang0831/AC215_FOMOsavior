@@ -5,7 +5,9 @@
   gemini            Gemini API with GEMINI_API_KEY; no GCP project needed, handy for testing
   fake              offline stand-in for development, tests and the frontend (fake_llm.py)
 
-LLM_MODEL picks the model (default gemini-3.8-flash).
+LLM_MODEL picks the model (default gemini-3.8-flash). LLM_ANSWER_MODEL, if set, is used for the workflow's
+answer step only (e.g. a fine-tuned model's endpoint from src/training), with GCP_ANSWER_LOCATION for its region;
+planning and SQL stay on LLM_MODEL.
 """
 from __future__ import annotations
 
@@ -38,7 +40,20 @@ def _env(name: str, hint: str) -> str:
     return value
 
 
-def _client(provider: str):
+def answer_model_name(provider: str | None = None) -> str:
+    """The model for the answer step: LLM_ANSWER_MODEL, else the same model as every other step."""
+    if (provider or provider_name()) == "fake":
+        return "fake"
+    return os.environ.get("LLM_ANSWER_MODEL") or model_name(provider)
+
+
+def models_label(provider: str | None = None) -> str:
+    """The model(s) a workflow run uses, for traces and logs: "m", or "m + answer a" when they differ."""
+    plan, ans = model_name(provider), answer_model_name(provider)
+    return plan if plan == ans else f"{plan} + answer {ans}"
+
+
+def _client(provider: str, location: str | None = None):
     from google import genai  # imported lazily so tests don't need credentials
 
     http = {"timeout": TIMEOUT_S * 1000}  # milliseconds
@@ -48,12 +63,13 @@ def _client(provider: str):
         vertexai=True,
         project=_env("GCP_PROJECT", "set it in .env, or use FOMO_LLM=gemini or FOMO_LLM=fake"),
         # gemini-3.8-flash is offered on the global endpoint (and the us / eu multi-regions)
-        location=os.environ.get("GCP_LOCATION") or "global",
+        location=location or os.environ.get("GCP_LOCATION") or "global",
         http_options=http,
     )
 
 
-def complete(prompt: str, provider: str | None = None, json_mode: bool = True) -> str:
+def complete(prompt: str, provider: str | None = None, json_mode: bool = True,
+             model: str | None = None, location: str | None = None) -> str:
     provider = provider or provider_name()
     if provider == "fake":
         from .fake_llm import complete as fake
@@ -64,12 +80,12 @@ def complete(prompt: str, provider: str | None = None, json_mode: bool = True) -
 
     # keep a reference: the SDK closes its HTTP connection when the Client is garbage-collected,
     # so `_client(provider).models.generate_content(...)` fails with "client has been closed"
-    client = _client(provider)
+    client = _client(provider, location)
     for attempt in range(RETRIES + 1):
         try:
             # Gemini 3.x ignores temperature/top_p/top_k, so none are set; thinking_level stays at the model default.
             resp = client.models.generate_content(
-                model=model_name(provider),
+                model=model or model_name(provider),
                 contents=prompt,
                 config={"response_mime_type": "application/json"} if json_mode else {},
             )
@@ -85,3 +101,12 @@ def get_llm(provider: str | None = None) -> Callable[[str], str]:
     if provider not in PROVIDERS:
         raise ValueError(f"unknown FOMO_LLM {provider!r} ({' | '.join(PROVIDERS)})")
     return partial(complete, provider=provider)
+
+
+def get_answer_llm(provider: str | None = None) -> Callable[[str], str] | None:
+    """The answer step's LLM when LLM_ANSWER_MODEL is set; None means use the same LLM as the other steps."""
+    provider = provider or provider_name()
+    model = os.environ.get("LLM_ANSWER_MODEL")
+    if provider == "fake" or not model:
+        return None
+    return partial(complete, provider=provider, model=model, location=os.environ.get("GCP_ANSWER_LOCATION") or None)

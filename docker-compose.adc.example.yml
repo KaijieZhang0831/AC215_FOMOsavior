@@ -9,9 +9,9 @@
 #        macOS / Linux:       cp docker-compose.adc.example.yml docker-compose.override.yml
 #   3. on macOS / Linux, swap the two `source:` lines below
 #
-# Only the single ADC file is mounted, read-only, and only into the agent and agent-api
-# (same image): no other service sees it. The file holds a refresh token for your Google
-# account, so never print, copy or commit it.
+# Only the single ADC file is mounted, read-only, and only into the agent, agent-api (same image)
+# and training (tuning jobs, pipelines): no other service sees it. The file holds a refresh token
+# for your Google account, so never print, copy or commit it.
 services:
   agent: &adc
     environment:
@@ -28,3 +28,4 @@ services:
           create_host_path: false   # fail clearly instead of creating an empty folder if you haven't logged in yet
 
   agent-api: *adc   # the HTTP API for the frontend signs in the same way
+  training: *adc    # uploads tuning files, starts tuning jobs and pipelines as you

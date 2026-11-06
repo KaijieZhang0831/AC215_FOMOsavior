@@ -3,6 +3,7 @@
     python -m training tune --dry-run                    check files and config, log to W&B offline, no GCP calls
     python -m training tune                              upload, start the job, wait, log the result
     python -m training tune --base-model gemini-2.5-flash --epochs 3 --lr-multiplier 1.0 --adapter-size 4
+    ... --endpoint-out PATH                              also write the tuned model's endpoint there (pipeline)
 
 What goes to W&B (project $WANDB_PROJECT, default "fomosavior", job_type "train"):
   config    base model, hyperparameters, split version, example counts, sha256 of each data file
@@ -104,6 +105,9 @@ def log_gcs_metrics(run, uri: str, project: str | None) -> int:
 
 def main(args) -> int:
     import wandb
+    from .credentials import load_wandb_key
+    if not args.dry_run:
+        load_wandb_key()
     data_dir = Path(args.data_dir)
     manifest = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
     train, valid = data_dir / "sft_train.jsonl", data_dir / "sft_validation.jsonl"
@@ -157,5 +161,9 @@ def main(args) -> int:
     if getattr(job, "gcs_metrics_uri", None):
         run.summary["metric_rows"] = log_gcs_metrics(run, job.gcs_metrics_uri, project)
     run.finish()
-    print(f"{state}: {job.tuned_model.endpoint if job.tuned_model else 'no tuned model'}")
+    endpoint = job.tuned_model.endpoint if job.tuned_model else ""
+    if getattr(args, "endpoint_out", None):   # pipeline step output: the next step evaluates this endpoint
+        Path(args.endpoint_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.endpoint_out).write_text(endpoint)
+    print(f"{state}: {endpoint or 'no tuned model'}")
     return 0 if state == "JOB_STATE_SUCCEEDED" else 1

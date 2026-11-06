@@ -1,16 +1,34 @@
 # training
 
-Fine-tunes Gemini on Vertex AI for the agent's answer-writing behaviour (answer, partial answer, clarifying
-question, refusal) and tracks every run in Weights & Biases. Three steps, run from the repo root:
+Fine-tunes Gemini on Vertex AI for the agent's answer step (writing the answer from the query result),
+evaluates it, and tracks every run in Weights & Biases. Run from the repo root:
 
 ```bash
 uv sync --project src/training --group dev
 uv run --project src/training python -m training split    # freeze train/validation/test -> benchmark/splits/split_v1.json
+uv run --project src/training python -m training evidence --snapshot <dir>   # once: evidence results -> benchmark/evidence/
 uv run --project src/training python -m training build    # Vertex tuning files -> data/training/ (git-ignored)
 uv run --project src/training python -m training tune --dry-run   # check config, W&B offline, no GCP calls
 uv run --project src/training python -m training tune             # upload, start the job, wait, log to W&B
-uv run --project src/training --group dev pytest -q src/training/tests
+uv run --project src/training python -m training evaluate --answer-model <endpoint> --answer-location us-central1
+uv run --project src/training --group pipeline python -m training pipeline compile   # Vertex AI pipeline spec
+uv run --project src/training --group dev --group pipeline pytest -q src/training/tests
 ```
+
+In Docker: `docker compose run --rm training <command>` (image: [`Dockerfile`](Dockerfile), built from the repo
+root because it also holds `src/agent` and `benchmark/`). For tuning and evaluation it needs your ADC
+(`docker-compose.adc.example.yml`), `GCP_PROJECT` and `WANDB_API_KEY` in `.env`.
+
+## What is tuned
+
+The agent's workflow (src/agent) makes two kinds of Gemini calls: **plan** (behaviour + SQL, checked by sqlguard,
+retried once) and **answer** (turn the rows into a short answer). Only the answer step is tuned: the SQL has a
+verifier (gold results) and works well on `gemini-3.8-flash`, while answer quality (stating the definition and
+window, not over-claiming, clarifying or refusing in the right tone) is what the reviewed reference answers
+teach. So the tuned model replaces the answer step only: the agent reads `LLM_ANSWER_MODEL` (the tuned
+endpoint) and `GCP_ANSWER_LOCATION` (its region, us-central1); with them unset nothing changes. Method: Vertex
+supervised tuning with a LoRA adapter (`--adapter-size`) on `gemini-2.5-flash`; the planned preference (DPO-style)
+run, from team ratings of answer pairs, starts from the same base model.
 
 ## Split (`training/split.py`)
 
@@ -31,23 +49,32 @@ split: `python -m agent evaluate --bench ... --split test`.
 
 ## Tuning files (`training/build_sft.py`)
 
-Vertex AI supervised tuning JSONL, one example per line:
+Each example is one answer-step call of the agent, exactly as the agent makes it, in Vertex AI's supervised
+tuning JSONL (no system instruction, because the agent sends none):
 
 ```json
-{"systemInstruction": {"role": "system", "parts": [{"text": "You are FOMOsavior, ..."}]},
- "contents": [{"role": "user", "parts": [{"text": "<question>\n\nData:\nas_of: ...\nFacts from the metrics database:\n- ..."}]},
-              {"role": "model", "parts": [{"text": "<reviewed reference answer>"}]}]}
+{"contents": [{"role": "user", "parts": [{"text": "TASK: answer\nWrite the final answer ...\nQuestion: ...\nDefinition used: ...\nSQL: ...\nResult (20 rows), columns: ...\n- repo_name=..., stars_30d=958\n..."}]},
+              {"role": "model", "parts": [{"text": "{\"answer\": \"<reviewed reference answer>\"}"}]}]}
 ```
+
+The user turn is `agent.prompts.answer`: the question; the item's definitions and window as the definition;
+the item's evidence SQL and its result rows (the first 30, as the agent shows them; several queries are numbered
+in one block); the evidence documents and document queries as context; for partial items the note to say what
+the data cannot tell. The model turn is the JSON the agent parses. The results come from
+`benchmark/evidence/ms3_kaijie_cc_results.json` (`python -m training evidence`, `training/evidence.py`): every
+evidence query re-run on the frozen snapshot (data version fa1124059b1db141) and checked against the
+benchmark's `evidence_result_sha`, so `build` needs neither the snapshot nor GCP.
 
 | source | used | left out |
 |---|---|---|
-| `benchmark/qa_finetune.jsonl` (63) | 2 | 61: they are benchmark questions in the test split |
-| `questions_ms3_kaijie_cc.json` (500) | 364 train + 51 validation | 85: test split |
+| `questions_ms3_kaijie_cc.json` (500) | 272 train + 38 validation | 85 test split; 91 clarify / refuse (decided by the plan step, they never reach the answer step); 11 with a key fact missing from the prompt (beyond the rows shown); 3 whose result no longer matches the benchmark's hash |
+| `benchmark/qa_finetune.jsonl` (63) | 0 | all: a different prompt (system prompt + `Data:` list of facts) from what the agent sends, and 61 are test questions |
 | `sft_trajectories_v1.jsonl` (30, AC215 workspace, `--trajectories`) | 19 to `fc_train.jsonl` | 11: test split |
 
-All sources share qa_finetune's system prompt. A benchmark item becomes the question plus a `Data:` section
-built from its verified key facts, window and definitions, and its reviewed reference answer; clarify items
-have no `Data:` section, which is how the prompt tells the model to ask. The v1 trajectories are tool-calling
+An example is left out when one of its key facts is not in the prompt: tuning on it would teach the model to
+state numbers it was not given, against the prompt's own rule. Known gap: some reference answers describe a
+project in a few words ("a tool for running large models on your own desktop") that the result rows do not
+contain; the prompt allows that only when the result or context says it. The v1 trajectories are tool-calling
 conversations for an earlier agent design (tools the current agent does not have), so they are written in
 function-calling form to a separate file and not tuned on by default. `manifest.json` lists counts per
 source and split, everything left out with the reason, and the sha256 of each file.
@@ -63,5 +90,43 @@ file hashes as config; the data files as a dataset artifact; job state while it 
 tuned model and endpoint, Vertex's `tuning_data_stats`, and the metric rows Vertex writes to the job's
 `gcs_metrics_uri` (loss curves), one step per row. The evaluation runs (`agent evaluate --wandb`,
 `job_type` eval) go to the same project, so base and tuned models can be compared on the test split.
+
+## Evaluation (`training/evaluate.py`)
+
+`python -m training evaluate [--answer-model M --answer-location R]` copies the frozen snapshot the agent-written
+benchmark was checked on (`data_version` fa1124059b1db141, from `gs://fomosavior-dvc-508704/serving/`) to
+`data/eval_snapshot/`, then runs `agent evaluate --agent workflow --split test --judge --wandb` with M writing the
+answers. Behaviour and SQL do not depend on the answer model; the answer text does, and only the rubric judge
+(coverage of the must-address points, red flags) grades it. Three answer models are compared:
+
+| run | `--answer-model` | question it answers |
+|---|---|---|
+| deployed | (empty: `LLM_MODEL`, gemini-3.8-flash) | what production does today |
+| base | `gemini-2.5-flash` | the starting point of tuning |
+| tuned | the tuned endpoint | what tuning changed (vs base) and whether it beats production (vs deployed) |
+
+## Vertex AI pipeline (`training/pipeline.py`)
+
+```
+build_data ─► tune ─► evaluate tuned
+evaluate deployed        (no dependency: runs while the tuning job runs)
+evaluate base            (same)
+```
+
+Kubeflow Pipelines v2, one container component per step, all on the training image; each step is the CLI
+command above, so a step that fails on Vertex can be rerun locally the same way. Parameters: `base_model`,
+`epochs`, `lr_multiplier`, `adapter_size`, `tuning_location`. The tune step is never served from the pipeline
+cache. Outputs (tuning files, tuned endpoint, evaluation reports) are pipeline artifacts under
+`gs://fomosavior-dvc-508704/pipeline-root`; scores and curves are in W&B.
+
+```bash
+scripts/run_pipeline.sh setup    # once: service account fomo-pipeline (Vertex AI user, bucket writer,
+                                 # secret reader) and $WANDB_API_KEY stored as secret wandb-api-key
+scripts/run_pipeline.sh build    # Cloud Build -> us-east1-docker.pkg.dev/<project>/fomo/training:<commit>
+scripts/run_pipeline.sh run      # compile for that image and submit; prints the console link
+```
+
+The W&B key reaches the steps by secret name only (`WANDB_API_KEY_SECRET`, `training/credentials.py`), never as
+a pipeline parameter, which the console would show.
 
 Credentials: Application Default Credentials for GCS and Vertex AI, `WANDB_API_KEY` for W&B; none in the repo.

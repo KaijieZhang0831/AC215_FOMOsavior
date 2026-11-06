@@ -1,0 +1,8 @@
+# Cloud Build for the training image (Vertex AI Pipelines runs every step in it). Submitted from the repo root
+# by scripts/run_pipeline.sh build, with src/training/.gcloudignore choosing what is uploaded.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "src/training/Dockerfile", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+substitutions:
+  _IMAGE: ""

@@ -7,6 +7,7 @@
 #   docker compose run --rm corpus status     one corpus command (select | ingest | process | publish | check | metrics ...)
 #   docker compose run --rm rag query "..."   retrieve from the vector store built by rag-index
 #   docker compose run --rm agent ask "..."   ask one question; `agent evaluate` scores the benchmark
+#   docker compose run --rm training build    fine-tuning: split | build | tune | evaluate | pipeline (src/training)
 #
 # Template mapping (course project-setup-template, milestone2 branch):
 #   data-collector  = corpus (select, ingest)                  data-processor = corpus (process, publish) + rag
@@ -73,6 +74,23 @@ services:
     ports:
       - "${AGENT_API_PORT:-8000}:8000"   # set AGENT_API_PORT if 8000 is taken on your machine
     restart: unless-stopped
+
+  training:                         # one-off commands: split | build | tune [--dry-run] | evaluate | pipeline compile|run
+    build:
+      context: .                    # the image also needs src/agent and benchmark/ (src/training/Dockerfile)
+      dockerfile: src/training/Dockerfile
+    environment:
+      GCP_PROJECT: ${GCP_PROJECT:-}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.8-flash}   # planning, SQL and the judge in `training evaluate`
+      WANDB_API_KEY: ${WANDB_API_KEY:-}
+      WANDB_PROJECT: ${WANDB_PROJECT:-fomosavior}
+      WANDB_ENTITY: ${WANDB_ENTITY:-}
+      TRAINING_IMAGE: ${TRAINING_IMAGE:-}         # `pipeline run`: the image in Artifact Registry
+    volumes:
+      - ./data:/app/data            # tuning files out (data/training), evaluation snapshot (data/eval_snapshot)
+      - ./benchmark:/app/benchmark  # questions and the frozen split in, evaluation results out
+    # (`pipeline compile --out data/pipeline.yaml` keeps the compiled spec on the host)
+    command: ["--help"]
 
   frontend:
     build:

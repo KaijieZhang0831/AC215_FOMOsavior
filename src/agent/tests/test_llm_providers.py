@@ -103,3 +103,23 @@ def test_fake_provider_needs_nothing():
 def test_unknown_provider_is_rejected():
     with pytest.raises(ValueError, match="vertex | gemini | fake"):
         llm.get_llm("openai")
+
+
+def test_answer_model_goes_to_its_own_endpoint_and_region(monkeypatch):
+    seen = []
+
+    class Recording(ClosingClient):
+        def __init__(self, **kwargs):
+            super().__init__(**kwargs)
+            seen.append(kwargs["location"])
+            self.models.generate_content = lambda **kw: seen.append(kw["model"]) or type("R", (), {"text": "{}"})()
+
+    monkeypatch.setattr(genai, "Client", Recording)
+    monkeypatch.setenv("GCP_PROJECT", "p")
+    assert llm.get_answer_llm() is None and llm.models_label() == "gemini-3.8-flash"
+    monkeypatch.setenv("LLM_ANSWER_MODEL", "projects/p/locations/us-central1/endpoints/1")
+    monkeypatch.setenv("GCP_ANSWER_LOCATION", "us-central1")
+    llm.get_answer_llm()("hi")
+    llm.complete("hi")
+    assert seen == ["us-central1", "projects/p/locations/us-central1/endpoints/1", "global", "gemini-3.8-flash"]
+    assert llm.models_label().endswith("+ answer projects/p/locations/us-central1/endpoints/1")

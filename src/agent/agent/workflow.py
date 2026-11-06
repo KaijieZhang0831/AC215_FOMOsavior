@@ -83,16 +83,17 @@ def fallback_answer(table: Table | None, definition: str, has_sources: bool, top
 def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         retriever: Retriever | None = None, memory: SessionMemory | None = None,
         session_id: str | None = None, today: date | None = None, k: int = 5,
-        model: str = "") -> AgentResponse:
+        model: str = "", answer_llm: LLM | None = None) -> AgentResponse:
+    """answer_llm, if given, writes the step-4 answer (e.g. a fine-tuned model); llm does everything else."""
     t0 = time.monotonic()
     session_id = session_id or uuid.uuid4().hex[:12]
     trace = Trace(model=model)
     resp = AgentResponse(session_id=session_id, question=question, behavior="error", answer="", trace=trace)
 
-    def call(prompt: str) -> dict | None:
+    def call(prompt: str, fn: LLM = llm) -> dict | None:
         trace.llm_calls += 1
         try:
-            return parse_json(llm(prompt))
+            return parse_json(fn(prompt))
         except Exception as e:  # network, quota, missing credentials...
             resp.error = f"LLM call failed: {type(e).__name__}: {e}"
             return None
@@ -177,7 +178,8 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
             out = call(prompts.answer(question, resp.definition, resp.sql,
                                       resp.table.columns if resp.table else [], rows,
                                       resp.table.truncated if resp.table else False, resp.sources,
-                                      limits=plan.get("message") if behavior == "partial" else ""))
+                                      limits=plan.get("message") if behavior == "partial" else ""),
+                       answer_llm or llm)
         resp.answer = (out or {}).get("answer") or ""
         if not resp.answer:
             trace.answer_error = resp.error or ("no valid JSON from the LLM" if out is None else "no answer in the LLM reply")

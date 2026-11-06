@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from training import split as sp
-from training.build_sft import build, check, data_section, norm
+from training.build_sft import answer_prompt, build, check, missing_facts, norm
 from training.tune import job_config, metric_rows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -44,21 +44,36 @@ def test_built_files_are_valid_and_hold_no_test_question(tmp_path):
         assert len(rows) == manifest["files"][name]["examples"] > 0
         for ex in rows:
             check(ex)
-            assert set(ex) == {"systemInstruction", "contents"}
-            question = ex["contents"][0]["parts"][0]["text"].split("\n\nData:")[0]
+            assert set(ex) == {"contents"}   # the agent sends no system instruction
+            prompt, reply = (c["parts"][0]["text"] for c in ex["contents"])
+            assert prompt.startswith("TASK: answer") and set(json.loads(reply)) == {"answer"}
+            question = prompt.split("Question: ", 1)[1].split("\nDefinition used: ")[0]
             assert norm(question) not in test_texts
+    assert manifest["examples_by_source"].keys() == {"kaijie_cc/train", "kaijie_cc/validation"}
 
 
-def test_data_section_uses_the_items_facts_and_window():
-    q = {"key_facts": [{"fact": "X gained 120 stars", "value": 120, "sql_index": 0},
-                       {"fact": "README says 'fast'", "value": "fast", "sql_index": 1}],
-         "evidence_sql": ["SELECT 1 FROM repo_trends", "SELECT text FROM d.docs"],
-         "window": {"start": "2026-09-28", "end": "2026-10-28", "rule": "last 30 days"},
-         "definitions": {"hot": "stars_30d"}}
-    text = data_section(q, "2026-10-28")
-    assert text.startswith("Data:\nas_of: 2026-10-28; window: 2026-09-28 to 2026-10-28 (last 30 days)")
-    assert "- X gained 120 stars" in text and "Facts from the documents" in text and "hot = stars_30d" in text
-    assert data_section({"key_facts": []}, "2026-10-28") == ""
+Q = {"id": "x", "question": "Which Rust databases lead?", "expected_behavior": "answer",
+     "definitions": {"lead": "stars_30d"}, "window": {"start": "2026-09-28", "end": "2026-10-28"},
+     "key_facts": [{"fact": "a/one gained 1,200", "value": 1200, "sql_index": 0}]}
+ONE = {"sql": "SELECT repo_name, stars_30d FROM repo_trends", "columns": ["repo_name", "stars_30d"],
+       "rows": [["a/one", 1200], ["b/two", 40]], "n_rows": 2, "sha_ok": True}
+
+
+def test_single_query_prompt_is_exactly_what_the_agent_sends():
+    from agent import prompts
+    sent = prompts.answer(Q["question"], "lead: stars_30d; window 2026-09-28 to 2026-10-28", ONE["sql"],
+                          ONE["columns"], ONE["rows"], False, [])
+    assert answer_prompt(Q, {"queries": [ONE], "docs": []}) == sent
+    assert missing_facts(Q, sent) == []
+
+
+def test_several_queries_and_documents_share_one_prompt():
+    two = {**ONE, "sql": "SELECT count(*) AS n FROM repo_trends", "columns": ["n"], "rows": [[2]], "n_rows": 2}
+    doc = {"doc_id": "gh_readme:1", "doc_type": "readme", "repo_name": "a/one", "title": "README", "text": "fast"}
+    text = answer_prompt({**Q, "expected_behavior": "partial"}, {"queries": [ONE, two], "docs": [doc]})
+    assert "[1] SELECT repo_name" in text and "[2] 2 rows, columns: n\n- n=2" in text
+    assert "[gh_readme:1] (readme, a/one) fast" in text and "Say clearly what the data cannot tell" in text
+    assert missing_facts({"key_facts": [{"fact": "f", "value": 999}]}, text) == ["f"]
 
 
 def test_job_config_and_metric_parsing():
@@ -68,3 +83,40 @@ def test_job_config_and_metric_parsing():
     assert metric_rows('{"step": 1, "loss": "0.5", "note": "x"}\n{"step": 2, "loss": 0.4}') == \
         [{"step": 1.0, "loss": 0.5}, {"step": 2.0, "loss": 0.4}]
     assert metric_rows("step,loss\n1,0.9\n") == [{"step": 1.0, "loss": 0.9}]
+
+
+def test_evaluate_pins_the_snapshot_and_routes_only_the_answer_step(monkeypatch, tmp_path):
+    import os
+    import agent.__main__ as agent_cli
+    import agent.fetch_data as fetch_data
+    from training.__main__ import main
+    seen = {}
+    monkeypatch.setattr(fetch_data, "fetch", lambda prefix, db, corpus, version=None: seen.update(version=version) or version)
+    monkeypatch.setattr(agent_cli, "main", lambda argv: seen.update(argv=argv, env={
+        k: os.environ.get(k) for k in ("LLM_ANSWER_MODEL", "GCP_ANSWER_LOCATION", "FOMO_RETRIEVER")}) or 0)
+    for k in ("LLM_ANSWER_MODEL", "GCP_ANSWER_LOCATION", "FOMO_DB_PATH", "FOMO_CORPUS_DIR", "FOMO_RETRIEVER"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.chdir(tmp_path)   # evaluate changes into the repo root; this restores the test's directory
+    assert main(["evaluate", "--answer-model", "projects/p/locations/us-central1/endpoints/1",
+                 "--answer-location", "us-central1", "--data-dir", str(tmp_path), "--no-wandb"]) == 0
+    assert seen["version"] == "fa1124059b1db141"   # the snapshot the agent-written benchmark was checked on
+    assert seen["argv"][:2] == ["evaluate", "--agent"] and "--judge" in seen["argv"] and "--wandb" not in seen["argv"]
+    assert seen["argv"][seen["argv"].index("--split") + 1] == "test"
+    assert seen["env"] == {"LLM_ANSWER_MODEL": "projects/p/locations/us-central1/endpoints/1",
+                           "GCP_ANSWER_LOCATION": "us-central1", "FOMO_RETRIEVER": "corpus"}
+
+
+def test_pipeline_compiles_with_tuning_before_the_tuned_evaluation(tmp_path):
+    import pytest
+    pytest.importorskip("kfp")
+    import yaml
+    from training.pipeline import compile_pipeline
+    spec = yaml.safe_load(compile_pipeline(tmp_path / "p.yaml", image="example/training:t").read_text())
+    tasks = spec["root"]["dag"]["tasks"]
+    assert set(tasks) == {"build-data", "tune", "evaluate", "evaluate-2", "evaluate-3"}
+    assert tasks["tune"]["dependentTasks"] == ["build-data"] and tasks["evaluate-3"]["dependentTasks"] == ["tune"]
+    assert "dependentTasks" not in tasks["evaluate"] and "dependentTasks" not in tasks["evaluate-2"]  # run during tuning
+    assert tasks["tune"]["cachingOptions"] == {}   # never cached: a cached tune would report an old job
+    images = {e["container"]["image"] for e in spec["deploymentSpec"]["executors"].values()}
+    assert images == {"example/training:t"}
+    assert "WANDB_API_KEY" not in json.dumps([e["container"].get("env") for e in spec["deploymentSpec"]["executors"].values()]).replace("WANDB_API_KEY_SECRET", "")

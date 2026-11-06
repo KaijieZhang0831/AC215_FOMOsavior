@@ -50,6 +50,13 @@ def test_sql_answer_returns_table_definition_and_answer(con):
     AgentResponse.model_validate_json(r.model_dump_json())  # JSON round trip for the API
 
 
+def test_answer_llm_writes_only_the_answer(con):
+    llm, answer_llm = ScriptedLLM(plan(sql=RUST_STARS)), ScriptedLLM({"answer": "from the tuned model"})
+    r = run("Which Rust databases have the most stars?", con, llm=llm, answer_llm=answer_llm, today=TODAY)
+    assert r.answer == "from the tuned model" and r.trace.llm_calls == 2
+    assert len(llm.prompts) == 1 and "repo_name=old/deaddb" in answer_llm.prompts[0]
+
+
 def test_answer_from_retrieved_context_without_sql(con):
     llm = ScriptedLLM(plan(context_ids=["readme:astral-sh/uv"]), {"answer": "uv is a fast package manager"})
     r = run("What is uv?", con, llm=llm, retriever=FakeRetriever(), today=TODAY)

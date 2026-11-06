@@ -9,6 +9,9 @@
   ... --split test                              only the questions benchmark/splits/split_v1.json puts in test
                                                 (report on this after fine-tuning: train/validation were tuned on)
   ... --wandb                                   also log the scores to Weights & Biases (tracking.py)
+  ... --report-out PATH                         also copy the report there (pipeline step output)
+With LLM_ANSWER_MODEL set (llm.py), the workflow's answer step uses that model, e.g. a fine-tuned one;
+only rubric benchmarks with --judge grade answer text, so compare answer models that way.
 
 Gold-SQL benchmarks (questions_ms2.json) are scored by execution result, not SQL text:
   answer  -> behavior answer (or partial) AND result rows match expected_result
@@ -38,7 +41,7 @@ from pathlib import Path
 
 from . import rubric, sqlguard, workflow
 from .baseline import Answer, answer
-from .llm import get_llm, model_name, provider_name
+from .llm import answer_model_name, get_answer_llm, get_llm, model_name, models_label, provider_name
 from .retrieval import get_retriever
 
 ANSWERING = workflow.ANSWERING
@@ -204,7 +207,8 @@ def gold_agent(q: dict, con) -> Answer:
 def workflow_agent(q: dict, con, llm, retriever, today: date) -> Answer:
     """Run the workflow on one question (fresh session, no memory) and adapt it for scoring."""
     r = workflow.run(q["question"], con, llm=llm or get_llm(), retriever=retriever, today=today,
-                     model=model_name() if llm is None else "custom")
+                     model=models_label() if llm is None else "custom",
+                     answer_llm=get_answer_llm() if llm is None else None)
     rows = [tuple(row) for row in r.table.rows] if r.table else []
     return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error)
 
@@ -303,6 +307,7 @@ def main(args) -> int:
         from .tracking import log_eval
         url = log_eval(report, {"benchmark_file": path.name, "benchmark_version": bench.get("version"),
                                 "agent": args.agent, "llm": provider_name(), "model": model_name(),
+                                "answer_model": answer_model_name(),
                                 "split": split, "judge": judge_llm is not None,
                                 "data_version": db_data_version(con), "report_file": out.name})
         print(f"W&B: {url}")

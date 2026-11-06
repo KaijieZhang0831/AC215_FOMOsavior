@@ -55,3 +55,7 @@ def test_fetch_copies_the_latest_version(tmp_path):
     assert not list((tmp_path / "data").glob("*.part"))
     # the retriever reads the compressed documents as they come from the bucket
     assert [c.id for c in CorpusRetriever(tmp_path / "data").chunks] == ["gh_readme:1"]
+    # a pinned version (the snapshot a benchmark was written on) skips latest.json
+    del bucket["gs://b/serving/latest.json"]
+    assert fetch("gs://b/serving", tmp_path / "pinned/fomo.duckdb", tmp_path / "pinned", read=bucket.__getitem__,
+                 version="v2") == "v2"
