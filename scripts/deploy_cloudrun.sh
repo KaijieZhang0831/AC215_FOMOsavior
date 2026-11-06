@@ -4,7 +4,9 @@
 #   scripts/deploy_cloudrun.sh setup     once per project: enable APIs, create the image repository and the
 #                                        service account agent-api runs as (Vertex AI user, bucket reader)
 #   scripts/deploy_cloudrun.sh deploy    build both images with Cloud Build and deploy them; run it again to
-#                                        redeploy after a code change (images are tagged with the git commit)
+#                                        redeploy after a code change (images are tagged with the git commit);
+#                                        LLM_ANSWER_MODEL=projects/.../endpoints/<id> (+ GCP_ANSWER_LOCATION) in
+#                                        the environment deploys agent-api with the tuned model writing answers
 #   scripts/deploy_cloudrun.sh refresh   start a new agent-api revision so it downloads the newest data version
 #   scripts/deploy_cloudrun.sh urls      print the two service URLs
 #
@@ -51,7 +53,7 @@ case "${1:-}" in
     gcloud run deploy "$AGENT_SVC" --image "$IMAGES/agent:$TAG" --region "$REGION" --project "$PROJECT" \
       --service-account "$SA" --args serve,--host,0.0.0.0 --memory 2Gi --cpu 1 --cpu-boost \
       --min-instances 0 --max-instances 1 --concurrency 20 --timeout 300 --allow-unauthenticated \
-      --set-env-vars "FOMO_LLM=vertex,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=corpus,FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json"
+      --set-env-vars "FOMO_LLM=vertex,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=corpus,FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json${LLM_ANSWER_MODEL:+,LLM_ANSWER_MODEL=$LLM_ANSWER_MODEL}${GCP_ANSWER_LOCATION:+,GCP_ANSWER_LOCATION=$GCP_ANSWER_LOCATION}"
     API_URL="$(url "$AGENT_SVC")"
 
     log "building $IMAGES/frontend:$TAG against $API_URL"

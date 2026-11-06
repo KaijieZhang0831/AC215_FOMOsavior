@@ -41,11 +41,22 @@ def summarize(report: dict) -> dict:
     return {k: v for k, v in out.items() if v is not None}
 
 
+def answer_tag(answer_model: str | None) -> str:
+    """Run-name suffix naming the model that wrote the answers, so the deployed / base / tuned evaluations
+    (`training evaluate [--answer-model M]`) are told apart in the W&B run list, not only in their config:
+    'gemini-2.5-flash' -> '-answer-gemini-2.5-flash', 'projects/p/locations/r/endpoints/123' -> '-answer-endpoint-123'."""
+    if not answer_model:
+        return ""
+    parts = answer_model.rstrip("/").split("/")
+    return "-answer-" + (f"endpoint-{parts[-1]}" if len(parts) > 1 else parts[-1])
+
+
 def log_eval(report: dict, config: dict) -> str | None:
     import wandb
     run = wandb.init(project=os.environ.get("WANDB_PROJECT", "fomosavior"), entity=os.environ.get("WANDB_ENTITY"),
                      job_type="eval", config=config,
-                     name=f"eval-{config.get('benchmark_file', 'bench')}-{config.get('agent')}-{config.get('split') or 'all'}")
+                     name=f"eval-{config.get('benchmark_file', 'bench')}-{config.get('agent')}-{config.get('split') or 'all'}"
+                          + answer_tag(config.get("answer_model")))
     run.summary.update(summarize(report))
     cols = ["id", "category", "expected", "got", "result", "error"]
     run.log({"items": wandb.Table(columns=cols, data=[[it.get(c) for c in cols] for it in report["items"]])})

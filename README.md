@@ -155,6 +155,16 @@ docker compose ps                                                               
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
 ```
 
+## Milestone 3: agent changes since Milestone 2
+
+| change | where |
+|---|---|
+| serves on Cloud Run: `PORT`, newest data downloaded from the bucket at startup, `docs.jsonl.gz` read compressed | [`agent/__main__.py`](src/agent/agent/__main__.py), [`agent/fetch_data.py`](src/agent/agent/fetch_data.py), [`agent/retrieval.py`](src/agent/agent/retrieval.py); [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3) |
+| one structured log entry per `/ask` (JSON `jsonPayload` on Cloud Logging), severity by outcome | [`agent/logs.py`](src/agent/agent/logs.py), [`agent/api.py`](src/agent/agent/api.py); [Monitoring](#monitoring) |
+| the fine-tuned model writes the answers: `LLM_ANSWER_MODEL` / `GCP_ANSWER_LOCATION` give the answer step its own model; plan and SQL stay on gemini-3.8-flash; passed through compose, `.env.example` and `deploy_cloudrun.sh` | [`agent/llm.py`](src/agent/agent/llm.py), [`agent/workflow.py`](src/agent/agent/workflow.py); [src/agent/README.md](src/agent/README.md#fine-tuned-answer-model-milestone-3) |
+| `evaluate --split test` (frozen split_v1, report on test only) and `--wandb` (scores next to the tuning runs; run names say which model answered) | [`agent/evaluate.py`](src/agent/agent/evaluate.py), [`agent/tracking.py`](src/agent/agent/tracking.py) |
+| tests for serving, logging, tracking and the answer model; CI also runs on pushes to `milestone3` and runs the training tests | [`src/agent/tests/`](src/agent/tests/), [`.github/workflows/test.yml`](.github/workflows/test.yml) |
+
 ## Deploy to Cloud Run (Milestone 3)
 
 `agent-api` and the `frontend` also run on Cloud Run as two public services; the corpus daemon stays on the
@@ -285,7 +295,8 @@ uv run --project src/training --group pipeline python -m training pipeline compi
 ## Tests
 
 `cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`); every service has its own offline suite.
-CI (`.github/workflows/test.yml`) runs all three and validates the compose stack on every pull request.
+CI (`.github/workflows/test.yml`) runs corpus, rag, agent and training (including compiling the Vertex AI
+pipeline) and validates the compose stack on every pull request and on pushes to `main`, `milestone2` and `milestone3`.
 
 ## Milestone 2 checklist
 

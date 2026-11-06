@@ -50,6 +50,8 @@ needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
 | `FOMO_LLM` | `vertex` | `vertex` \| `gemini` \| `fake` |
 | `LLM_MODEL` | `gemini-3.8-flash` | model for vertex / gemini |
 | `GCP_PROJECT`, `GCP_LOCATION` | –, `global` | Vertex AI project and endpoint |
+| `LLM_ANSWER_MODEL` | `LLM_MODEL` | model for the answer step only, e.g. the fine-tuned endpoint `projects/<p>/locations/us-central1/endpoints/<id>` ([below](#fine-tuned-answer-model-milestone-3)) |
+| `GCP_ANSWER_LOCATION` | `GCP_LOCATION` | Vertex region of `LLM_ANSWER_MODEL` (`us-central1` for the tuned endpoint) |
 | `GEMINI_API_KEY` | – | for `FOMO_LLM=gemini` |
 | `FOMO_RETRIEVER` | `none` | `none` \| `fake` \| `corpus` \| `rag` \| `http` |
 | `FOMO_CORPUS_DIR` | `data` | where `corpus` finds `docs.jsonl` |
@@ -155,6 +157,38 @@ docker compose run --rm agent evaluate --agent workflow   # this agent
 # behavior; --judge also has the LLM grade each answer against the rubric (real LLM only)
 docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow --judge
 ```
+
+## Fine-tuned answer model (Milestone 3)
+
+The workflow makes two kinds of Gemini calls: **plan** (behaviour + SQL, checked by `sqlguard`, retried once)
+and **answer** (turn the rows and cited documents into a short answer). [`src/training`](../training/README.md)
+tunes `gemini-2.5-flash` on exactly the answer call: each training example is `prompts.answer` filled from a
+benchmark item's evidence results, and the reply is the JSON the workflow parses, `{"answer": "..."}`. So the
+tuned model drops in without any prompt change:
+
+| step | model |
+|---|---|
+| plan, SQL retry | `LLM_MODEL` (gemini-3.8-flash) |
+| answer | `LLM_ANSWER_MODEL` when set (the tuned endpoint, in `GCP_ANSWER_LOCATION`), else `LLM_MODEL` |
+
+`llm.get_answer_llm()` builds that client, `workflow.run(..., answer_llm=)` uses it for step 4 only, and a failed
+or empty answer still falls back to the written-out result (`trace.answer_error`). Clarify and refuse are decided
+by the plan step, so they never reach the answer model. `trace.model`, `GET /health` and the `ask` log entry show
+`"<plan model> + answer <answer model>"` when the two differ.
+
+```bash
+# locally / in compose: set it in .env, or for one run
+LLM_ANSWER_MODEL=projects/<p>/locations/us-central1/endpoints/<id> GCP_ANSWER_LOCATION=us-central1 \
+  uv run --project src/agent --env-file .env python -m agent ask "Which rl-embodied projects gained the most stars?"
+# Cloud Run: deploy agent-api with the tuned model writing the answers
+LLM_ANSWER_MODEL=projects/<p>/locations/us-central1/endpoints/<id> GCP_ANSWER_LOCATION=us-central1 \
+  scripts/deploy_cloudrun.sh deploy
+```
+
+**Base vs tuned.** Only the answer text differs between answer models, so the comparison is the rubric judge
+on the test split: `python -m training evaluate` (as deployed), `--answer-model gemini-2.5-flash` (untuned base),
+`--answer-model <endpoint>` (tuned), see [`src/training`](../training/README.md#evaluation-trainingevaluatepy).
+Each run goes to W&B named `...-answer-<model>` (`-answer-endpoint-<id>` for the tuned one).
 
 ## Latency and comparison with plain LLMs
 
