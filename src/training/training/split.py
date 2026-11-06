@@ -3,7 +3,7 @@
 Rules (the reason for each is in src/training/README.md):
   - The team's hand-made sets (questions_ms2*.json, questions_monica_rag.json) are always test: they are
     the benchmark we report, so nothing in them may be trained on.
-  - Agent-written sets (questions_ms3_kaijie_cc.json) are split by *group*, not by question: questions
+  - Agent-written sets (questions_ms3_generated.json) are split by *group*, not by question: questions
     about the same project (or, without one, the same area) share a group, and a group goes wholly to one
     split. Otherwise a question about project X in train would leak the answer to another question about
     X in test even when the wording differs.

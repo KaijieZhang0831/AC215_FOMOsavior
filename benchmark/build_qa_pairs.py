@@ -40,7 +40,7 @@ SOURCES = [  # (file in benchmark/record/, contributor), in output order
     ("questions_ms2_kaijie.json", "Kaijie Zhang"),
     ("questions_ms2_ivy.json", "Yixuan (Ivy) Xin"),
     ("questions_monica_rag.json", "Monica Liu"),
-    ("questions_ms3_kaijie_cc.json", "Kaijie Zhang (kaijie-cc)"),   # agent-written, reviewed; see the file's status
+    ("questions_ms3_generated.json", "Kaijie Zhang (kaijie-cc)"),   # agent-written, reviewed; see the file's status
 ]
 COPIED = ["metric_definition", "must_address", "red_flags", "window", "evidence_sql", "expected_evidence"]
 OPTIONAL = ["follow_up_of", "interpretations", "compare", "expected_result"]  # only when the item has them

@@ -9,7 +9,7 @@ context documents, the partial-answer note) and the model turn is the JSON reply
                   {"role": "model", "parts": [{"text": "{\"answer\": \"...\"}"}]}]}
 
 Sources:
-  1. benchmark/record/questions_ms3_kaijie_cc.json, answer and partial items in the train and validation splits.
+  1. benchmark/record/questions_ms3_generated.json, answer and partial items in the train and validation splits.
      The result rows are the item's evidence SQL re-run on the frozen snapshot (benchmark/evidence/, written by
      `python -m training evidence`); the reviewed reference answer is the reply. An item is left out if a
      result does not match the benchmark's hash, or if one of its key facts is not in the prompt (e.g. beyond
@@ -35,8 +35,8 @@ import re
 from collections import Counter
 from pathlib import Path
 
-KCC_FILE = "questions_ms3_kaijie_cc.json"
-EVIDENCE = "benchmark/evidence/ms3_kaijie_cc_results.json"   # training/evidence.py
+KCC_FILE = "questions_ms3_generated.json"
+EVIDENCE = "benchmark/evidence/ms3_generated_results.json"   # training/evidence.py
 WORD = re.compile(r"[a-z0-9]+")
 
 

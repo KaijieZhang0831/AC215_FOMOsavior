@@ -22,7 +22,7 @@ from pathlib import Path
 
 MAX_ROWS = 30        # agent.prompts.MAX_PROMPT_ROWS: rows beyond this are only counted in the prompt
 DOC_CHARS = 4000     # start of each evidence document kept as context
-OUT = "benchmark/evidence/ms3_kaijie_cc_results.json"
+OUT = "benchmark/evidence/ms3_generated_results.json"
 
 
 def plain(v):

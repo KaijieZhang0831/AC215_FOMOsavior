@@ -40,7 +40,7 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
   New tests cover the deployment path and the tracking ([`test_serving.py`](src/agent/tests/test_serving.py),
   [`test_tracking.py`](src/agent/tests/test_tracking.py)).
 - **Benchmark.** A 500-question set written from the frozen data version `fa1124059b1db141`
-  ([`benchmark/record/questions_ms3_kaijie_cc.json`](benchmark/record/questions_ms3_kaijie_cc.json)) was added,
+  ([`benchmark/record/questions_ms3_generated.json`](benchmark/record/questions_ms3_generated.json)) was added,
   with the results of its evidence queries in [`benchmark/evidence/`](benchmark/evidence/). A fixed
   train / validation / test split ([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json)) keeps the
   questions we tune on apart from the questions we report scores on.

@@ -38,7 +38,7 @@ def make_pipeline(image: str = IMAGE, project: str = PROJECT, secret: str = SECR
     from kfp import dsl
 
     env = {"GCP_PROJECT": project, "WANDB_API_KEY_SECRET": secret, "WANDB_PROJECT": "fomosavior",
-           "PYTHONUNBUFFERED": "1"}
+           "PYTHONUNBUFFERED": "1", "TRAINING_IMAGE": image}   # the tune step records which image (code) ran
 
     def with_env(task, display_name: str):
         for k, v in env.items():

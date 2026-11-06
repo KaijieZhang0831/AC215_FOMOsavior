@@ -4,7 +4,7 @@ from pathlib import Path
 
 from training import split as sp
 from training.build_sft import answer_prompt, build, check, missing_facts, norm
-from training.tune import job_config, metric_rows
+from training.tune import console_url, job_config, metric_rows, new_metric_points
 
 ROOT = Path(__file__).resolve().parents[3]
 RECORD = ROOT / "benchmark/record"
@@ -120,3 +120,27 @@ def test_pipeline_compiles_with_tuning_before_the_tuned_evaluation(tmp_path):
     images = {e["container"]["image"] for e in spec["deploymentSpec"]["executors"].values()}
     assert images == {"example/training:t"}
     assert "WANDB_API_KEY" not in json.dumps([e["container"].get("env") for e in spec["deploymentSpec"]["executors"].values()]).replace("WANDB_API_KEY_SECRET", "")
+
+
+def test_metric_rows_are_logged_once_on_their_own_axis():
+    seen = set()
+    first = {"metrics.jsonl": '{"step": 10, "loss": 0.9}\n{"step": 20, "loss": 0.7}'}
+    assert new_metric_points(first, seen) == [{"vertex/step": 10, "vertex/loss": 0.9},
+                                              {"vertex/step": 20, "vertex/loss": 0.7}]
+    # the next poll sees the same file grown by one row: only the new row is logged
+    grown = {"metrics.jsonl": first["metrics.jsonl"] + '\n{"step": 30, "loss": 0.5}'}
+    assert new_metric_points(grown, seen) == [{"vertex/step": 30, "vertex/loss": 0.5}]
+    assert new_metric_points(grown, seen) == []
+
+
+def test_console_url_points_at_the_tuning_job():
+    url = console_url("projects/123/locations/us-central1/tuningJobs/456", "ac215-508704")
+    assert url.endswith("/locations/us-central1/tuning/tuningJob/456?project=ac215-508704")
+
+
+def test_pipeline_passes_the_image_to_every_step(tmp_path):
+    import yaml
+    from training.pipeline import compile_pipeline
+    spec = yaml.safe_load(compile_pipeline(tmp_path / "p.yaml", image="reg/training:abc123").read_text())
+    envs = [e for ex in spec["deploymentSpec"]["executors"].values() for e in ex["container"].get("env", [])]
+    assert {"name": "TRAINING_IMAGE", "value": "reg/training:abc123"} in envs

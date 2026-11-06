@@ -6,11 +6,18 @@
     ... --endpoint-out PATH                              also write the tuned model's endpoint there (pipeline)
 
 What goes to W&B (project $WANDB_PROJECT, default "fomosavior", job_type "train"):
-  config    base model, hyperparameters, split version, example counts, sha256 of each data file
-  artifact  the training and validation files themselves (type "dataset")
-  history   job state while it runs; afterwards the loss/metric rows Vertex writes to the job's
-            gcs_metrics_uri, one W&B step per row
-  summary   tuned model and endpoint, Vertex's tuning_data_stats, final state, wall time
+  config    base model, hyperparameters, split version, example counts, sha256 of each data file,
+            the training image and the code version (its tag) the run used
+  artifact  the training and validation files themselves (type "dataset"); the full Vertex job record
+            (type "job"); the raw metric files Vertex wrote (type "metrics")
+  history   two x-axes, so neither series is dropped: `job/minute` (job state every minute while it runs)
+            and `vertex/step` (the loss/metric rows Vertex writes to the job's gcs_metrics_uri, read every
+            minute while it runs and once more at the end, each row logged once)
+  summary   tuned model and endpoint, Vertex's tuning_data_stats, final state, wall time, console link
+
+The same record is also written to disk next to the tuning files, as <gcs-prefix>/<run>/tuning_record.json:
+the config, the job as Vertex returned it at the start and at the end, and every state change with its time.
+It stays in the bucket even without W&B.
 
 The base model must be one Vertex can tune. The agent itself runs gemini-3.8-flash, which is not tunable;
 gemini-2.5-flash is the default here because it supports both supervised and preference (DPO-style)
@@ -27,6 +34,9 @@ import time
 from pathlib import Path
 
 RUNNING = {"JOB_STATE_QUEUED", "JOB_STATE_PENDING", "JOB_STATE_RUNNING"}
+# a number W&B can plot for the state; the state name itself goes to the record
+STATE_CODE = {"JOB_STATE_QUEUED": 1, "JOB_STATE_PENDING": 2, "JOB_STATE_RUNNING": 3, "JOB_STATE_SUCCEEDED": 4,
+              "JOB_STATE_FAILED": -1, "JOB_STATE_CANCELLED": -2}
 ADAPTER = {1: "ADAPTER_SIZE_ONE", 2: "ADAPTER_SIZE_TWO", 4: "ADAPTER_SIZE_FOUR", 8: "ADAPTER_SIZE_EIGHT",
            16: "ADAPTER_SIZE_SIXTEEN"}
 
@@ -83,24 +93,49 @@ def metric_rows(text: str) -> list[dict]:
     return out
 
 
-def log_gcs_metrics(run, uri: str, project: str | None) -> int:
-    """Copy the metric files Vertex wrote under uri into the W&B run (history + raw files as an artifact)."""
-    import wandb
+def new_metric_points(files: dict[str, str], seen: set) -> list[dict]:
+    """W&B points for the metric rows not logged yet. files maps a metric file name to its text; seen holds
+    (file, row index) pairs already logged and is updated, so reading the files again every minute logs each
+    row exactly once. A row without a step number gets its index within the file."""
+    points = []
+    for name in sorted(files):
+        for i, row in enumerate(metric_rows(files[name])):
+            if (name, i) in seen:
+                continue
+            seen.add((name, i))
+            step = int(row.pop("step", i))
+            points.append({"vertex/step": step, **{f"vertex/{k}": v for k, v in row.items()}})
+    return points
+
+
+def read_metric_files(uri: str, project: str | None) -> dict[str, str]:
+    """Every metric file Vertex has written under uri so far, name -> text (empty while there are none)."""
     from google.cloud import storage
     bucket_name, _, prefix = uri.removeprefix("gs://").partition("/")
     client = storage.Client(project=project)
-    art = wandb.Artifact("vertex-tuning-metrics", type="metrics")
-    n = 0
-    for blob in client.list_blobs(bucket_name, prefix=prefix):
-        text = blob.download_as_text()
-        with art.new_file(blob.name.rsplit("/", 1)[-1]) as f:
-            f.write(text)
-        for row in metric_rows(text):
-            step = int(row.pop("step", n))
-            run.log({f"vertex/{k}": v for k, v in row.items()}, step=step)
-            n += 1
-    run.log_artifact(art)
-    return n
+    return {b.name.rsplit("/", 1)[-1]: b.download_as_text() for b in client.list_blobs(bucket_name, prefix=prefix)}
+
+
+def console_url(job_name: str, project: str | None) -> str:
+    """Link to the tuning job in the Cloud console, from projects/<n>/locations/<loc>/tuningJobs/<id>."""
+    parts = job_name.split("/")
+    loc, job_id = parts[3], parts[5]
+    return (f"https://console.cloud.google.com/vertex-ai/generative/language/locations/{loc}"
+            f"/tuning/tuningJob/{job_id}?project={project or parts[1]}")
+
+
+def write_record(record: dict, gcs_prefix: str, project: str | None) -> str:
+    """Write the run record as tuning_record.json under gcs_prefix and return its URI."""
+    from google.cloud import storage
+    bucket_name, _, prefix = gcs_prefix.removeprefix("gs://").partition("/")
+    name = f"{prefix.rstrip('/')}/tuning_record.json".lstrip("/")
+    storage.Client(project=project).bucket(bucket_name).blob(name).upload_from_string(
+        json.dumps(record, indent=1, default=str), content_type="application/json")
+    return f"gs://{bucket_name}/{name}"
+
+
+def _dump(job) -> dict:
+    return job.model_dump(mode="json", exclude_none=True) if hasattr(job, "model_dump") else {"repr": repr(job)}
 
 
 def main(args) -> int:
@@ -119,9 +154,17 @@ def main(args) -> int:
     config = {"base_model": args.base_model, "epochs": args.epochs, "learning_rate_multiplier": args.lr_multiplier,
               "adapter_size": args.adapter_size, "split_version": manifest["split_version"],
               "files": manifest["files"], "examples_by_source": manifest["examples_by_source"],
-              "location": args.location, "gcs_prefix": f"{args.gcs_prefix.rstrip('/')}/{name}"}
+              "location": args.location, "gcs_prefix": f"{args.gcs_prefix.rstrip('/')}/{name}",
+              "image": os.environ.get("TRAINING_IMAGE", ""),
+              "code_version": os.environ.get("TRAINING_IMAGE", "").rpartition(":")[2]}
     run = wandb.init(project=os.environ.get("WANDB_PROJECT", "fomosavior"), entity=os.environ.get("WANDB_ENTITY"),
                      job_type="train", name=name, config=config, mode="offline" if args.dry_run else None)
+    # two x-axes: job state per minute, and Vertex's own training step; one shared step counter would drop
+    # every metric row whose step is lower than the minutes already logged
+    run.define_metric("job/minute")
+    run.define_metric("job/*", step_metric="job/minute")
+    run.define_metric("vertex/step")
+    run.define_metric("vertex/*", step_metric="vertex/step")
     art = wandb.Artifact(f"sft-data-{manifest['split_version']}", type="dataset", metadata=manifest)
     for p in (train, valid, data_dir / "manifest.json"):
         if p.exists():
@@ -144,22 +187,56 @@ def main(args) -> int:
                               training_dataset=types.TuningDataset(gcs_uri=uris["sft_train.jsonl"]),
                               config=job_config(name, args.epochs, args.lr_multiplier, args.adapter_size,
                                                 uris.get("sft_validation.jsonl")))
-    run.summary["vertex_job"] = job.name
+    run.summary.update({"vertex_job": job.name, "vertex_console": console_url(job.name, project)})
     print(f"started {job.name}")
-    while str(job.state) in RUNNING or getattr(job.state, "name", "") in RUNNING:
-        run.log({"job/running_minutes": (time.time() - t0) / 60})
+    print(f"  console: {run.summary['vertex_console']}")
+    record = {"config": config, "data_uris": uris, "job_at_start": _dump(job), "timeline": []}
+    seen, metric_files, last_state = set(), {}, None
+    while True:
+        state = getattr(job.state, "name", str(job.state))
+        minute = round((time.time() - t0) / 60, 2)
+        if state != last_state:
+            record["timeline"].append({"minute": minute, "state": state,
+                                       "at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())})
+            print(f"{minute:7.1f} min  {state}")
+            last_state = state
+        run.log({"job/minute": minute, "job/state": STATE_CODE.get(state, 0)})
+        uri = getattr(job, "gcs_metrics_uri", None)
+        if uri:
+            try:
+                metric_files = read_metric_files(uri, project)
+            except Exception as e:  # metrics are optional while the job runs; the next minute retries
+                print(f"metrics not readable yet: {type(e).__name__}")
+            for point in new_metric_points(metric_files, seen):
+                run.log(point)
+        if state not in RUNNING:
+            break
         time.sleep(60)
         job = client.tunings.get(name=job.name)
-    state = getattr(job.state, "name", str(job.state))
-    run.summary.update({"state": state, "wall_minutes": round((time.time() - t0) / 60, 1)})
+
+    run.summary.update({"state": state, "wall_minutes": round((time.time() - t0) / 60, 1), "metric_rows": len(seen)})
     if job.tuned_model:
         run.summary.update({"tuned_model": job.tuned_model.model, "tuned_endpoint": job.tuned_model.endpoint})
     if job.tuning_data_stats:
         run.summary["tuning_data_stats"] = job.tuning_data_stats.model_dump(exclude_none=True, mode="json")
     if job.error:
         run.summary["error"] = str(job.error)
-    if getattr(job, "gcs_metrics_uri", None):
-        run.summary["metric_rows"] = log_gcs_metrics(run, job.gcs_metrics_uri, project)
+    if metric_files:
+        metrics_art = wandb.Artifact("vertex-tuning-metrics", type="metrics")
+        for fname, text in metric_files.items():
+            with metrics_art.new_file(fname) as f:
+                f.write(text)
+        run.log_artifact(metrics_art)
+    record.update({"job_at_end": _dump(job), "final_state": state, "wall_minutes": run.summary["wall_minutes"],
+                   "metric_rows_logged": len(seen), "wandb_run": getattr(run, "url", None)})
+    try:
+        run.summary["record"] = write_record(record, config["gcs_prefix"], project)
+    except Exception as e:  # the W&B artifact below still holds the record
+        print(f"could not write tuning_record.json: {type(e).__name__}: {e}")
+    job_art = wandb.Artifact(f"vertex-tuning-job-{name}", type="job")
+    with job_art.new_file("tuning_record.json") as f:
+        f.write(json.dumps(record, indent=1, default=str))
+    run.log_artifact(job_art)
     run.finish()
     endpoint = job.tuned_model.endpoint if job.tuned_model else ""
     if getattr(args, "endpoint_out", None):   # pipeline step output: the next step evaluates this endpoint
