@@ -19,7 +19,7 @@ from agent.evaluate import evaluate
 from agent.fakes import SCHEMA, build_fake_db
 from agent.retrieval import CorpusRetriever, HttpRetriever, RagRetriever, get_retriever, to_chunk
 from agent.rubric import is_rubric
-from agent.schema_context import data_window, describe
+from agent.schema_context import data_window, describe, star_history_start
 from agent.workflow import run
 
 TODAY = date(2026, 10, 15)
@@ -231,6 +231,29 @@ def test_describe_says_which_metrics_are_not_collected(con, tmp_path):
                  "repos.created_at"):
         assert name in line
     assert "repo_daily_metrics.releases" not in line and "never report them as 0" in line
+
+
+def test_describe_says_when_daily_star_counts_start(con, tmp_path):
+    # the 2026-10-28 export: activity from March, star snapshots only from 2026-10-21 (first change 10-23),
+    # so stars_new reads 0 on every earlier day; the planner must not report those days as "no stars"
+    assert star_history_start(con) == date(2026, 4, 2)          # fake snapshot: stars from the start
+    assert "only measured from" not in describe(con)
+    path = build_fake_db(tmp_path / "fomo.duckdb")
+    with duckdb.connect(str(path)) as c:
+        # star snapshots begin 09-21; repo_stars_daily (a view over them) has NULL there and changes from 09-22
+        c.execute("DELETE FROM repo_snapshots WHERE CAST(fetched_at AS DATE) < DATE '2026-09-21'")
+        assert data_window(c)[0] == date(2026, 4, 1)               # activity still starts in April
+        assert c.execute("SELECT sum(stars_new) FROM repo_daily_metrics WHERE date < '2026-09-21'").fetchone()[0] == 0
+        note = next(s for s in describe(c).splitlines() if "only measured from" in s)
+    assert note.startswith("repo_daily_metrics.stars_new is only measured from 2026-09-22")
+    assert "repo_trends.stars_30d" in note and "never sum stars_new over earlier days" in note
+
+
+def test_star_history_start_without_star_snapshots():
+    with duckdb.connect() as empty:
+        assert star_history_start(empty) is None                    # no repo_stars_daily table at all
+        empty.execute(SCHEMA.read_text())
+        assert star_history_start(empty) is None and "only measured from" not in describe(empty)
 
 
 # ---------- rubric benchmark (Kaijie) ----------

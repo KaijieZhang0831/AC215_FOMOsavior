@@ -3,6 +3,8 @@ metric definitions. Raw tables (repo_events, repo_snapshots, ...) stay hidden.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 import duckdb
 
 VIEWS = {
@@ -27,6 +29,21 @@ VIEWS = {
 
 
 METRIC_COLUMNS = ("stars_new", "forks_new", "pushes", "prs_merged", "releases")  # of repo_daily_metrics
+STAR_GAP_DAYS = 7   # star history starting more than this after the data window's start gets its own note
+
+
+def star_history_start(con: duckdb.DuckDBPyConnection):
+    """First day with a measured daily star change, or None.
+
+    stars_new comes from day-to-day star snapshots (repo_stars_daily; NULL on a repo's first snapshot day).
+    repo_daily_metrics fills days without a snapshot with 0, so before snapshots began a window of stars_new
+    sums to 0 instead of "not measured": the 2026-10-28 export has activity from March but stars only from
+    2026-10-23. Raw table, read only to find that date; None for databases without it.
+    """
+    try:
+        return con.execute("SELECT min(date) FROM repo_stars_daily WHERE stars_new IS NOT NULL").fetchone()[0]
+    except duckdb.Error:
+        return None
 
 
 def describe(con: duckdb.DuckDBPyConnection) -> str:
@@ -54,6 +71,15 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
     if missing:
         parts.append("Not collected in this database (no rows, or NULL or 0 on every row): " + ", ".join(missing) +
                      ". Refuse questions that need them and say they are not collected; never report them as 0.")
+    # stars_new reads 0 (not NULL) on days before star snapshots began, so a sum over them looks like "no stars"
+    start, star_start = data_window(con)[0], star_history_start(con)
+    if start and star_start and star_start > start + timedelta(days=STAR_GAP_DAYS) and \
+            "repo_daily_metrics.stars_new" not in missing:
+        parts.append(f"repo_daily_metrics.stars_new is only measured from {star_start} (daily star snapshots began "
+                     f"then); on every earlier day it reads 0 because nothing was measured, not because nobody starred. "
+                     f"For stars gained in a window that starts before {star_start}, use repo_trends.stars_30d (the 30 "
+                     f"days to its measured_at) or answer partially and say daily star counts start {star_start}; never "
+                     f"sum stars_new over earlier days or report them as 0.")
     # domains come from the data (the corpus's areas), not from code
     domains = [r[0] for r in con.execute("SELECT DISTINCT domain FROM repos ORDER BY 1").fetchall()]
     parts.append("Domains in the database (repos.domain): " + (", ".join(domains) or "(none yet)") +
