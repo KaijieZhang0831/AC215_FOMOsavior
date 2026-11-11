@@ -41,6 +41,7 @@ class Answer:
     columns: list[str] = field(default_factory=list)
     rows: list[tuple] = field(default_factory=list)
     error: str | None = None
+    definition: str = ""   # metric definition the agent stated (workflow agent)
 
 
 def answer(question: str, con: duckdb.DuckDBPyConnection,

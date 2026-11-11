@@ -26,6 +26,7 @@ log = logging.getLogger("agent.fetch_data")
 
 Reader = Callable[[str], bytes]   # gs:// URI -> file content
 FILES = ("fomo.duckdb", "docs.jsonl.gz", "hot.json")
+OPTIONAL = ("hot.json",)   # for the corpus API; evaluation and the agent do not need it
 
 
 def gcs_reader() -> Reader:
@@ -62,7 +63,13 @@ def fetch(prefix: str, db_path: Path | str, corpus_dir: Path | str, read: Reader
     targets = {"fomo.duckdb": Path(db_path), "docs.jsonl.gz": Path(corpus_dir) / "docs.jsonl.gz",
                "hot.json": Path(corpus_dir) / "hot.json"}
     for name in FILES:
-        data = read(f"{src}/{name}")
+        try:
+            data = read(f"{src}/{name}")
+        except Exception:
+            if name not in OPTIONAL:
+                raise
+            log.warning("%s not published for data version %s; skipped (the agent does not read it)", name, version)
+            continue
         _write(targets[name], data)
         log.info("fetched %s (%d bytes) for data version %s", name, len(data), version,
                  extra={"fields": {"event": "fetch_data", "file": name, "bytes": len(data), "data_version": version}})

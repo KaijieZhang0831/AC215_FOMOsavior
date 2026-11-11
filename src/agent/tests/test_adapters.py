@@ -270,6 +270,8 @@ def test_rubric_benchmark_scores_behavior_and_judge(con):
     report = evaluate(RUBRIC_BENCH, con, agent="workflow", llm=agent_llm, judge_llm=judge_llm)
     got = {i["id"]: i["result"] for i in report["items"]}
     assert got == {"k1": "correct", "k2": "wrong", "k3": "correct"}
+    # k2 answered without stating a definition: still wrong under the lenient score
+    assert {i["id"]: i["result_lenient"] for i in report["items"]} == got
     assert all(seen_today)  # as_of 2026-10-14 -> "today" is the day after
     assert report["items"][0]["judge"]["coverage"] == 0.5
     assert report["rubric"]["area_hot"] == {"judged": 1, "failed": 0, "coverage": 0.5, "red_flags": 0}
@@ -278,3 +280,17 @@ def test_rubric_benchmark_scores_behavior_and_judge(con):
 def test_gold_agent_is_refused_on_a_rubric_benchmark(con):
     with pytest.raises(ValueError, match="gold-SQL benchmark"):
         evaluate(RUBRIC_BENCH, con, agent="gold")
+
+
+def test_lenient_score_accepts_a_stated_definition_on_clarify_items(con):
+    """Strict: a clarify item needs a question back. Lenient: an answer that states its definition also counts."""
+    plan = {"behavior": "answer", "sql": "SELECT 1 AS x", "message": "",
+            "definition": "stars gained = SUM(stars_new) over the last 30 days", "context_ids": []}
+
+    def agent_llm(p):
+        return json.dumps({"answer": "an answer"}) if p.startswith("TASK: answer") else json.dumps(plan)
+
+    bench = {**RUBRIC_BENCH, "questions": [RUBRIC_BENCH["questions"][1]]}
+    item = evaluate(bench, con, agent="workflow", llm=agent_llm)["items"][0]
+    assert item["result"] == "wrong" and item["result_lenient"] == "correct"
+    assert item["definition"].startswith("stars gained")

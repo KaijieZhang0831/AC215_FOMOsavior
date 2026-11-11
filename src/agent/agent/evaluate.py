@@ -210,7 +210,8 @@ def workflow_agent(q: dict, con, llm, retriever, today: date) -> Answer:
                      model=models_label() if llm is None else "custom",
                      answer_llm=get_answer_llm() if llm is None else None)
     rows = [tuple(row) for row in r.table.rows] if r.table else []
-    return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error)
+    return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error,
+                  definition=r.definition or "")
 
 
 def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None, judge_llm=None) -> dict:
@@ -238,6 +239,15 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
         item = {"id": q["id"], "category": q["category"], "expected": q["expected_behavior"],
                 "got": a.behavior, "result": key, "sql": a.sql, "error": a.error,
                 "message": a.message, "n_rows": len(a.rows)}
+        if is_rubric:
+            # The agent is told to answer with a stated definition when one reading is clearly most
+            # reasonable (prompts.py), but the strict score accepts only a question back on clarify
+            # items. The lenient score also accepts an answer that states its definition; the strict
+            # score is unchanged. Both are reported (benchmark/audit/README.md, finding 1).
+            stated = (q["expected_behavior"] == "clarify" and a.behavior in ANSWERING
+                      and not a.error and bool(a.definition.strip()))
+            item["result_lenient"] = "correct" if (ok or stated) else key
+            item["definition"] = a.definition
         if is_rubric and judge_llm is not None:
             item["judge"] = rubric.judge(q, a.behavior, a.message, judge_llm)
         items.append(item)
@@ -245,6 +255,8 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
               "benchmark": bench.get("version"), "scoring": "behavior + rubric" if is_rubric else "result rows",
               "per_category": {c: dict(v) for c, v in per_cat.items()}, "items": items,
               "skipped": [{"id": q["id"], "reason": q["disabled"]} for q in bench["questions"] if q.get("disabled")]}
+    if is_rubric:
+        report["lenient"] = dict(Counter(it["result_lenient"] for it in items))
     if is_rubric and judge_llm is not None:
         report["rubric"] = rubric.summarize(items)
     return report
@@ -262,6 +274,9 @@ def print_report(report: dict) -> None:
     scored = tot["correct"] + tot["wrong"]
     print(f"{'TOTAL':<24}{tot['correct']:>8}{tot['wrong']:>7}{tot['unlabeled']:>11}"
           f"{(tot['correct'] / scored if scored else 0):>7.0%}")
+    if report.get("lenient"):
+        lc, lw = report["lenient"].get("correct", 0), report["lenient"].get("wrong", 0)
+        print(f"{'TOTAL (lenient clarify)':<24}{lc:>8}{lw:>7}{'':>11}{(lc / (lc + lw) if lc + lw else 0):>7.0%}")
     if report.get("skipped"):
         print(f"skipped {len(report['skipped'])} disabled: " + ", ".join(s["id"] for s in report["skipped"]))
     if report.get("rubric"):
