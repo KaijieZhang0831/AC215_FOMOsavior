@@ -78,6 +78,54 @@ def new_series_points(series: dict[str, list[tuple[int, float]]], seen: set) -> 
     return [{"vertex/step": step, **by_step[step]} for step in sorted(by_step)]
 
 
+def find_metrics_uri(job_dump) -> str | None:
+    """The job's gcsMetricsUri (Vertex writes the curves to this JSONL file for some models, e.g. the Gemini
+    3.x tunings, instead of to an Experiment), found wherever it sits in the job record."""
+    if isinstance(job_dump, dict):
+        for k, v in job_dump.items():
+            if k in ("gcsMetricsUri", "gcs_metrics_uri") and isinstance(v, str):
+                return v
+            found = find_metrics_uri(v)
+            if found:
+                return found
+    elif isinstance(job_dump, list):
+        for v in job_dump:
+            found = find_metrics_uri(v)
+            if found:
+                return found
+    return None
+
+
+def parse_metrics_jsonl(text: str) -> dict[str, list[tuple[int, float]]]:
+    """Curves from Vertex's metrics.json: one JSON object per line with step, metric_name, value."""
+    curves: dict[str, list[tuple[int, float]]] = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        rec = json.loads(line)
+        curves.setdefault(rec["metric_name"].strip("/"), []).append((int(rec["step"]), float(rec["value"])))
+    return curves
+
+
+def read_metrics_file(uri: str, project: str | None = None) -> dict[str, list[tuple[int, float]]]:
+    from google.cloud import storage
+    bucket, _, name = uri.removeprefix("gs://").partition("/")
+    return parse_metrics_jsonl(storage.Client(project=project).bucket(bucket).blob(name).download_as_text())
+
+
+def job_curves(job, project: str | None = None) -> dict[str, list[tuple[int, float]]]:
+    """Curves for a tuning job: the Experiment's TensorBoard if it has one, else the job's metrics file."""
+    curves = {}
+    if getattr(job, "experiment", None):
+        curves = read_tuning_curves(job.experiment)
+    if not curves:
+        uri = find_metrics_uri(job.model_dump(mode="json", by_alias=True)) or find_metrics_uri(
+            job.model_dump(mode="json"))
+        if uri:
+            curves = read_metrics_file(uri, project)
+    return curves
+
+
 def read_tuning_curves(experiment: str) -> dict[str, list[tuple[int, float]]]:
     """The curves Vertex has recorded so far for a tuning job, curve name -> [(step, value)].
 
@@ -194,13 +242,12 @@ def main(args) -> int:
             print(f"{minute:7.1f} min  {state}")
             last_state = state
         run.log({"job/minute": minute, "job/state": STATE_CODE.get(state, 0)})
-        if getattr(job, "experiment", None):
-            try:
-                curves = read_tuning_curves(job.experiment)
-            except Exception as e:  # curves are optional while the job runs; the next minute retries
-                print(f"curves not readable yet: {type(e).__name__}")
-            for point in new_series_points(curves, seen):
-                run.log(point)
+        try:
+            curves = job_curves(job, project) or curves
+        except Exception as e:  # curves are optional while the job runs; the next minute retries
+            print(f"curves not readable yet: {type(e).__name__}")
+        for point in new_series_points(curves, seen):
+            run.log(point)
         if state not in RUNNING:
             break
         time.sleep(60)
@@ -252,7 +299,7 @@ def backfill(args) -> int:
     client = genai.Client(vertexai=True, project=project, location=args.location)
     name = args.job if "/" in args.job else f"projects/{project}/locations/{args.location}/tuningJobs/{args.job}"
     job = client.tunings.get(name=name)
-    curves = read_tuning_curves(job.experiment) if job.experiment else {}
+    curves = job_curves(job, project)
     if not curves:
         print("no curves recorded for this job yet")
         return 1

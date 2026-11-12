@@ -142,3 +142,21 @@ def test_pipeline_passes_the_image_to_every_step(tmp_path):
     spec = yaml.safe_load(compile_pipeline(tmp_path / "p.yaml", image="reg/training:abc123").read_text())
     envs = [e for ex in spec["deploymentSpec"]["executors"].values() for e in ex["container"].get("env", [])]
     assert {"name": "TRAINING_IMAGE", "value": "reg/training:abc123"} in envs
+
+
+def test_curves_are_read_from_the_jobs_metrics_file():
+    """Gemini 3.x tuning jobs have no Experiment; Vertex writes the curves to gcsMetricsUri (JSONL) instead."""
+    from training.tune import find_metrics_uri, new_series_points, parse_metrics_jsonl
+    job = {"name": "projects/1/locations/us/tuningJobs/2",
+           "tunedModel": {"model": "m"}, "supervisedTuningSpec": {"gcsMetricsUri": "gs://b/metrics.json"}}
+    assert find_metrics_uri(job) == "gs://b/metrics.json"
+    assert find_metrics_uri({"name": "x"}) is None
+    text = "\n".join([
+        '{"step":1,"wall_time_seconds":1,"metric_name":"/train_total_loss","value":1.57}',
+        '{"step":1,"wall_time_seconds":1,"metric_name":"/eval_total_loss","value":1.56}',
+        '{"step":2,"wall_time_seconds":2,"metric_name":"/train_total_loss","value":1.53}', ""])
+    curves = parse_metrics_jsonl(text)
+    assert curves == {"train_total_loss": [(1, 1.57), (2, 1.53)], "eval_total_loss": [(1, 1.56)]}
+    assert new_series_points(curves, set()) == [
+        {"vertex/step": 1, "vertex/eval_total_loss": 1.56, "vertex/train_total_loss": 1.57},
+        {"vertex/step": 2, "vertex/train_total_loss": 1.53}]
