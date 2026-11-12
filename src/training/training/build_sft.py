@@ -83,13 +83,9 @@ def definition_text(q: dict) -> str:
 
 
 def rows_text(columns: list[str], rows: list[list], n_rows: int) -> str:
-    """The rows block of agent.prompts.answer (same layout, same row limit)."""
-    from agent.prompts import MAX_PROMPT_ROWS
-    shown = rows[:MAX_PROMPT_ROWS]
-    out = "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(columns, r)) for r in shown) or "(no rows)"
-    if n_rows > len(shown):
-        out += f"\n... {n_rows - len(shown)} more rows"
-    return out
+    """The rows block of agent.prompts.answer (same layout, same row limit, same content filter)."""
+    from agent.prompts import format_rows
+    return format_rows(columns, rows, n_rows)
 
 
 def answer_prompt(q: dict, ev: dict) -> str:

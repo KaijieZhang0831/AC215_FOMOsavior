@@ -4,6 +4,7 @@ Each prompt starts with a "TASK:" line so logs (and the fake LLM) can tell them 
 """
 from __future__ import annotations
 
+from .content_filter import clean_row, clean_text
 from .contracts import Chunk
 from .memory import Turn
 
@@ -82,9 +83,23 @@ MAX_PROMPT_ROWS = 30
 
 
 def format_context(chunks: list[Chunk]) -> str:
+    """The retrieved chunks, each through the content filter (content_filter.py)."""
     if not chunks:
         return "(none)"
-    return "\n".join(f"[{c.id}] ({c.source}{', ' + c.repo if c.repo else ''}) {c.text}" for c in chunks)
+    return "\n".join(f"[{c.id}] ({c.source}{', ' + c.repo if c.repo else ''}) {clean_text(c.text, c.repo)}"
+                     for c in chunks)
+
+
+def format_rows(columns: list[str], rows: list[list], n_rows: int | None = None) -> str:
+    """The result rows of the answer prompt (first MAX_PROMPT_ROWS), each through the content filter.
+    n_rows: the full row count when `rows` holds only the first ones."""
+    n_rows = len(rows) if n_rows is None else n_rows
+    shown = rows[:MAX_PROMPT_ROWS]
+    out = "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(columns, clean_row(columns, r)))
+                    for r in shown) or "(no rows)"
+    if n_rows > len(shown):
+        out += f"\n... {n_rows - len(shown)} more rows"
+    return out
 
 
 def format_history(turns: list[Turn]) -> str:
@@ -110,10 +125,7 @@ def retry(plan_prompt: str, sql: str, error: str) -> str:
 
 def answer(question: str, definition: str, sql: str, columns: list[str], rows: list[list],
            truncated: bool, chunks: list[Chunk], limits: str = "") -> str:
-    shown = rows[:MAX_PROMPT_ROWS]
-    rows_s = "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(columns, r)) for r in shown) or "(no rows)"
-    if len(rows) > len(shown):
-        rows_s += f"\n... {len(rows) - len(shown)} more rows"
+    rows_s = format_rows(columns, rows)
     return ANSWER.format(question=question, definition=definition or "(none stated)", sql=sql or "(none)",
                          n_rows=len(rows), truncated=", truncated" if truncated else "",
                          columns=", ".join(columns) or "(none)", rows=rows_s, context=format_context(chunks),

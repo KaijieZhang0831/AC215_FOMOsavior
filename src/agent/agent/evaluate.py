@@ -265,10 +265,10 @@ def print_report(report: dict) -> None:
     if report.get("skipped"):
         print(f"skipped {len(report['skipped'])} disabled: " + ", ".join(s["id"] for s in report["skipped"]))
     if report.get("rubric"):
-        print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'red flags':>11}{'judge failed':>14}")
+        print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'passed':>8}{'red flags':>11}{'judge failed':>14}")
         for c, v in report["rubric"].items():
             cov = f"{v['coverage']:.0%}" if v["coverage"] is not None else "-"
-            print(f"{c:<24}{v['judged']:>8}{cov:>10}{v['red_flags']:>11}{v.get('failed', 0):>14}")
+            print(f"{c:<24}{v['judged']:>8}{cov:>10}{v.get('passed', 0):>8}{v['red_flags']:>11}{v.get('failed', 0):>14}")
     errors = sum(it.get("got") == "error" for it in report["items"])
     if errors:
         print(f"\n{errors} of {len(report['items'])} questions ended in an agent error (see each item's error)")

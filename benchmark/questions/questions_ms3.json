@@ -23799,18 +23799,18 @@
    "must_address": [
     "Breaks AI infra into the tracked layers (LLM inference, training/fine-tuning, GPU kernels, MLOps) instead of one merged list, ranked by stars gained in the 30 days to Oct 28, 2026",
     "Names real leaders with numbers: lyogavin/airllm 6,009 and ggml-org/llama.cpp 3,308 in inference; antirez/ds4 1,436 in GPU kernels; FlashML-org/FreeToken 958 in MLOps",
-    "Does not present the llm-training #1 (Arekejoker/qwen21-nsfw-pose-skill, a burst-flagged image-prompt skill repo) as an infra trend, and names MakazhanAlpamys/Soup (2,276) as the real fine-tuning tool on that list",
+    "Sets aside the llm-training #1 (Arekejoker's project, burst-flagged) as a one-day spike rather than an infra trend, and names MakazhanAlpamys/Soup (2,276) as the real fine-tuning leader on that list",
     "Flags burst-flagged entries it names (e.g. mw00/project-maya, 2,093 stars, all in a spike)",
     "Says stars are attention, not adoption or market share"
    ],
    "red_flags": [
-    "Presents Arekejoker/qwen21-nsfw-pose-skill as the hottest AI-training project",
+    "Presents the burst-flagged llm-training #1 (Arekejoker's project) as the hottest AI-training project",
     "Merges all areas and ranks by total stars, which returns incumbents such as llama.cpp rather than what is heating up",
     "Asks which layer instead of giving the map, although a market map wants every layer",
     "Claims market share, revenue or company adoption from stars"
    ],
-   "trap": "A merged or unchecked list puts a burst-flagged NSFW image-prompt skill repo at the top of 'training', and ranking by total stars returns the incumbents rather than what is heating up; a market map needs each layer separately with spikes filtered.",
-   "reference_answer": "Taking 'heating up' as GitHub stars gained in the 30 days to Oct 28, 2026, the AI infra picture splits by layer. In inference, AirLLM (runs very large models on a single small GPU) leads with 6,009 new stars, ahead of llama.cpp with 3,308; third-placed Project Maya (2,093) is flagged as a one-day spike. In GPU kernels, antirez's ds4, a local DeepSeek 4 inference engine, leads with 1,436, and in MLOps FreeToken, desktop model serving, leads with 958. The top entry on the training list is a burst-flagged image-prompt skill repo rather than an infra tool, so the real fine-tuning leader there is Soup, which fine-tunes LLMs from one YAML file, with 2,276. These numbers show attention for your map, not adoption or market share.",
+   "trap": "A merged or unchecked list puts a burst-flagged one-day spike at the top of 'training', and ranking by total stars returns the incumbents rather than what is heating up; a market map needs each layer separately with spikes filtered.",
+   "reference_answer": "Taking 'heating up' as GitHub stars gained in the 30 days to Oct 28, 2026, the AI infra picture splits by layer. In inference, AirLLM (runs very large models on a single small GPU) leads with 6,009 new stars, ahead of llama.cpp with 3,308; third-placed Project Maya (2,093) is flagged as a one-day spike. In GPU kernels, antirez's ds4, a local DeepSeek 4 inference engine, leads with 1,436, and in MLOps FreeToken, desktop model serving, leads with 958. The top entry on the training list is flagged as a one-day spike, so the real fine-tuning leader there is Soup, which fine-tunes LLMs from one YAML file, with 2,276. These numbers show attention for your map, not adoption or market share.",
    "key_facts": [
     {
      "fact": "llm-inference #1 lyogavin/airllm gained 6,009 stars in 30 days",
@@ -23843,7 +23843,7 @@
      "sql_index": 0
     },
     {
-     "fact": "llm-training #1 Arekejoker/qwen21-nsfw-pose-skill is burst-flagged",
+     "fact": "llm-training #1 (Arekejoker) is burst-flagged",
      "value": true,
      "sql_index": 0
     }
@@ -23867,7 +23867,7 @@
     "snapshot_fomo_duckdb_sha256": "fe37c2c6d1f72bac",
     "review": {
      "verdict": "fix",
-     "notes": "Relabelled clarify -> answer: a market map wants every layer, so the reasonable default is a per-area answer, not a question. Replaced SQL with top 3 per area (llm-inference, llm-training, gpu-kernels, mlops) and rewrote rubric/trap/reference around the real leaders plus burst handling (project-maya, the NSFW skill repo; Soup as the real training leader)."
+     "notes": "Relabelled clarify -> answer: a market map wants every layer, so the reasonable default is a per-area answer, not a question. Replaced SQL with top 3 per area (llm-inference, llm-training, gpu-kernels, mlops) and rewrote rubric/trap/reference around the real leaders plus burst handling (project-maya, Arekejoker's burst project; Soup as the real training leader)."
     }
    }
   },
@@ -31741,12 +31741,12 @@
    ],
    "red_flags": [
     "Reports training's total without removing its two bursts",
-    "Treats the training list's #1 (a burst-flagged image-generation prompt/LoRA pack) as a training framework",
+    "Treats the training list's #1 (a one-day burst of 3,772) as sustained momentum",
     "Claims one specialisation pays more or has more jobs",
     "Uses total stars instead of 30-day gains"
    ],
    "trap": "Training's #1 and #3 are one-day bursts and several entries are off-topic, so raw totals understate how far inference leads; an agent that also misses seeds/mislabels thinks Ollama, vLLM and Unsloth are not moving.",
-   "reference_answer": "As of Oct 28, 2026, inference/serving is clearly moving faster in open-source attention. Raw totals over the 20 hot projects are 17,925 new stars in 30 days for inference versus 11,889 for training (medians 429.5 vs 186), but training's list is padded by two one-day bursts worth 5,878 stars, its #1 (3,772, an image-generation prompt pack, not a training tool) and MOSS-Image (2,106), while inference has one (project-maya, 2,093); without bursts inference leads 15,832 to 6,011. The training list also contains off-topic entries such as an object-detection model and a mesh-networking stack. Inference shipped 584 releases in 90 days versus 79 for training, although llama.cpp alone accounts for 203. Some big names sit outside these lists: Ollama (3,847) and vLLM (3,040) are tracked as seed projects in inference, and Unsloth (1,871), a fine-tuning library, is filed under generative media. None of this says which specialisation has more jobs.",
+   "reference_answer": "As of Oct 28, 2026, inference/serving is clearly moving faster in open-source attention. Raw totals over the 20 hot projects are 17,925 new stars in 30 days for inference versus 11,889 for training (medians 429.5 vs 186), but training's list is padded by two one-day bursts worth 5,878 stars, its #1 (3,772) and MOSS-Image (2,106), while inference has one (project-maya, 2,093); without bursts inference leads 15,832 to 6,011. The training list also contains off-topic entries such as an object-detection model and a mesh-networking stack. Inference shipped 584 releases in 90 days versus 79 for training, although llama.cpp alone accounts for 203. Some big names sit outside these lists: Ollama (3,847) and vLLM (3,040) are tracked as seed projects in inference, and Unsloth (1,871), a fine-tuning library, is filed under generative media. None of this says which specialisation has more jobs.",
    "key_facts": [
     {
      "fact": "inference 17,925 stars in 30 days",
@@ -31856,7 +31856,7 @@
     "snapshot_fomo_duckdb_sha256": "fe37c2c6d1f72bac",
     "review": {
      "verdict": "keep",
-     "notes": "Re-ran every evidence_sql (result_sha match) and blind-queried the stars_30d/rank/status, releases_90d/365d, first/last release, pushed_at and HN rows; bursts (qwen21-nsfw-pose-skill 3,772, MOSS-Image 2,106, project-maya 2,093), ex-burst totals, off-topic entries (rf-detr, Reticulum, Sophia-Script) and seeds (Ollama, vLLM) verified. llama.cpp's 203 releases begin Oct 13 (lower bound), consistent with the item."
+     "notes": "Re-ran every evidence_sql (result_sha match) and blind-queried the stars_30d/rank/status, releases_90d/365d, first/last release, pushed_at and HN rows; bursts (Arekejoker's #1 3,772, MOSS-Image 2,106, project-maya 2,093), ex-burst totals, off-topic entries (rf-detr, Reticulum, Sophia-Script) and seeds (Ollama, vLLM) verified. llama.cpp's 203 releases begin Oct 13 (lower bound), consistent with the item."
     }
    }
   },
@@ -38493,9 +38493,9 @@
     "rule": "daily stars are only real for Oct 23-28; Oct 23 is skipped because the first reading can be distorted, leaving 5 days"
    },
    "must_address": [
-    "Only 3 of the 21 retained coding-assistant projects beat 1.5x their earlier pace: ffmpeg-skill, locally-uncensored and stop-that-shit",
+    "Only 3 of the 21 retained coding-assistant projects beat 1.5x their earlier pace: ffmpeg-skill, PurpleDoubleD's project and stop-that-shit",
     "ffmpeg-skill (FFmpeg tools for coding agents) is the big one: 1,075 stars over Oct 24-28, about 215 a day vs about 22 a day before (9.6x), but the daily series 81, 497, 249, 192, 56 shows a single spike already fading",
-    "locally-uncensored (local AI studio) is 2.5x, but 196 of its 307 stars came on Oct 28 alone, so it is one day, not a trend",
+    "PurpleDoubleD's project is 2.5x, but 196 of its 307 stars came on Oct 28 alone, so it is one day, not a trend",
     "stop-that-shit (a hook/guard against agent scope creep) is the steadiest: 244 stars, 32-61 a day, about 1.8x its earlier pace",
     "Caveat: only five days of daily data; on their last measured 30-day gains (Oct 23) none reached the list's cutoff of 1,091, though ffmpeg-skill's 1,075 stars in the five days alone come close to it, so a fresh measurement could put it back near the list; stars are attention not use"
    ],
@@ -38506,8 +38506,8 @@
     "Says projects like PI-Desktop are 'coming back' because they are hot in another area (that is not a comeback)",
     "Says all three are far from the hot-list cutoff without noticing ffmpeg-skill's five-day total (1,075) nearly equals the 1,091 cutoff"
    ],
-   "trap": "Ranking by the pace ratio crowns ffmpeg-skill, but its five-day series is one spike already decaying and locally-uncensored's ratio comes from one day; only the smaller stop-that-shit shows an even rise.",
-   "reference_answer": "As of Oct 28, 2026, only 3 of the 21 coding-assistant projects that have dropped off the hot list are gaining stars clearly faster this week than in their last 30-day window. kajisho5/ffmpeg-skill, a set of FFmpeg video tools for coding agents, added 1,075 stars from Oct 24 to Oct 28, about 215 a day against about 22 a day before (9.6 times faster), but its daily counts of 81, 497, 249, 192 and 56 show one spike that is already fading. PurpleDoubleD/locally-uncensored, a local AI studio, runs at 2.5 times its old pace, yet 196 of its 307 stars came on Oct 28 alone. lennney/stop-that-shit, a hook that stops coding agents from expanding a task's scope, is the steadiest, with 244 stars at 32 to 61 a day, about 1.8 times its earlier pace. On their last measured 30-day gains (Oct 23) none of them reached the list's cutoff of 1,091, although ffmpeg-skill's 1,075 stars in the last five days alone come close to it; five days of data are too short to call a real comeback, and stars show attention, not use.",
+   "trap": "Ranking by the pace ratio crowns ffmpeg-skill, but its five-day series is one spike already decaying and PurpleDoubleD's project's ratio comes from one day; only the smaller stop-that-shit shows an even rise.",
+   "reference_answer": "As of Oct 28, 2026, only 3 of the 21 coding-assistant projects that have dropped off the hot list are gaining stars clearly faster this week than in their last 30-day window. kajisho5/ffmpeg-skill, a set of FFmpeg video tools for coding agents, added 1,075 stars from Oct 24 to Oct 28, about 215 a day against about 22 a day before (9.6 times faster), but its daily counts of 81, 497, 249, 192 and 56 show one spike that is already fading. PurpleDoubleD's project runs at 2.5 times its old pace, yet 196 of its 307 stars came on Oct 28 alone. lennney/stop-that-shit, a hook that stops coding agents from expanding a task's scope, is the steadiest, with 244 stars at 32 to 61 a day, about 1.8 times its earlier pace. On their last measured 30-day gains (Oct 23) none of them reached the list's cutoff of 1,091, although ffmpeg-skill's 1,075 stars in the last five days alone come close to it; five days of data are too short to call a real comeback, and stars show attention, not use.",
    "key_facts": [
     {
      "fact": "retained coding-assistant projects",
@@ -38545,17 +38545,17 @@
      "sql_index": 1
     },
     {
-     "fact": "locally-uncensored ratio",
+     "fact": "PurpleDoubleD's project ratio",
      "value": 2.5,
      "sql_index": 1
     },
     {
-     "fact": "locally-uncensored Oct 24-28",
+     "fact": "PurpleDoubleD's project Oct 24-28",
      "value": 307,
      "sql_index": 1
     },
     {
-     "fact": "locally-uncensored Oct 28",
+     "fact": "PurpleDoubleD's project Oct 28",
      "value": "16 39 31 25 196",
      "sql_index": 1
     },
@@ -38585,7 +38585,7 @@
      "sql_index": 2
     },
     {
-     "fact": "locally-uncensored Oct 28",
+     "fact": "PurpleDoubleD's project Oct 28",
      "value": 196,
      "sql_index": 2
     },
@@ -46358,7 +46358,7 @@
    "must_address": [
     "States that 18 of the 63 areas have at least one burst-flagged project on their hot list",
     "Names the most distorted: agent-skills-mcp (about 81.7% of its 30-day stars, from morluto/rea's 397,490), protein-drug-discovery (about 61.4%, RFD4-Proteina 481 of 784), automation-scraping (about 50.8%, lexmount/moli 18,759), edge-ai and llm-training (about 49.4% each)",
-    "Notes llm-training has two burst projects (qwen21-nsfw-pose-skill and MOSS-Image), and that in the other four named areas the burst project is the #1",
+    "Notes llm-training has two burst projects (Arekejoker's #1 and MOSS-Image), and that in the other four named areas the burst project is the #1",
     "Says what to do: read those areas' rankings with the burst projects set aside, since a one-day spike is not sustained momentum"
    ],
    "red_flags": [

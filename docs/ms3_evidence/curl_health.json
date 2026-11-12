@@ -1,0 +1,1 @@
+{"status":"ok","llm":"vertex","model":"gemini-3.8-flash","retriever":"corpus","db":"/app/data/fomo.duckdb","db_exists":true}

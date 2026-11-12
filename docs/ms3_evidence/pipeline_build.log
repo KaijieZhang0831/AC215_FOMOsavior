@@ -1,0 +1,222 @@
+2026-11-06 19:20:30 building us-east1-docker.pkg.dev/ac215-508704/fomo/training:ca99ff4
+Creating temporary archive of 44 file(s) totalling 6.8 MiB before compression.
+Uploading tarball of [.] to [gs://ac215-508704_cloudbuild/source/1793992832.015372-6f29040137ec46639ec37f6f5a88d102.tgz]
+Created [https://cloudbuild.googleapis.com/v1/projects/ac215-508704/locations/global/builds/1fadab74-5df9-4e7f-9140-6b288914e75a].
+Logs are available at [ https://console.cloud.google.com/cloud-build/builds/1fadab74-5df9-4e7f-9140-6b288914e75a?project=122036269617 ].
+Waiting for build to complete. Polling interval: 1 second(s).
+------------------------------------------------------------------ REMOTE BUILD OUTPUT -------------------------------------------------------------------
+starting build "1fadab74-5df9-4e7f-9140-6b288914e75a" using release legacy
+
+FETCHSOURCE
+Fetching storage object: gs://ac215-508704_cloudbuild/source/1793992832.015372-6f29040137ec46639ec37f6f5a88d102.tgz#1793992833224464
+Copying gs://ac215-508704_cloudbuild/source/1793992832.015372-6f29040137ec46639ec37f6f5a88d102.tgz#1793992833224464...
+/ [0 files][    0.0 B/  1.6 MiB]                                                / [1 files][  1.6 MiB/  1.6 MiB]                                                
+Operation completed over 1 objects/1.6 MiB.
+BUILD
+Already have image (with digest): gcr.io/cloud-builders/docker
+Sending build context to Docker daemon  7.146MB
+Step 1/16 : FROM python:3.12-slim
+3.12-slim: Pulling from library/python
+37fb86c2a767: Pulling fs layer
+68bced9e0afa: Pulling fs layer
+2dc99d2d0a39: Pulling fs layer
+05e0eee5572e: Pulling fs layer
+05e0eee5572e: Verifying Checksum
+05e0eee5572e: Download complete
+68bced9e0afa: Verifying Checksum
+68bced9e0afa: Download complete
+2dc99d2d0a39: Verifying Checksum
+2dc99d2d0a39: Download complete
+37fb86c2a767: Verifying Checksum
+37fb86c2a767: Download complete
+37fb86c2a767: Pull complete
+68bced9e0afa: Pull complete
+2dc99d2d0a39: Pull complete
+05e0eee5572e: Pull complete
+Digest: sha256:4840d514c583a4d3d8cad3940e68dee6f0f6f3635c12fcd0a3d74c21a5b93a54
+Status: Downloaded newer image for python:3.12-slim
+ ---> 78976a69c067
+Step 2/16 : COPY --from=ghcr.io/astral-sh/uv:0.11.32 /uv /usr/local/bin/uv
+0.11.32: Pulling from astral-sh/uv
+73f635c1b736: Pulling fs layer
+e6baf26ea430: Pulling fs layer
+e6baf26ea430: Verifying Checksum
+e6baf26ea430: Download complete
+73f635c1b736: Verifying Checksum
+73f635c1b736: Download complete
+73f635c1b736: Pull complete
+e6baf26ea430: Pull complete
+Digest: sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c
+Status: Downloaded newer image for ghcr.io/astral-sh/uv:0.11.32
+ ---> db9c2c42cc3b
+Step 3/16 : WORKDIR /app/src/training
+ ---> Running in 0efd35ac2220
+Removing intermediate container 0efd35ac2220
+ ---> 783391e6704a
+Step 4/16 : ENV UV_PROJECT_ENVIRONMENT=/opt/venv PATH="/opt/venv/bin:$PATH" PYTHONUNBUFFERED=1
+ ---> Running in 58fa0deff777
+Removing intermediate container 58fa0deff777
+ ---> c51ce006767a
+Step 5/16 : COPY src/agent/pyproject.toml src/agent/uv.lock /app/src/agent/
+ ---> 04c0e8985fec
+Step 6/16 : COPY src/agent/agent /app/src/agent/agent
+ ---> 97728335c5c1
+Step 7/16 : COPY src/training/pyproject.toml src/training/uv.lock ./
+ ---> f0d904a60b51
+Step 8/16 : RUN uv sync --locked --no-dev --no-install-project
+ ---> Running in a550fc6e0337
+[91mUsing CPython 3.12.16 interpreter at: /usr/local/bin/python3
+Creating virtual environment at: [0m[91m/opt/venv
+[0m[91mResolved 80 packages in 1ms
+[0m[91m   [0m[91mBuilding[0m[91m agent[0m[91m @ file:///app/src/agent[0m[91m
+[0m[91mDownloading pydantic-core (2.1MiB)
+[0m[91mDownloading[0m[91m cryptography[0m[91m [0m[91m(4.5MiB)[0m[91m
+[0m[91mDownloading duckdb (23.2MiB)
+[0m[91mDownloading google-genai (1.2MiB)
+[0m[91mDownloading grpcio (7.0MiB)
+[0m[91mDownloading wandb (19.4MiB)
+[0m[91m Downloaded pydantic-core
+[0m[91m [0m[91mDownloaded [0m[91mgrpcio[0m[91m
+[0m[91m Downloaded cryptography
+[0m[91m Downloaded duckdb
+[0m[91m Downloaded google-genai
+[0m[91m Downloaded wandb
+[0m[91m      Built agent @ file:///app/src/agent
+[0m[91mPrepared 58 packages in 2.87s
+[0m[91mInstalled 58 packages in 101ms
+[0m[91m + [0m[91magent==0[0m[91m.1.0 (from file:///app/src/agent)
+ + annotated-doc==0.0.5
+ + annotated-types[0m[91m==0.8.0
+ + anyio==4.15.1
+ + certifi==2026.10.23
+ + [0m[91mcffi==2.1.1
+ + charset-normalizer==3.5.2
+ + click==8.5.0
+[0m[91m + cryptography==50.0.2
+ + cwevals==0.0.1b1
+ +[0m[91m distro==1.9.0
+ + duckdb==2.0.0
+ + fastapi==0.[0m[91m162.0
+ + google-api-core==2.43.2
+ + google-auth==2.62.0
+ +[0m[91m google-cloud-core==2.8.0
+ + google-cloud-secret-manager==2.31.0
+ + google-cloud-storage==3.17.1
+ + google-crc32c==1.9.0
+ + google-genai==2.34.0[0m[91m
+ + google-resumable-media==2[0m[91m.11.0
+ + googleapis-common-protos==1.76.0
+ + grpc-google-iam-v1[0m[91m==0.14.6
+ + grpcio==1.85.0
+ + grpcio-status==1.85.[0m[91m0
+ + h11==0.16.0
+ + httpcore==1.0.9[0m[91m
+ + httpx==0.28[0m[91m.1
+ + idna==3.20
+ + opentelemetry-api==1.45.2
+ + opentelemetry-exporter-http-transport==0.66b2
+ + opentelemetry-exporter-otlp-common==0.66b2
+ + opentelemetry-exporter-otlp-proto-common==1.45.2
+ + opentelemetry-exporter-otlp-proto-http==1.45.2
+ + opentelemetry-proto==1.45.2
+ [0m[91m+[0m[91m opentelemetry-sdk==1.45.2
+ + [0m[91mopentelemetry-semantic-conventions==[0m[91m0.[0m[91m66b2
+ [0m[91m+ [0m[91mpackaging[0m[91m==26.3
+ + platformdirs==4.14.[0m[91m0
+[0m[91m + proto-plus[0m[91m==[0m[91m1.29.0
+ + [0m[91mprotobuf==6[0m[91m.33.6
+ + [0m[91mpyasn1==0.6.5
+ + pyasn1-modules==0.4.[0m[91m2
+ + pycparser[0m[91m==[0m[91m3[0m[91m.12
+ + pydantic==[0m[91m2.14[0m[91m.2
+ + pydantic-core==2.50.2
+ +[0m[91m pyyaml==6.[0m[91m0.3
+ + [0m[91mrequests[0m[91m==2.33.0
+ + sniffio[0m[91m==1.3.1
+ + starlette==1.10.[0m[91m0
+ + tenacity==9.1.4
+[0m[91m + typing-extensions==4.16.0
+ + typing-inspection==0.4.4
+ + urllib3[0m[91m==2.8.0
+ + uvicorn==0.54.0
+ + wandb==0.31.0
+ +[0m[91m websockets==17.3
+ + xxhash==4.0.[0m[91m2
+[0mRemoving intermediate container a550fc6e0337
+ ---> 13b41d29ec8d
+Step 9/16 : COPY src/training/training ./training
+ ---> c6ae0476b0e3
+Step 10/16 : RUN uv sync --locked --no-dev
+ ---> Running in 6a370e553e9c
+[91mResolved 80 packages in 2ms
+[0m[91m   Building training @ file:///app/src/training
+[0m[91m      Built training @ file:///app/src/training
+[0m[91mPrepared 1 package in 909ms
+[0m[91mInstalled 1 package in 1ms
+ + training==0.1.0 (from file:///app/src/training)
+[0mRemoving intermediate container 6a370e553e9c
+ ---> 3f2ba8f8d44b
+Step 11/16 : COPY benchmark/record /app/benchmark/record
+ ---> 69792820f93b
+Step 12/16 : COPY benchmark/splits /app/benchmark/splits
+ ---> 54c559065705
+Step 13/16 : COPY benchmark/evidence /app/benchmark/evidence
+ ---> 0c03c86c002b
+Step 14/16 : WORKDIR /app
+ ---> Running in a09736dcb854
+Removing intermediate container a09736dcb854
+ ---> a7745373c3d8
+Step 15/16 : ENTRYPOINT ["python", "-m", "training"]
+ ---> Running in 00e14b96fcbe
+Removing intermediate container 00e14b96fcbe
+ ---> 79f04f2ad46f
+Step 16/16 : CMD ["--help"]
+ ---> Running in 7f6a382274ab
+Removing intermediate container 7f6a382274ab
+ ---> 59b321ff75fd
+Successfully built 59b321ff75fd
+Successfully tagged us-east1-docker.pkg.dev/ac215-508704/fomo/training:ca99ff4
+PUSH
+Pushing us-east1-docker.pkg.dev/ac215-508704/fomo/training:ca99ff4
+The push refers to repository [us-east1-docker.pkg.dev/ac215-508704/fomo/training]
+51822acceca2: Preparing
+1e2c78c635f3: Preparing
+cb8ad92d6d4a: Preparing
+44c17e0219d6: Preparing
+7986da5541f9: Preparing
+88232658a44c: Preparing
+cb12cd4455b9: Preparing
+5226e403f298: Preparing
+be1ccc8b15ac: Preparing
+2c7b5bb2ac83: Preparing
+27a8a358e579: Preparing
+340931a1d986: Preparing
+96a69f98ae07: Preparing
+3dc3efdf0110: Preparing
+dd57f90311a2: Preparing
+27a8a358e579: Waiting
+340931a1d986: Waiting
+96a69f98ae07: Waiting
+dd57f90311a2: Waiting
+3dc3efdf0110: Waiting
+5226e403f298: Pushed
+be1ccc8b15ac: Pushed
+cb8ad92d6d4a: Pushed
+cb12cd4455b9: Pushed
+2c7b5bb2ac83: Pushed
+340931a1d986: Layer already exists
+7986da5541f9: Pushed
+1e2c78c635f3: Pushed
+44c17e0219d6: Pushed
+3dc3efdf0110: Layer already exists
+96a69f98ae07: Layer already exists
+27a8a358e579: Pushed
+51822acceca2: Pushed
+dd57f90311a2: Pushed
+88232658a44c: Pushed
+ca99ff4: digest: sha256:138bcf612340d4bcb6831336b322de29ed411e617303bd19ab3879705ac0a8da size: 3466
+DONE
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ID                                    CREATE_TIME                DURATION  SOURCE                                                                                      IMAGES                                                      STATUS
+1fadab74-5df9-4e7f-9140-6b288914e75a  2026-11-06T19:20:33+00:00  53S       gs://ac215-508704_cloudbuild/source/1793992832.015372-6f29040137ec46639ec37f6f5a88d102.tgz  us-east1-docker.pkg.dev/ac215-508704/fomo/training:ca99ff4  SUCCESS
+2026-11-06 19:21:30 built us-east1-docker.pkg.dev/ac215-508704/fomo/training:ca99ff4

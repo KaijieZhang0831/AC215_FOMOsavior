@@ -1,0 +1,39 @@
+---
+insertId: 6aee26dc000988090f8c3a84
+jsonPayload:
+  answer_error: null
+  behavior: answer
+  data_version: null
+  error: null
+  event: ask
+  latency_ms: 20920
+  llm_calls: 2
+  logger: agent.api
+  message: "ask session=476b44744fad behavior=answer total_ms=20920 steps_ms={'retrieve':\
+    \ 180, 'schema': 523, 'plan': 14799, 'query': 7, 'answer': 5408}"
+  model: gemini-3.8-flash
+  question_chars: 69
+  retrieval_error: null
+  retrieved: 5
+  session_id: 476b44744fad
+  sql_attempts: 1
+  steps_ms:
+    answer: 5408
+    plan: 14799
+    query: 7
+    retrieve: 180
+    schema: 523
+labels:
+  instanceId: 00e8a408bdb964f1d98e7b685e965eba451e2230505234950d10f423d0bfaababe71810a5018988ce4a09d0e416dc5af63b7c36846209dca13baf921ef05830b177bc15d724a38a264ba8120ae96a0c9d228776f5b18
+logName: projects/ac215-508704/logs/run.googleapis.com%2Fstdout
+receiveTimestamp: '2026-11-06T19:13:32.832296676Z'
+resource:
+  labels:
+    configuration_name: fomo-agent-api
+    location: us-east1
+    project_id: ac215-508704
+    revision_name: fomo-agent-api-00002-2bd
+    service_name: fomo-agent-api
+  type: cloud_run_revision
+severity: INFO
+timestamp: '2026-11-06T19:13:32.624649Z'

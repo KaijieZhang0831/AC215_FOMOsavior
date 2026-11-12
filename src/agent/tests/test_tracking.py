@@ -34,7 +34,7 @@ def test_failed_judgments_and_agent_errors_are_counted_not_dropped():
              {"category": "hot", "got": "error", "judge": {"error": "ClientError: 403"}},
              {"category": "limits", "got": "error", "judge": {"error": "judge did not return JSON"}}]
     r = rubric_summary(items)
-    assert r["hot"] == {"judged": 1, "failed": 1, "coverage": 0.5, "red_flags": 0}
+    assert r["hot"] == {"judged": 1, "failed": 1, "coverage": 0.5, "red_flags": 0, "passed": 0}
     assert r["limits"]["coverage"] is None and r["limits"]["failed"] == 1
     report = {"items": [{**it, "id": str(i), "expected": "answer", "result": "wrong"} for i, it in enumerate(items)],
               "rubric": r}

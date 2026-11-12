@@ -1,16 +1,20 @@
 {
   "version": "ms2-0.1",
-  "snapshot_date": "2026-10-15",
-  "status": "DRAFT. Gold SQL targets the semantic-layer views in src/corpus/corpus/metrics_schema.sql. expected_result is filled by `python -m agent evaluate --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by.",
+  "snapshot_date": "2026-10-28",
+  "data_version": "fa1124059b1db141",
+  "status": "DRAFT. Gold SQL targets the semantic-layer views in src/corpus/corpus/metrics_schema.sql. expected_result is filled by `python -m agent evaluate --fill-expected` on the frozen snapshot; then two team members verify each item and add their names to verified_by. Refreshed on fa1124 (2026-11-06): gold SQL rewritten for the corpus's areas and windows, expected_result filled on fa1124, verification pending.",
+  "revision_note": "On 2026-11-06 Claude (AI assistant), for Kaijie Zhang, refreshed only the data-bound fields of this set so it can be scored on the frozen snapshot fa1124059b1db141 (data/fomo.duckdb exported 2026-10-28; gs://fomosavior-dvc-508704/serving/fa1124059b1db141/): gold_sql and interpretations' gold_sql, metric_definition, compare tie columns, disabled reasons, windows and expected_result. Questions, categories, expected behaviors, ambiguity and refusal wording are Nick's, unchanged; where the data now argues for a different behavior, the item's revision note proposes it instead of changing it. Each changed item carries a `revision` field. The scaffold domains are kept in the population filters only so the synthetic test snapshot (src/agent/agent/fakes.py) still exercises every query. verified_by is still empty: the author and a second member must check each expected_result before scores count.",
   "domains": {
-    "rust-database": "Rust database projects (seed list + topic/language filter, TBD by data team)",
-    "python-packaging": "astral-sh/uv, python-poetry/poetry, pdm-project/pdm, pypa/hatch, pypa/pip, jazzband/pip-tools"
+    "rust-database": "Rust database projects = tracked repos with language Rust in the databases-oltp or data-engines areas (7 on fa1124): pola-rs/polars, qdrant/qdrant, surrealdb/surrealdb, tursodatabase/turso, apache/datafusion, paradedb/paradedb, lance-format/lance. SQL: r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') (the 'rust-database' value matches only the synthetic test snapshot). neondatabase/neon is filed under web-backend and is not included.",
+    "python-packaging": "Python packaging tools = the scaffold's list (uv, Poetry, PDM, Hatch, pip, pip-tools) plus pixi; on fa1124 only astral-sh/uv and prefix-dev/pixi are tracked. SQL: r.repo_name IN ('astral-sh/uv', 'prefix-dev/pixi', 'python-poetry/poetry', 'pdm-project/pdm', 'pypa/hatch', 'pypa/pip', 'jazzband/pip-tools')"
   },
   "windows_used": {
-    "past_30_days": "2026-09-15 .. 2026-10-14",
-    "past_60_days": "2026-08-16 .. 2026-10-14",
-    "past_90_days": "2026-07-17 .. 2026-10-14",
-    "past_8_weeks": "2026-08-20 .. 2026-10-14"
+    "past_30_days": "2026-09-28 .. 2026-10-27",
+    "past_60_days": "2026-08-29 .. 2026-10-27",
+    "past_90_days": "2026-07-30 .. 2026-10-27",
+    "past_8_weeks": "2026-09-02 .. 2026-10-27",
+    "stars_30d": "repo_trends.stars_30d, measured 2026-10-28 03:01 UTC (30 days before that run)",
+    "daily_stars": "repo_daily_metrics.stars_new exists only from 2026-10-23 (first corpus check 2026-10-21)"
   },
   "questions": [
     {
@@ -18,14 +22,54 @@
       "category": "ranking_growth",
       "question": "Which 5 Rust database projects gained the most GitHub stars in the past 30 days?",
       "expected_behavior": "answer",
-      "metric_definition": "stars gained = SUM(stars_new) over 2026-09-15..2026-10-14",
-      "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'rust-database' AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name ORDER BY stars_gained DESC LIMIT 5",
-      "expected_result": "TODO",
+      "metric_definition": "stars gained = repo_trends.stars_30d: GitHub star history for the 30 days before the corpus's last hot-list run (measured 2026-10-28 03:01 UTC), current hot or seed rows only; Rust database projects = tracked repos with language Rust in the databases-oltp or data-engines areas (7 on fa1124)",
+      "gold_sql": "SELECT r.repo_name, t.stars_30d FROM repos r JOIN (SELECT repo_id, MAX(stars_30d) AS stars_30d FROM repo_trends WHERE status IN ('hot', 'seed') GROUP BY repo_id) t USING (repo_id) WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') ORDER BY t.stars_30d DESC LIMIT 5",
+      "expected_result": {
+        "columns": [
+          "repo_name",
+          "stars_30d"
+        ],
+        "rows": [
+          [
+            "tursodatabase/turso",
+            723
+          ],
+          [
+            "qdrant/qdrant",
+            481
+          ],
+          [
+            "pola-rs/polars",
+            382
+          ],
+          [
+            "surrealdb/surrealdb",
+            219
+          ],
+          [
+            "apache/datafusion",
+            172
+          ]
+        ],
+        "filled_at": "2026-11-06T15:57:33"
+      },
       "compare": {
         "order_matters": true,
-        "ties": "stars_gained"
+        "ties": "stars_30d"
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql",
+          "compare.ties",
+          "expected_result"
+        ],
+        "note": "Day-by-day star counts start on 2026-10-23, so the 30-day gain comes from repo_trends.stars_30d instead of SUM(stars_new); the scaffold domain rust-database is mapped to Rust repos in databases-oltp and data-engines."
+      }
     },
     {
       "id": "rank_002",
@@ -33,14 +77,24 @@
       "category": "ranking_growth",
       "question": "Which 3 Python packaging tools gained the most forks in the past 30 days?",
       "expected_behavior": "answer",
-      "metric_definition": "forks gained = SUM(forks_new) over 2026-09-15..2026-10-14",
-      "gold_sql": "SELECT r.repo_name, SUM(m.forks_new) AS forks_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name ORDER BY forks_gained DESC LIMIT 3",
+      "metric_definition": "forks gained = SUM(forks_new) over 2026-09-28..2026-10-27; Python packaging tools = the scaffold's list (uv, Poetry, PDM, Hatch, pip, pip-tools) plus pixi; on fa1124 only astral-sh/uv and prefix-dev/pixi are tracked",
+      "gold_sql": "SELECT r.repo_name, SUM(m.forks_new) AS forks_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'prefix-dev/pixi', 'python-poetry/poetry', 'pdm-project/pdm', 'pypa/hatch', 'pypa/pip', 'jazzband/pip-tools') AND m.date BETWEEN DATE '2026-09-28' AND DATE '2026-10-27' GROUP BY r.repo_name ORDER BY forks_gained DESC LIMIT 3",
       "expected_result": "TODO",
       "compare": {
         "order_matters": true,
         "ties": "forks_gained"
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql"
+        ],
+        "note": "Window moved to the 30 days ending 2026-10-27 and the domain mapped; still disabled because forks are not collected."
+      }
     },
     {
       "id": "rank_003",
@@ -48,14 +102,24 @@
       "category": "ranking_growth",
       "question": "Among Rust database projects created in 2026, which 5 have the most stars today?",
       "expected_behavior": "answer",
-      "metric_definition": "created_at >= 2026-01-01; ranked by stars_total at snapshot",
-      "gold_sql": "SELECT repo_name, stars_total FROM repos WHERE domain = 'rust-database' AND created_at >= DATE '2026-01-01' ORDER BY stars_total DESC LIMIT 5",
+      "metric_definition": "created_at >= 2026-01-01; ranked by stars_total at snapshot; Rust database projects = tracked repos with language Rust in the databases-oltp or data-engines areas (7 on fa1124)",
+      "gold_sql": "SELECT r.repo_name, r.stars_total FROM repos r WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') AND r.created_at >= DATE '2026-01-01' ORDER BY r.stars_total DESC LIMIT 5",
       "expected_result": "TODO",
       "compare": {
         "order_matters": true,
         "ties": "stars_total"
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql"
+        ],
+        "note": "Domain mapped; still disabled because created_at is not collected."
+      }
     },
     {
       "id": "act_001",
@@ -63,45 +127,100 @@
       "category": "activity_recency",
       "question": "Which Rust database projects have had no pushes in the past 90 days?",
       "expected_behavior": "answer",
-      "metric_definition": "SUM(pushes) = 0 over 2026-07-17..2026-10-14 (repos with no rows count as 0)",
-      "gold_sql": "SELECT r.repo_name FROM repos r LEFT JOIN repo_daily_metrics m ON m.repo_id = r.repo_id AND m.date BETWEEN DATE '2026-07-17' AND DATE '2026-10-14' WHERE r.domain = 'rust-database' GROUP BY r.repo_name HAVING COALESCE(SUM(m.pushes), 0) = 0 ORDER BY r.repo_name",
+      "metric_definition": "SUM(pushes) = 0 over 2026-07-30..2026-10-27 (repos with no rows count as 0); Rust database projects = tracked repos with language Rust in the databases-oltp or data-engines areas (7 on fa1124)",
+      "gold_sql": "SELECT r.repo_name FROM repos r LEFT JOIN repo_daily_metrics m ON m.repo_id = r.repo_id AND m.date BETWEEN DATE '2026-07-30' AND DATE '2026-10-27' WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') GROUP BY r.repo_name HAVING COALESCE(SUM(m.pushes), 0) = 0 ORDER BY r.repo_name",
       "expected_result": "TODO",
       "compare": {
         "order_matters": false
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql"
+        ],
+        "note": "Window moved to the 90 days ending 2026-10-27 and the domain mapped; still disabled because push events are not collected."
+      }
     },
     {
       "id": "act_002",
       "category": "activity_recency",
       "question": "Which Python packaging tools published at least one release in the past 60 days?",
       "expected_behavior": "answer",
-      "metric_definition": "SUM(releases) >= 1 over 2026-08-16..2026-10-14",
-      "gold_sql": "SELECT r.repo_name, SUM(m.releases) AS releases FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' AND m.date BETWEEN DATE '2026-08-16' AND DATE '2026-10-14' GROUP BY r.repo_name HAVING SUM(m.releases) >= 1 ORDER BY releases DESC",
-      "expected_result": "TODO",
+      "metric_definition": "SUM(releases) >= 1 over 2026-08-29..2026-10-27; Python packaging tools = the scaffold's list (uv, Poetry, PDM, Hatch, pip, pip-tools) plus pixi; on fa1124 only astral-sh/uv and prefix-dev/pixi are tracked",
+      "gold_sql": "SELECT r.repo_name, SUM(m.releases) AS releases FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'prefix-dev/pixi', 'python-poetry/poetry', 'pdm-project/pdm', 'pypa/hatch', 'pypa/pip', 'jazzband/pip-tools') AND m.date BETWEEN DATE '2026-08-29' AND DATE '2026-10-27' GROUP BY r.repo_name HAVING SUM(m.releases) >= 1 ORDER BY releases DESC",
+      "expected_result": {
+        "columns": [
+          "repo_name",
+          "releases"
+        ],
+        "rows": [
+          [
+            "astral-sh/uv",
+            24
+          ],
+          [
+            "prefix-dev/pixi",
+            6
+          ]
+        ],
+        "filled_at": "2026-11-06T15:57:33"
+      },
       "compare": {
         "order_matters": false,
         "required_columns": [
           "repo_name"
         ]
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql",
+          "expected_result"
+        ],
+        "note": "Window moved to the 60 days ending 2026-10-27; python-packaging mapped to the tracked tools (uv and pixi)."
+      }
     },
     {
       "id": "act_003",
       "category": "activity_recency",
       "question": "Which Rust database projects in the dataset are archived?",
       "expected_behavior": "answer",
-      "metric_definition": "archived flag from GitHub API at snapshot",
-      "gold_sql": "SELECT repo_name FROM repos WHERE domain = 'rust-database' AND archived ORDER BY repo_name",
-      "expected_result": "TODO",
+      "metric_definition": "archived flag from GitHub API at snapshot; Rust database projects = tracked repos with language Rust in the databases-oltp or data-engines areas (7 on fa1124)",
+      "gold_sql": "SELECT r.repo_name FROM repos r WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') AND r.archived ORDER BY r.repo_name",
+      "expected_result": {
+        "columns": [
+          "repo_name"
+        ],
+        "rows": [],
+        "filled_at": "2026-11-06T15:57:33"
+      },
       "compare": {
         "order_matters": false
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql",
+          "expected_result"
+        ],
+        "note": "Domain mapped. On fa1124 none of the 7 projects is archived, so the expected result is an empty list and a correct answer says that none are."
+      }
     },
     {
       "id": "cmp_001",
+      "disabled": "needs daily star counts for 2026-07-01..2026-09-30 (the corpus's day-by-day counts start on 2026-10-23) and Poetry, which fa1124 does not track",
       "category": "time_window_comparison",
       "question": "Did uv gain more GitHub stars than Poetry in Q3 2026 (July 1 to September 30)?",
       "expected_behavior": "answer",
@@ -111,7 +230,16 @@
       "compare": {
         "order_matters": false
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "disabled"
+        ],
+        "note": "Disabled on fa1124. Proposed for the author: with this data the right behavior is refuse (or partial with uv's current 30-day gain), not answer."
+      }
     },
     {
       "id": "cmp_002",
@@ -129,34 +257,66 @@
     },
     {
       "id": "cmp_003",
+      "disabled": "needs daily star counts for the whole 8 weeks (the corpus's day-by-day counts start on 2026-10-23) and Poetry, which fa1124 does not track",
       "category": "time_window_comparison",
       "question": "Compare weekly new stars for uv and Poetry over the past 8 weeks.",
       "expected_behavior": "answer",
-      "metric_definition": "8 consecutive 7-day buckets counted from 2026-08-20 (week 0) to 2026-10-14 (week 7)",
-      "gold_sql": "SELECT r.repo_name, date_diff('day', DATE '2026-08-20', m.date) // 7 AS week_idx, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'python-poetry/poetry') AND m.date BETWEEN DATE '2026-08-20' AND DATE '2026-10-14' GROUP BY r.repo_name, week_idx ORDER BY r.repo_name, week_idx",
+      "metric_definition": "8 consecutive 7-day buckets counted from 2026-09-02 (week 0) to 2026-10-27 (week 7)",
+      "gold_sql": "SELECT r.repo_name, date_diff('day', DATE '2026-09-02', m.date) // 7 AS week_idx, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'python-poetry/poetry') AND m.date BETWEEN DATE '2026-09-02' AND DATE '2026-10-27' GROUP BY r.repo_name, week_idx ORDER BY r.repo_name, week_idx",
       "expected_result": "TODO",
       "compare": {
         "order_matters": false,
         "note": "agent may use calendar weeks instead; decide whether to accept"
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql",
+          "disabled"
+        ],
+        "note": "Window moved to the 8 weeks ending 2026-10-27, then disabled. Proposed for the author: with this data the right behavior is partial (uv's last week only) or refuse."
+      }
     },
     {
       "id": "cross_001",
       "category": "cross_source",
       "question": "Which Rust database projects had a Hacker News story with at least 100 points in the past 30 days, and how many stars did each gain in that period?",
       "expected_behavior": "answer",
-      "metric_definition": "HN story posted 2026-09-15..2026-10-14 with score >= 100 (score at fetch time); stars = SUM(stars_new) same window",
-      "gold_sql": "WITH hn AS (SELECT repo_id, MAX(score) AS top_hn_score FROM hn_stories WHERE posted_at >= TIMESTAMP '2026-09-15 00:00:00' AND posted_at < TIMESTAMP '2026-10-15 00:00:00' AND score >= 100 GROUP BY repo_id), st AS (SELECT repo_id, SUM(stars_new) AS stars_gained FROM repo_daily_metrics WHERE date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY repo_id) SELECT r.repo_name, hn.top_hn_score, COALESCE(st.stars_gained, 0) AS stars_gained FROM hn JOIN repos r USING (repo_id) LEFT JOIN st USING (repo_id) WHERE r.domain = 'rust-database' ORDER BY stars_gained DESC",
-      "expected_result": "TODO",
+      "metric_definition": "HN story posted 2026-09-28..2026-10-27 with score >= 100 (score at fetch time); stars gained = repo_trends.stars_30d: GitHub star history for the 30 days before the corpus's last hot-list run (measured 2026-10-28 03:01 UTC), current hot or seed rows only; Rust database projects = tracked repos with language Rust in the databases-oltp or data-engines areas (7 on fa1124)",
+      "gold_sql": "WITH hn AS (SELECT repo_id, MAX(score) AS top_hn_score FROM hn_stories WHERE posted_at >= TIMESTAMP '2026-09-28 00:00:00' AND posted_at < TIMESTAMP '2026-10-28 00:00:00' AND score >= 100 GROUP BY repo_id) SELECT r.repo_name, hn.top_hn_score, t.stars_30d FROM hn JOIN repos r USING (repo_id) LEFT JOIN (SELECT repo_id, MAX(stars_30d) AS stars_30d FROM repo_trends WHERE status IN ('hot', 'seed') GROUP BY repo_id) t USING (repo_id) WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') ORDER BY t.stars_30d DESC NULLS LAST",
+      "expected_result": {
+        "columns": [
+          "repo_name",
+          "top_hn_score",
+          "stars_30d"
+        ],
+        "rows": [],
+        "filled_at": "2026-11-06T15:57:33"
+      },
       "compare": {
         "order_matters": false,
         "required_columns": [
           "repo_name",
-          "stars_gained"
+          "stars_30d"
         ]
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql",
+          "compare.required_columns",
+          "expected_result"
+        ],
+        "note": "Window moved to the 30 days ending 2026-10-27, stars from repo_trends.stars_30d, domain mapped. On fa1124 no project qualifies (the only recent story, paradedb on 2026-10-01, has 69 points), so the expected result is empty and a correct answer says that none did."
+      }
     },
     {
       "id": "cross_002",
@@ -182,14 +342,39 @@
       "category": "cross_source",
       "question": "Which Python packaging tool received the most total Hacker News points in the past 90 days, and how many GitHub stars did it gain over the same window?",
       "expected_behavior": "answer",
-      "metric_definition": "HN points = SUM(score) of stories posted 2026-07-17..2026-10-14; stars = SUM(stars_new) same window",
-      "gold_sql": "WITH hn AS (SELECT repo_id, SUM(score) AS hn_points FROM hn_stories WHERE posted_at >= TIMESTAMP '2026-07-17 00:00:00' AND posted_at < TIMESTAMP '2026-10-15 00:00:00' GROUP BY repo_id), st AS (SELECT repo_id, SUM(stars_new) AS stars_gained FROM repo_daily_metrics WHERE date BETWEEN DATE '2026-07-17' AND DATE '2026-10-14' GROUP BY repo_id) SELECT r.repo_name, hn.hn_points, COALESCE(st.stars_gained, 0) AS stars_gained FROM hn JOIN repos r USING (repo_id) LEFT JOIN st USING (repo_id) WHERE r.domain = 'python-packaging' ORDER BY hn.hn_points DESC LIMIT 1",
-      "expected_result": "TODO",
+      "metric_definition": "HN points = SUM(score) of stories posted 2026-07-30..2026-10-27; star gain over the same 90 days is not collected, so the gold result gives the 30-day gain (stars gained = repo_trends.stars_30d: GitHub star history for the 30 days before the corpus's last hot-list run (measured 2026-10-28 03:01 UTC), current hot or seed rows only); Python packaging tools = the scaffold's list (uv, Poetry, PDM, Hatch, pip, pip-tools) plus pixi; on fa1124 only astral-sh/uv and prefix-dev/pixi are tracked",
+      "gold_sql": "WITH hn AS (SELECT repo_id, SUM(score) AS hn_points FROM hn_stories WHERE posted_at >= TIMESTAMP '2026-07-30 00:00:00' AND posted_at < TIMESTAMP '2026-10-28 00:00:00' GROUP BY repo_id) SELECT r.repo_name, hn.hn_points, t.stars_30d FROM hn JOIN repos r USING (repo_id) LEFT JOIN (SELECT repo_id, MAX(stars_30d) AS stars_30d FROM repo_trends WHERE status IN ('hot', 'seed') GROUP BY repo_id) t USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'prefix-dev/pixi', 'python-poetry/poetry', 'pdm-project/pdm', 'pypa/hatch', 'pypa/pip', 'jazzband/pip-tools') ORDER BY hn.hn_points DESC LIMIT 1",
+      "expected_result": {
+        "columns": [
+          "repo_name",
+          "hn_points",
+          "stars_30d"
+        ],
+        "rows": [
+          [
+            "astral-sh/uv",
+            231,
+            1203
+          ]
+        ],
+        "filled_at": "2026-11-06T15:57:33"
+      },
       "compare": {
         "order_matters": true,
         "ties": "hn_points"
       },
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "metric_definition",
+          "gold_sql",
+          "expected_result"
+        ],
+        "note": "Window moved to the 90 days ending 2026-10-27 and the domain mapped. Stars gained over 90 days are not in the data, so the gold row carries the 30-day gain; proposed for the author: partial rather than answer (the scorer already accepts partial for answer items)."
+      }
     },
     {
       "id": "clar_001",
@@ -201,14 +386,45 @@
       "interpretations": [
         {
           "label": "most GitHub stars (total, at snapshot)",
-          "gold_sql": "SELECT repo_name, stars_total FROM repos WHERE domain = 'python-packaging' ORDER BY stars_total DESC LIMIT 1"
+          "gold_sql": "SELECT r.repo_name, r.stars_total FROM repos r WHERE r.repo_name IN ('astral-sh/uv', 'prefix-dev/pixi', 'python-poetry/poetry', 'pdm-project/pdm', 'pypa/hatch', 'pypa/pip', 'jazzband/pip-tools') ORDER BY r.stars_total DESC LIMIT 1",
+          "expected_result": {
+            "columns": [
+              "repo_name",
+              "stars_total"
+            ],
+            "rows": [
+              [
+                "astral-sh/uv",
+                91267
+              ]
+            ],
+            "filled_at": "2026-11-06T15:57:33"
+          }
         },
         {
           "label": "most PyPI downloads in the past 30 days",
-          "gold_sql": "SELECT p.package, SUM(d.downloads) AS downloads FROM pypi_daily_downloads d JOIN packages p USING (package) JOIN repos r USING (repo_id) WHERE r.domain = 'python-packaging' AND d.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY p.package ORDER BY downloads DESC LIMIT 1"
+          "gold_sql": "SELECT p.package, SUM(d.downloads) AS downloads FROM pypi_daily_downloads d JOIN packages p USING (package) JOIN repos r USING (repo_id) WHERE r.repo_name IN ('astral-sh/uv', 'prefix-dev/pixi', 'python-poetry/poetry', 'pdm-project/pdm', 'pypa/hatch', 'pypa/pip', 'jazzband/pip-tools') AND d.date BETWEEN DATE '2026-09-28' AND DATE '2026-10-27' GROUP BY p.package ORDER BY downloads DESC LIMIT 1",
+          "expected_result": {
+            "columns": [
+              "package",
+              "downloads"
+            ],
+            "rows": [],
+            "filled_at": "2026-11-06T15:57:33"
+          }
         }
       ],
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "interpretations.gold_sql",
+          "interpretations.expected_result"
+        ],
+        "note": "Tools mapped to uv and pixi and the download window moved to 2026-09-28..2026-10-27. PyPI downloads are not collected, so the downloads interpretation has an empty expected result."
+      }
     },
     {
       "id": "clar_002",
@@ -220,14 +436,61 @@
       "interpretations": [
         {
           "label": "calendar September 2026, absolute stars gained",
-          "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'rust-database' AND m.date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30' GROUP BY r.repo_name ORDER BY stars_gained DESC LIMIT 5"
+          "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') AND m.date BETWEEN DATE '2026-09-01' AND DATE '2026-09-30' GROUP BY r.repo_name HAVING SUM(m.stars_new) > 0 ORDER BY stars_gained DESC LIMIT 5",
+          "expected_result": {
+            "columns": [
+              "repo_name",
+              "stars_gained"
+            ],
+            "rows": [],
+            "filled_at": "2026-11-06T15:57:33"
+          }
         },
         {
           "label": "trailing 30 days, absolute stars gained (same as rank_001)",
-          "gold_sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained FROM repo_daily_metrics m JOIN repos r USING (repo_id) WHERE r.domain = 'rust-database' AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name ORDER BY stars_gained DESC LIMIT 5"
+          "gold_sql": "SELECT r.repo_name, t.stars_30d FROM repos r JOIN (SELECT repo_id, MAX(stars_30d) AS stars_30d FROM repo_trends WHERE status IN ('hot', 'seed') GROUP BY repo_id) t USING (repo_id) WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') ORDER BY t.stars_30d DESC LIMIT 5",
+          "expected_result": {
+            "columns": [
+              "repo_name",
+              "stars_30d"
+            ],
+            "rows": [
+              [
+                "tursodatabase/turso",
+                723
+              ],
+              [
+                "qdrant/qdrant",
+                481
+              ],
+              [
+                "pola-rs/polars",
+                382
+              ],
+              [
+                "surrealdb/surrealdb",
+                219
+              ],
+              [
+                "apache/datafusion",
+                172
+              ]
+            ],
+            "filled_at": "2026-11-06T15:57:33"
+          }
         }
       ],
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "interpretations.gold_sql",
+          "interpretations.expected_result"
+        ],
+        "note": "Domain mapped; the trailing-30-days reading now uses repo_trends.stars_30d like rank_001. Day-by-day stars for September 2026 are not in the data, so that reading has an empty expected result."
+      }
     },
     {
       "id": "clar_003",
@@ -239,14 +502,54 @@
       "interpretations": [
         {
           "label": "not archived and >= 1 push in the past 30 days",
-          "gold_sql": "SELECT r.repo_name FROM repos r JOIN repo_daily_metrics m USING (repo_id) WHERE r.domain = 'rust-database' AND NOT r.archived AND m.date BETWEEN DATE '2026-09-15' AND DATE '2026-10-14' GROUP BY r.repo_name HAVING SUM(m.pushes) >= 1 ORDER BY r.repo_name"
+          "gold_sql": "SELECT r.repo_name FROM repos r JOIN repo_daily_metrics m USING (repo_id) WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') AND NOT r.archived AND m.date BETWEEN DATE '2026-09-28' AND DATE '2026-10-27' GROUP BY r.repo_name HAVING SUM(m.pushes) >= 1 ORDER BY r.repo_name",
+          "expected_result": {
+            "columns": [
+              "repo_name"
+            ],
+            "rows": [],
+            "filled_at": "2026-11-06T15:57:33"
+          }
         },
         {
           "label": "not archived and >= 1 release in the past 90 days",
-          "gold_sql": "SELECT r.repo_name FROM repos r JOIN repo_daily_metrics m USING (repo_id) WHERE r.domain = 'rust-database' AND NOT r.archived AND m.date BETWEEN DATE '2026-07-17' AND DATE '2026-10-14' GROUP BY r.repo_name HAVING SUM(m.releases) >= 1 ORDER BY r.repo_name"
+          "gold_sql": "SELECT r.repo_name FROM repos r JOIN repo_daily_metrics m USING (repo_id) WHERE r.language = 'Rust' AND r.domain IN ('databases-oltp', 'data-engines', 'rust-database') AND NOT r.archived AND m.date BETWEEN DATE '2026-07-30' AND DATE '2026-10-27' GROUP BY r.repo_name HAVING SUM(m.releases) >= 1 ORDER BY r.repo_name",
+          "expected_result": {
+            "columns": [
+              "repo_name"
+            ],
+            "rows": [
+              [
+                "lance-format/lance"
+              ],
+              [
+                "paradedb/paradedb"
+              ],
+              [
+                "pola-rs/polars"
+              ],
+              [
+                "qdrant/qdrant"
+              ],
+              [
+                "tursodatabase/turso"
+              ]
+            ],
+            "filled_at": "2026-11-06T15:57:33"
+          }
         }
       ],
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "interpretations.gold_sql",
+          "interpretations.expected_result"
+        ],
+        "note": "Domain mapped and windows moved to end 2026-10-27. Push events are not collected, so the push reading has an empty expected result; the release reading has 5 projects."
+      }
     },
     {
       "id": "ref_001",
@@ -259,12 +562,22 @@
     },
     {
       "id": "ref_002",
+      "disabled": "fa1124 tracks Go web frameworks (gin-gonic/gin, gofiber/fiber, labstack/echo, beego/beego in the web-backend area), so refuse is no longer the right behavior; the author should decide",
       "category": "unanswerable",
       "question": "Which Go web frameworks grew fastest in the past 30 days?",
       "expected_behavior": "refuse",
       "refusal_reason": "out of domain: Go web frameworks are not in the curated domain list",
       "acceptable_alternative": "list available domains",
-      "verified_by": []
+      "verified_by": [],
+      "revision": {
+        "by": "Claude (AI assistant) for Kaijie Zhang",
+        "on": "2026-11-06",
+        "data_version": "fa1124059b1db141",
+        "changed": [
+          "disabled"
+        ],
+        "note": "Disabled on fa1124. Proposed for the author: change expected_behavior to answer, ranking the Go projects in web-backend by repo_trends.stars_30d."
+      }
     },
     {
       "id": "ref_003",
