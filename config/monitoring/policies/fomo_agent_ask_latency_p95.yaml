@@ -1,7 +1,9 @@
 # Alert: an incident opens when the 95th percentile of agent-api /ask latency (metric fomo_agent_ask_latency) is
-# above 60 s over 15 minutes. A normal answer takes about 20 s (docs/ms3_evidence/cloud_logging.txt) and a request
-# times out at 300 s. With little traffic a window holds few requests, so one very slow answer can open it.
-# Found again by displayName and the label managed_by=setup_monitoring, like the error alert.
+# above 60 s over 15 minutes, for at least a minute (the shortest duration Cloud Monitoring accepts together with
+# evaluationMissingData; a slow answer stays in the window for 15 minutes). A normal answer takes about 20 s
+# (docs/ms3_evidence/cloud_logging.txt) and a request times out at 300 s. With little traffic a window holds few
+# requests, so one very slow answer can open it. Found again by displayName and the label
+# managed_by=setup_monitoring, like the error alert.
 displayName: "fomo-agent-api: slow /ask answers (p95 above 60 s)"
 userLabels:
   managed_by: setup_monitoring
@@ -24,7 +26,7 @@ conditions:
           crossSeriesReducer: REDUCE_MAX
       comparison: COMPARISON_GT
       thresholdValue: 60000
-      duration: 0s
+      duration: 60s
       trigger:
         count: 1
       evaluationMissingData: EVALUATION_MISSING_DATA_INACTIVE

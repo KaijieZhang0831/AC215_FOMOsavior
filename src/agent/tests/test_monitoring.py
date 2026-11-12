@@ -177,6 +177,18 @@ def test_alert_policies_watch_these_metrics_with_valid_aggregations():
                 assert m["metricDescriptor"]["unit"] == "ms" and 0 < t["thresholdValue"] < TIMEOUT_MS, path
 
 
+def test_alert_conditions_use_a_duration_cloud_monitoring_accepts():
+    # Cloud Monitoring takes whole minutes only, and refuses evaluationMissingData with a duration under 60 s:
+    # "Conditions setting evaluation_missing_data must have a non-zero duration" (the first apply, 2026-11-12)
+    for path in POLICY_FILES:
+        for c in POLICIES[path.stem]["conditions"]:
+            t = c["conditionThreshold"]
+            m = re.fullmatch(r"(\d+)s", t["duration"])
+            assert m and int(m.group(1)) % 60 == 0, (path, t["duration"])
+            if "evaluationMissingData" in t:
+                assert int(m.group(1)) >= 60, (path, t["duration"])
+
+
 # ---------- the files against the logs ----------
 
 def test_the_api_logs_each_outcome_with_its_severity(entries):
