@@ -34,3 +34,4 @@ src/rag/.venv/
 node_modules/
 dist/
 .DS_Store
+benchmark/evaluation/.Rhistory
