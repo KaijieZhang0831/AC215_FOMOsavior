@@ -56,6 +56,13 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
   scraped READMEs cannot get the project's Gemini access suspended again.
 - **Docker Compose.** A `training` service runs the fine-tuning commands locally, and the credentials override
   ([`docker-compose.adc.example.yml`](docker-compose.adc.example.yml)) now also mounts your Google login into it.
+- **Retrieval service (new).** The vector store in [`src/rag`](src/rag/README.md#retrieval-service-milestone-3) can
+  now run as its own HTTP service (`rag serve`: `POST /retrieve`, `GET /health`), which is what the agent's
+  `FOMO_RETRIEVER=http` setting calls. `retrieve()` returns the document behind every chunk (title, link, repository)
+  and can filter by document type, repository and area. The service writes one structured log entry per request, and
+  [`scripts/deploy_rag.sh`](scripts/deploy_rag.sh) publishes the index and deploys it to Cloud Run as `fomo-rag-api`.
+  The rag suite went from 3 to 44 offline tests, including contract tests against the agent's own retrievers. It is
+  not deployed yet: the deployed agent still uses its keyword retriever (`FOMO_RETRIEVER=corpus`).
 
 ## Run it (one command)
 

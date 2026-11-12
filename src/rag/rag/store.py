@@ -8,6 +8,7 @@ from chromadb.utils import embedding_functions
 
 
 COLLECTION_NAME = "fomo_docs"
+EMBEDDING_MODEL = "all-MiniLM-L6-v2"   # what DefaultEmbeddingFunction loads (384 dimensions)
 
 
 def get_chroma_path() -> str:
