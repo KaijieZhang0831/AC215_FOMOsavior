@@ -101,9 +101,13 @@ def main(argv=None) -> int:
     t.add_argument("--log-dir", default=str(ROOT / "data/training_runs"),
                    help="train.log, events.jsonl, curves and the job record of each run go to <log-dir>/<run>/")
     t.set_defaults(fn=cmd_tune)
-    c = sub.add_parser("curves", help="copy a tuning job's loss curves into an existing W&B run")
+    c = sub.add_parser("curves", help="a tuning job's loss curves into W&B: into an existing run, or live (--watch)")
     c.add_argument("--job", required=True, help="tuning job id or full name")
-    c.add_argument("--wandb-run", required=True, help="W&B run id (the last part of the run's URL)")
+    c.add_argument("--wandb-run", help="W&B run id (the last part of the run's URL) to copy the curves into")
+    c.add_argument("--watch", action="store_true",
+                   help="follow the running job: log new points every minute to a W&B run <tuned name>-loss")
+    c.add_argument("--epochs", type=int, default=0, help="for vertex/epoch if the job does not report it")
+    c.add_argument("--log-dir", default=str(ROOT / "data/training_runs"))
     c.add_argument("--location", default="us")
     c.set_defaults(fn=cmd_curves)
     e = sub.add_parser("evaluate")

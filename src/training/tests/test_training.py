@@ -197,3 +197,69 @@ def test_no_tuning_example_contains_text_the_content_filter_flags(tmp_path):
     for f in tmp_path.glob("sft_*.jsonl"):
         assert not any(flagged(l) for l in f.read_text(encoding="utf-8").splitlines())
     assert not any("sensitive" in x["reason"] for x in manifest["left_out"])   # the prompt filter already caught all
+
+
+def test_curves_are_read_from_a_metrics_file_in_the_layouts_vertex_may_use():
+    from training.tune import curves_from_metrics
+    rows = [{"step": 1, "train_total_loss": "1.5", "time": 9}, {"step": 2, "train_total_loss": 1.2}]
+    assert curves_from_metrics(rows) == {"train_total_loss": [(1, 1.5), (2, 1.2)]}
+    nested = {"metrics": {"eval_total_loss": [{"step": 5, "value": 0.8}], "train_total_loss": [[5, 1.0]]}}
+    assert curves_from_metrics(nested) == {"eval_total_loss": [(5, 0.8)], "train_total_loss": [(5, 1.0)]}
+    clash = {"train": [{"step": 1, "loss": 1.0}], "eval": [{"step": 1, "loss": 2.0}]}
+    assert curves_from_metrics(clash) == {"train_loss": [(1, 1.0)], "eval_loss": [(1, 2.0)]}
+    assert curves_from_metrics({"note": "x", "n": 3}) == {}
+
+
+class _Run:
+    def __init__(self):
+        self.logged = []
+
+    def log(self, d):
+        self.logged.append(d)
+
+
+class _Job:
+    def __init__(self, uri, name="projects/p/locations/us/tuningJobs/1"):
+        self.experiment, self.gcs_metrics_uri, self.name = None, uri, name
+        self.tuning_data_stats = self.supervised_tuning_spec = None
+
+
+def test_the_tracker_logs_each_value_once_keeps_the_raw_file_and_waits_for_late_values(tmp_path, monkeypatch):
+    from training import tune
+    texts = iter([None, json.dumps([{"step": 1, "train_total_loss": 2.0}]),
+                  json.dumps([{"step": 1, "train_total_loss": 2.0}, {"step": 2, "train_total_loss": 1.0,
+                                                                     "eval_total_loss": 1.5}])])
+    current = {"t": None}
+
+    def fake_read(uri, project):
+        try:
+            current["t"] = next(texts)
+        except StopIteration:
+            pass
+        return current["t"]
+
+    monkeypatch.setattr(tune, "read_metrics_text", fake_read)
+    run, log = _Run(), RunLog(tmp_path / "r")
+    tr = tune.CurveTracker(run, log, None, 2)
+    job = _Job("gs://b/metrics.json")
+    assert tr.poll(job) == 0 and "not written yet" in (tmp_path / "r/train.log").read_text(encoding="utf-8")
+    assert tr.poll(job) == 1
+    client = type("C", (), {"tunings": type("T", (), {"get": staticmethod(lambda name: job)})()})()
+    tr.drain(client, job, wait_minutes=5, sleep=lambda s: None)   # the late step 2 arrives after the job ended
+    steps = [d["vertex/step"] for d in run.logged]
+    assert steps == [1, 2] and run.logged[1]["vertex/best_eval_total_loss"] == 1.5
+    assert "vertex/train_total_perplexity" in run.logged[0]
+    assert (tmp_path / "r/vertex_metrics.json").exists()
+    assert tr.summary()["curves_status"] == "ok" and tr.summary()["best/eval_total_loss"] == 1.5
+
+
+def test_the_tracker_says_loudly_when_a_job_has_no_curves(tmp_path, monkeypatch):
+    from training import tune
+    monkeypatch.setattr(tune, "read_metrics_text", lambda uri, project: '{"unknown": "layout"}')
+    run, log = _Run(), RunLog(tmp_path / "r")
+    tr = tune.CurveTracker(run, log, None, 2)
+    assert tr.poll(_Job("gs://b/metrics.json")) == 0
+    tr.save()
+    text = (tmp_path / "r/train.log").read_text(encoding="utf-8")
+    assert "WARNING curves" in text and "WARNING no loss curves" in text
+    assert tr.summary()["curves_status"] == "none" and (tmp_path / "r/vertex_metrics.json").exists()
