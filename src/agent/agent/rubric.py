@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+from .content_filter import clean_names
 from .workflow import parse_json
 
 PASS_COVERAGE = 0.6
@@ -31,7 +32,7 @@ JUDGE = """TASK: judge
 You grade an answer from a data assistant against a rubric. Judge only what the answer says, and grade
 generously: the answer is limited to about 120 words, so it cannot repeat every number in the rubric.
 
-Question: {question}
+{conversation}Question: {question}
 Expected behavior: {expected}
 Reference answer (from a different data snapshot, so numbers may differ):
 {reference}
@@ -76,10 +77,19 @@ def _numbered(items: list[str]) -> str:
 
 
 def judge(q: dict, behavior: str, answer_text: str, llm: Callable[[str], str]) -> dict:
-    must, flags = q.get("must_address") or [], q.get("red_flags") or []
-    prompt = JUDGE.format(question=q["question"], expected=q["expected_behavior"],
-                          reference=q.get("reference_answer") or "(none)", behavior=behavior,
-                          answer=answer_text or "(empty)", must=_numbered(must), flags=_numbered(flags))
+    # the rubric names projects too (a reference answer can name a blocked repo): same filter as the agent's prompts
+    must = [clean_names(s) for s in q.get("must_address") or []]
+    flags = [clean_names(s) for s in q.get("red_flags") or []]
+    conversation = "".join(f"Earlier, the user asked: {clean_names(t['question'])}\n"
+                           f"The assistant ({t['behavior']}) answered: {clean_names(t['answer'])}\n"
+                           for t in q.get("history") or [])
+    if conversation:
+        conversation = ("This is a follow-up in a conversation; grade the answer to the last question only.\n"
+                        + conversation)
+    prompt = JUDGE.format(conversation=conversation, question=clean_names(q["question"]),
+                          expected=q["expected_behavior"],
+                          reference=clean_names(q.get("reference_answer") or "(none)"), behavior=behavior,
+                          answer=clean_names(answer_text or "(empty)"), must=_numbered(must), flags=_numbered(flags))
     try:
         out = parse_json(llm(prompt))
     except Exception as e:

@@ -4,7 +4,7 @@ Each prompt starts with a "TASK:" line so logs (and the fake LLM) can tell them 
 """
 from __future__ import annotations
 
-from .content_filter import clean_row, clean_text
+from .content_filter import clean_names, clean_row, clean_text
 from .contracts import Chunk
 from .memory import Turn
 
@@ -58,7 +58,7 @@ Error: {error}
 
 ANSWER = """TASK: answer
 Write the final answer to the user's question from the query result and context below.
-
+{history}
 Question: {question}
 Definition used: {definition}
 SQL: {sql}
@@ -86,8 +86,8 @@ def format_context(chunks: list[Chunk]) -> str:
     """The retrieved chunks, each through the content filter (content_filter.py)."""
     if not chunks:
         return "(none)"
-    return "\n".join(f"[{c.id}] ({c.source}{', ' + c.repo if c.repo else ''}) {clean_text(c.text, c.repo)}"
-                     for c in chunks)
+    return "\n".join(f"[{clean_names(c.id)}] ({c.source}{', ' + clean_names(c.repo) if c.repo else ''}) "
+                     f"{clean_text(c.text, c.repo)}" for c in chunks)
 
 
 def format_rows(columns: list[str], rows: list[list], n_rows: int | None = None) -> str:
@@ -114,6 +114,16 @@ def format_history(turns: list[Turn]) -> str:
     return "\n".join(lines)
 
 
+def history_block(turns: list[Turn] | None) -> str:
+    """The answer prompt's view of the conversation: empty for a first question, so a single-turn prompt is
+    exactly what it was before follow-ups were supported (and the single-turn tuning data is unchanged)."""
+    if not turns:
+        return ""
+    return ("\nConversation so far (the question below is the user's next message in it: read it in this context, "
+            "keep the metric, window and projects it refers back to unless the user changes them, and do not "
+            "repeat what was already said):\n" + format_history(turns) + "\n")
+
+
 def plan(question: str, schema: str, start, end, today, chunks: list[Chunk], history: list[Turn]) -> str:
     return PLAN.format(schema=schema, start=start or "unknown", end=end or "unknown", today=today,
                        context=format_context(chunks), history=format_history(history), question=question)
@@ -124,9 +134,11 @@ def retry(plan_prompt: str, sql: str, error: str) -> str:
 
 
 def answer(question: str, definition: str, sql: str, columns: list[str], rows: list[list],
-           truncated: bool, chunks: list[Chunk], limits: str = "") -> str:
+           truncated: bool, chunks: list[Chunk], limits: str = "", history: list[Turn] | None = None) -> str:
+    """history: the session's earlier turns (memory.py); a follow-up is answered in their context."""
     rows_s = format_rows(columns, rows)
-    return ANSWER.format(question=question, definition=definition or "(none stated)", sql=sql or "(none)",
+    return ANSWER.format(history=history_block(history), question=question, definition=definition or "(none stated)",
+                         sql=sql or "(none)",
                          n_rows=len(rows), truncated=", truncated" if truncated else "",
                          columns=", ".join(columns) or "(none)", rows=rows_s, context=format_context(chunks),
                          limits=f"This is a partial answer. Say clearly what the data cannot tell: {limits}\n"

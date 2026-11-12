@@ -1,6 +1,6 @@
 """Content filter (agent/content_filter.py): what reaches the LLM prompts."""
 from agent import prompts, rubric
-from agent.content_filter import WITHHELD, blocked_repo, clean_row, clean_text
+from agent.content_filter import WITHHELD, blocked_repo, clean_names, clean_row, clean_text
 from agent.contracts import Chunk
 
 
@@ -13,12 +13,25 @@ def test_flagged_paragraphs_are_withheld_with_one_marker_and_the_rest_kept():
         "Detects prompt injection and exploits in agent tools."   # broad security words pass
 
 
-def test_a_blocked_repo_keeps_its_name_but_none_of_its_text():
+def test_a_blocked_repo_sends_neither_its_name_nor_its_text():
     assert blocked_repo("PurpleDoubleD/locally-uncensored") and not blocked_repo("ggml-org/llama.cpp")
     assert clean_text("A local AI studio.", repo="PurpleDoubleD/locally-uncensored") == WITHHELD
     row = clean_row(["repo_name", "stars_30d", "description"],
                     ["Arekejoker/qwen21-nsfw-pose-skill", 3772, "Pose prompts and a LoRA."])
-    assert row == ["Arekejoker/qwen21-nsfw-pose-skill", 3772, WITHHELD]
+    assert row == [WITHHELD, 3772, WITHHELD]
+    assert clean_row(["repo_name", "language"], ["ggml-org/llama.cpp", "C++"]) == ["ggml-org/llama.cpp", "C++"]
+    assert clean_names("Top: Arekejoker/qwen21-nsfw-pose-skill (3,772), then a/b.") == f"Top: {WITHHELD} (3,772), then a/b."
+    ctx = prompts.format_context([Chunk(id="readme:x/nsfw-y", text="Hi.", source="readme", repo="x/nsfw-y")])
+    assert "nsfw" not in ctx.lower()
+
+
+def test_the_judge_prompt_goes_through_the_filter_too():
+    seen = []
+    q = {"question": "Top llm-training repos?", "expected_behavior": "answer",
+         "reference_answer": "Arekejoker/qwen21-nsfw-pose-skill leads with 3,634.",
+         "must_address": ["names Arekejoker/qwen21-nsfw-pose-skill"], "red_flags": []}
+    rubric.judge(q, "answer", "x", lambda p: seen.append(p) or '{"addressed": ["yes"], "red_flags": []}')
+    assert "nsfw" not in seen[0].lower() and WITHHELD in seen[0]
 
 
 def test_prompts_and_training_rows_go_through_the_filter():

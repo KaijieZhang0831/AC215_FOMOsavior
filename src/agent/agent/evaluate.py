@@ -7,6 +7,8 @@
   python -m agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow [--judge]
                                                 rubric benchmark, see rubric.py
   ... --split test                              only the questions benchmark/splits/split_v1.json puts in test
+  ... --bench benchmark/questions/questions_ms3_multiturn.json --agent workflow --judge
+                                                follow-ups: each item's earlier turns are put in the session first
                                                 (report on this after fine-tuning: train/validation were tuned on)
   ... --wandb                                   also log the scores to Weights & Biases (tracking.py)
   ... --report-out PATH                         also copy the report there (pipeline step output)
@@ -41,6 +43,7 @@ from pathlib import Path
 
 from . import rubric, sqlguard, workflow
 from .baseline import Answer, answer
+from .memory import SessionMemory, Turn
 from .llm import answer_model_name, get_answer_llm, get_llm, model_name, models_label, provider_name
 from .retrieval import get_retriever
 
@@ -204,9 +207,24 @@ def gold_agent(q: dict, con) -> Answer:
     return Answer("answer", q["gold_sql"], columns=res.columns, rows=res.rows)
 
 
+def seeded_memory(q: dict) -> tuple[SessionMemory | None, str | None]:
+    """For a multi-turn item (questions_ms3_multiturn.json), a session that already holds its earlier turns as
+    the benchmark wrote them, so every agent is graded on the same conversation; None for a single question."""
+    if not q.get("history"):
+        return None, None
+    memory, sid = SessionMemory(), f"bench-{q['id']}"
+    for t in q["history"]:
+        memory.add(sid, Turn(question=t["question"], behavior=t["behavior"], answer=t["answer"],
+                             definition=t.get("definition") or ""))
+    return memory, sid
+
+
 def workflow_agent(q: dict, con, llm, retriever, today: date) -> Answer:
-    """Run the workflow on one question (fresh session, no memory) and adapt it for scoring."""
+    """Run the workflow on one question (a fresh session, or one seeded with a multi-turn item's earlier turns)
+    and adapt it for scoring."""
+    memory, sid = seeded_memory(q)
     r = workflow.run(q["question"], con, llm=llm or get_llm(), retriever=retriever, today=today,
+                     memory=memory, session_id=sid,
                      model=models_label() if llm is None else "custom",
                      answer_llm=get_answer_llm() if llm is None else None)
     rows = [tuple(row) for row in r.table.rows] if r.table else []

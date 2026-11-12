@@ -37,12 +37,13 @@ The benchmark is both what we tune on and what we report, so each question is as
 
 | set | rule | count (split_v1) |
 |---|---|---|
-| test | the team's hand-made sets (`questions_ms2*.json`, `questions_monica_rag.json`), always; plus 20 % of the agent-written set | 174 |
-| validation | 10 % of the agent-written set (`questions_ms3.json`) | 51 |
-| train | 70 % of the agent-written set | 364 |
+| test | the team's hand-made sets (`questions_ms2*.json`, `questions_monica_rag.json`), always; plus 20 % of the agent-written sets | 197 (23 multi-turn) |
+| validation | 10 % of the agent-written sets (`questions_ms3.json`, `questions_ms3_multiturn.json`) | 67 (16 multi-turn) |
+| train | 70 % of the agent-written sets | 475 (111 multi-turn) |
 
 The agent-written set is split by **group**, not by question: questions about the same project (or, without
-one, the same area), read from the literals in their evidence SQL, go to the same split. A question about
+one, the same area), read from the literals in their evidence SQL (for a conversation, the SQL of all its
+turns), go to the same split. Adding the multi-turn set on 2026-11-12 moved none of the 589 earlier items. A question about
 project X in train would otherwise give away the answer to another question about X in test. The split
 comes from `sha256(salt + group)` with a fixed salt, so it is reproducible and cannot be adjusted after
 seeing scores; the tests fail if the committed file and a fresh run disagree. Report scores on the test
@@ -68,9 +69,24 @@ benchmark's `evidence_result_sha`, so `build` needs neither the snapshot nor GCP
 
 | source | used | left out |
 |---|---|---|
-| `questions_ms3.json` (500) | 272 train + 38 validation | 85 test split; 91 clarify / refuse (decided by the plan step, they never reach the answer step); 11 with a key fact missing from the prompt (beyond the rows shown); 3 whose result no longer matches the benchmark's hash |
+| `questions_ms3.json` (500, single-turn) | 271 train + 38 validation | 85 test split; 91 clarify / refuse (decided by the plan step, they never reach the answer step); 12 with a key fact missing from the prompt (beyond the rows shown); 3 whose result no longer matches the benchmark's hash |
+| `questions_ms3_multiturn.json` (150 conversations) | 82 train + 12 validation | 23 test split; 33 clarify / refuse |
 | `benchmark/qa_finetune.jsonl` (63) | 0 | all: a different prompt (system prompt + `Data:` list of facts) from what the agent sends, and 61 are test questions |
 | `sft_trajectories_v1.jsonl` (30, AC215 workspace, `--trajectories`) | 19 to `fc_train.jsonl` | 11: test split |
+
+**Single-turn and multi-turn.** Users ask both standalone questions and follow-ups ("and for Rust?", "is the
+second one still maintained?", "no, I meant releases"), so the tuning data has both, as is usual for chat
+tuning. A follow-up example is the same answer-step call with the session's earlier turns in a "Conversation
+so far" block (`agent.prompts.history_block`), which the agent sends whenever a session has history; a
+single-turn prompt has no such block and is byte-for-byte what it was before. The multi-turn items
+(`benchmark/questions/questions_ms3_multiturn.json`, written to `eval/benchmark/ms3_cc/BRIEF_MT.md` in the
+AC215 workspace: nine follow-up patterns, every number in every turn checked against the snapshot) give 94 of
+the 403 train + validation examples. Most single-turn items already need several queries (314 of the 387
+answer/partial items have two or more), so multi-step answers were covered before.
+
+Run `python -m training evidence --bench benchmark/questions/questions_ms3_multiturn.json --snapshot DIR` for
+the multi-turn results file. Use DuckDB 1.5 (the version the benchmark was written with): DuckDB 2.0 names an
+unaliased `x::DATE` column differently, so a few result hashes would not match and those items would be left out.
 
 An example is left out when one of its key facts is not in the prompt: tuning on it would teach the model to
 state numbers it was not given, against the prompt's own rule. Known gap: some reference answers describe a

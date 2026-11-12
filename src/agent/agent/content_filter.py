@@ -9,11 +9,12 @@ The filter works on whole passages, not single words: a matching paragraph is re
 WITHHELD, instead of having words starred out. The marker says that sensitive content was there, so the
 model knows a passage was left out on purpose (and, e.g., does not present that project as an ordinary
 tool) without seeing it, and never sees a half-masked text. Every free-text field of a blocked repo
-(one whose name matches, see blocked_repo) is withheld whole. Repo names themselves are kept: they are
-identifiers the SQL results and the answers need.
+(one whose name matches, see blocked_repo) is withheld whole, and so is the name itself wherever it would reach
+a prompt (a result cell, a chunk's repo, a word of a reference answer): clean_names. Other names are kept.
 
-It runs where prompts are built (prompts.format_context and prompts.format_rows), so serving, the
-benchmark runs and the fine-tuning data (src/training, build_sft.py) all see the same filtered text.
+It runs where prompts are built (prompts.format_context and prompts.format_rows, and the judge's prompt in
+rubric.py), so serving, the benchmark runs and the fine-tuning data (src/training, build_sft.py) all see the
+same filtered text; build_sft.py also drops any example in which a match is left.
 The corpus and the database keep the original data.
 """
 from __future__ import annotations
@@ -62,15 +63,28 @@ def clean_text(text: str, repo: str | None = None) -> str:
     return "\n\n".join(out)
 
 
+_WORD = re.compile(r"\S+")
+
+
+def clean_names(text: str) -> str:
+    """Every whitespace-free word with a sensitive match (a repo name such as owner/x-nsfw-y, a link) replaced
+    by WITHHELD; the rest of the text is kept as it is."""
+    if not text or not SENSITIVE.search(text):
+        return text
+    return _WORD.sub(lambda m: WITHHELD if SENSITIVE.search(m.group(0)) else m.group(0), text)
+
+
 def _identifier(v: str) -> bool:
     """Names, ids and links (no whitespace) are kept; anything with spaces is free text."""
     return len(v) <= 200 and not any(ch.isspace() for ch in v)
 
 
 def clean_cell(value, repo: str | None = None):
-    """One SQL result cell: free text is cleaned like a document, other values pass through."""
-    if not isinstance(value, str) or _identifier(value):
+    """One SQL result cell: free text is cleaned like a document, a sensitive name is withheld, other values pass."""
+    if not isinstance(value, str):
         return value
+    if _identifier(value):
+        return clean_names(value)
     return clean_text(value, repo)
 
 

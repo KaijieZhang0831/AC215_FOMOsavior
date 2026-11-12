@@ -15,9 +15,17 @@ What goes to W&B (project $WANDB_PROJECT, default "fomosavior", job_type "train"
             TensorBoard behind the job's experiment, and once more at the end; each value logged once)
   summary   tuned model and endpoint, Vertex's tuning_data_stats, final state, wall time, console link
 
-The same record is also written to disk next to the tuning files, as <gcs-prefix>/<run>/tuning_record.json:
-the config, the job as Vertex returned it at the start and at the end, and every state change with its time.
-It stays in the bucket even without W&B.
+  derived   vertex/<curve>_perplexity = exp(loss) for every loss curve, vertex/epoch from the step count,
+            vertex/best_<eval loss> so far; summary: final and best values
+
+Everything is also written to disk while the job runs, independent of W&B (RunLog), in --log-dir/<run>/:
+  train.log          every line the step prints, with UTC time (state changes, curve values, errors)
+  events.jsonl       one JSON object per event: config, upload, job start, each state change, each curve
+                     point with its derived values, the end
+  curves.json        the full curves as Vertex recorded them (at the end)
+  tuning_record.json the config, the job as Vertex returned it at the start and at the end, the timeline
+After every minute the folder is copied to <gcs-prefix>/<run>/logs/ in the bucket, so a pipeline container
+that stops loses at most a minute; at the end the folder also goes to W&B (artifact type "tuning-record").
 
 The base model must be one Vertex can tune. The agent itself runs gemini-3.8-flash, which is not tunable.
 gemini-3.5-flash is the default: the strongest model Vertex can tune that is still supported (to May 2027 or
@@ -28,6 +36,7 @@ Application Default Credentials (your gcloud login, or a service account on Vert
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -49,6 +58,71 @@ def job_config(display_name: str, epochs: int, lr_multiplier: float, adapter_siz
     if validation_uri:
         kw["validation_dataset"] = types.TuningValidationDataset(gcs_uri=validation_uri)
     return types.CreateTuningJobConfig(**kw)
+
+
+class RunLog:
+    """The run's own record on disk (see the module docstring): readable lines and JSON events, appended as they
+    happen, and copied to the bucket by sync()."""
+
+    def __init__(self, folder: Path, gcs_prefix: str | None = None, project: str | None = None):
+        self.folder, self.gcs_prefix, self.project = folder, gcs_prefix, project
+        folder.mkdir(parents=True, exist_ok=True)
+        self.text = folder / "train.log"
+        self.events = folder / "events.jsonl"
+
+    @staticmethod
+    def _now() -> str:
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
+
+    def line(self, msg: str) -> None:
+        print(msg, flush=True)
+        with self.text.open("a", encoding="utf-8") as f:
+            f.write(f"{self._now()}Z  {msg}\n")
+
+    def event(self, kind: str, **data) -> None:
+        with self.events.open("a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": self._now(), "event": kind, **data}, default=str) + "\n")
+
+    def write(self, name: str, obj) -> Path:
+        path = self.folder / name
+        path.write_text(json.dumps(obj, indent=1, default=str), encoding="utf-8")
+        return path
+
+    def sync(self) -> str | None:
+        """Copy the folder to <gcs_prefix>/logs/; a failed copy is noted and retried at the next sync."""
+        if not self.gcs_prefix:
+            return None
+        try:
+            upload(sorted(p for p in self.folder.iterdir() if p.is_file()), f"{self.gcs_prefix}/logs", self.project)
+            return f"{self.gcs_prefix}/logs/"
+        except Exception as e:
+            with self.text.open("a", encoding="utf-8") as f:
+                f.write(f"{self._now()}Z  could not copy the logs to the bucket: {type(e).__name__}: {e}\n")
+            return None
+
+
+def with_derived(point: dict, steps_per_epoch: float | None, best: dict) -> dict:
+    """A curve point plus what W&B should also plot: perplexity (exp of each loss), the epoch the step is in, and
+    the best validation loss so far (best is updated)."""
+    out = dict(point)
+    for k, v in point.items():
+        if k.startswith("vertex/") and k.endswith("loss") and isinstance(v, (int, float)):
+            out[k[:-len("loss")] + "perplexity"] = math.exp(min(v, 50.0))
+    if steps_per_epoch:
+        out["vertex/epoch"] = round(point["vertex/step"] / steps_per_epoch, 3)
+    for k, v in point.items():
+        if k.startswith("vertex/eval") and k.endswith("loss") and isinstance(v, (int, float)):
+            best[k] = min(best.get(k, v), v)
+            out["vertex/best_" + k[len("vertex/"):]] = best[k]
+    return out
+
+
+def steps_per_epoch(job, epochs: int) -> float | None:
+    """Total tuning steps / epochs, from Vertex's tuning_data_stats once Vertex has computed it."""
+    stats = getattr(job, "tuning_data_stats", None)
+    sup = getattr(stats, "supervised_tuning_data_stats", None) if stats else None
+    total = getattr(sup, "tuning_step_count", None) if sup else None
+    return total / epochs if total and epochs else None
 
 
 def upload(paths: list[Path], gcs_prefix: str, project: str | None) -> dict[str, str]:
@@ -150,8 +224,15 @@ def main(args) -> int:
               "location": args.location, "gcs_prefix": f"{args.gcs_prefix.rstrip('/')}/{name}",
               "image": os.environ.get("TRAINING_IMAGE", ""),
               "code_version": os.environ.get("TRAINING_IMAGE", "").rpartition(":")[2]}
+    log = RunLog(Path(args.log_dir) / name, None if args.dry_run else config["gcs_prefix"], project)
+    log.line(f"run {name}: {args.base_model}, {args.epochs} epochs, lr x{args.lr_multiplier}, adapter {args.adapter_size}")
+    log.line(f"  train {manifest['files']['sft_train.jsonl']['examples']} examples, sha256 "
+             f"{manifest['files']['sft_train.jsonl']['sha256'][:12]}; logs in {log.folder}")
+    log.event("config", config=config, manifest=manifest)
     run = wandb.init(project=os.environ.get("WANDB_PROJECT", "fomosavior"), entity=os.environ.get("WANDB_ENTITY"),
                      job_type="train", name=name, config=config, mode="offline" if args.dry_run else None)
+    log.line(f"  W&B run: {getattr(run, 'url', None) or 'offline'}")
+    log.event("wandb", url=getattr(run, "url", None), id=getattr(run, "id", None))
     # two x-axes: job state per minute, and Vertex's own training step; one shared step counter would drop
     # every metric row whose step is lower than the minutes already logged
     run.define_metric("job/minute")
@@ -166,14 +247,18 @@ def main(args) -> int:
     if args.dry_run:
         cfg = job_config(name, args.epochs, args.lr_multiplier, args.adapter_size,
                          "gs://<bucket>/sft_validation.jsonl" if valid.exists() else None)
-        print(json.dumps({"would_tune": args.base_model, "config": cfg.model_dump(exclude_none=True),
-                          "train_examples": manifest["files"]["sft_train.jsonl"]["examples"]}, indent=1))
+        dry = {"would_tune": args.base_model, "config": cfg.model_dump(exclude_none=True),
+               "train_examples": manifest["files"]["sft_train.jsonl"]["examples"]}
+        log.line(json.dumps(dry, indent=1))
+        log.event("dry_run", **dry)
         run.finish()
         return 0
 
     from google import genai
     from google.genai import types
     uris = upload([p for p in (train, valid) if p.exists()], config["gcs_prefix"], project)
+    log.line(f"uploaded {', '.join(uris.values())}")
+    log.event("uploaded", uris=uris)
     client = genai.Client(vertexai=True, project=project, location=args.location)
     t0 = time.time()
     job = client.tunings.tune(base_model=args.base_model,
@@ -181,32 +266,44 @@ def main(args) -> int:
                               config=job_config(name, args.epochs, args.lr_multiplier, args.adapter_size,
                                                 uris.get("sft_validation.jsonl")))
     run.summary.update({"vertex_job": job.name, "vertex_console": console_url(job.name, project)})
-    print(f"started {job.name}")
-    print(f"  console: {run.summary['vertex_console']}")
+    log.line(f"started {job.name}")
+    log.line(f"  console: {run.summary['vertex_console']}")
+    log.event("job_started", job=_dump(job))
     record = {"config": config, "data_uris": uris, "job_at_start": _dump(job), "timeline": []}
-    seen, curves, last_state = set(), {}, None
+    seen, curves, last_state, best, last_point = set(), {}, None, {}, {}
     while True:
         state = getattr(job.state, "name", str(job.state))
         minute = round((time.time() - t0) / 60, 2)
         if state != last_state:
             record["timeline"].append({"minute": minute, "state": state,
                                        "at": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())})
-            print(f"{minute:7.1f} min  {state}")
+            log.line(f"{minute:7.1f} min  {state}")
+            log.event("state", minute=minute, state=state)
             last_state = state
         run.log({"job/minute": minute, "job/state": STATE_CODE.get(state, 0)})
         if getattr(job, "experiment", None):
             try:
                 curves = read_tuning_curves(job.experiment)
             except Exception as e:  # curves are optional while the job runs; the next minute retries
-                print(f"curves not readable yet: {type(e).__name__}")
+                log.line(f"curves not readable yet: {type(e).__name__}: {e}")
+            spe = steps_per_epoch(job, args.epochs)
             for point in new_series_points(curves, seen):
+                point = with_derived(point, spe, best)
                 run.log(point)
+                log.event("curve_point", **point)
+                last_point.update(point)
+                log.line(f"  step {point['vertex/step']:>5}  " + "  ".join(
+                    f"{k[len('vertex/'):]}={v:.4f}" for k, v in point.items()
+                    if k != "vertex/step" and isinstance(v, float)))
+        log.sync()
         if state not in RUNNING:
             break
         time.sleep(60)
         job = client.tunings.get(name=job.name)
 
-    run.summary.update({"state": state, "wall_minutes": round((time.time() - t0) / 60, 1), "curve_values": len(seen)})
+    run.summary.update({"state": state, "wall_minutes": round((time.time() - t0) / 60, 1), "curve_values": len(seen),
+                        **{f"final/{k[len('vertex/'):]}": v for k, v in last_point.items() if k != "vertex/step"},
+                        **{f"best/{k[len('vertex/'):]}": v for k, v in best.items()}})
     if job.tuned_model:
         run.summary.update({"tuned_model": job.tuned_model.model, "tuned_endpoint": job.tuned_model.endpoint})
     if job.tuning_data_stats:
@@ -215,22 +312,29 @@ def main(args) -> int:
         run.summary["error"] = str(job.error)
     if curves:
         log_curves_artifact(run, curves)
+        log.write("curves.json", curves)
     record.update({"job_at_end": _dump(job), "final_state": state, "wall_minutes": run.summary["wall_minutes"],
                    "curve_values_logged": len(seen), "wandb_run": getattr(run, "url", None)})
     try:
         run.summary["record"] = write_record(record, config["gcs_prefix"], project)
     except Exception as e:  # the W&B artifact below still holds the record
-        print(f"could not write tuning_record.json: {type(e).__name__}: {e}")
+        log.line(f"could not write tuning_record.json: {type(e).__name__}: {e}")
+    log.write("tuning_record.json", record)
+    log.line(f"{state} after {run.summary['wall_minutes']} min; {len(seen)} curve values; "
+             f"tuned endpoint: {job.tuned_model.endpoint if job.tuned_model else 'none'}")
+    log.event("end", state=state, summary={k: v for k, v in dict(run.summary).items() if not k.startswith("_")})
+    run.summary["logs"] = log.sync() or str(log.folder)
     job_art = wandb.Artifact(f"vertex-tuning-job-{name}", type="tuning-record")   # "job" is reserved by W&B
-    with job_art.new_file("tuning_record.json") as f:
-        f.write(json.dumps(record, indent=1, default=str))
+    for p in sorted(log.folder.iterdir()):   # train.log, events.jsonl, curves.json, tuning_record.json
+        if p.is_file():
+            job_art.add_file(str(p))
     run.log_artifact(job_art)
     run.finish()
     endpoint = job.tuned_model.endpoint if job.tuned_model else ""
     if getattr(args, "endpoint_out", None):   # pipeline step output: the next step evaluates this endpoint
         Path(args.endpoint_out).parent.mkdir(parents=True, exist_ok=True)
         Path(args.endpoint_out).write_text(endpoint)
-    print(f"{state}: {endpoint or 'no tuned model'}")
+    log.line(f"{state}: {endpoint or 'no tuned model'}")
     return 0 if state == "JOB_STATE_SUCCEEDED" else 1
 
 

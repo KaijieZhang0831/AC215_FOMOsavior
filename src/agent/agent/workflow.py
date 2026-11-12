@@ -178,7 +178,8 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
             out = call(prompts.answer(question, resp.definition, resp.sql,
                                       resp.table.columns if resp.table else [], rows,
                                       resp.table.truncated if resp.table else False, resp.sources,
-                                      limits=plan.get("message") if behavior == "partial" else ""),
+                                      limits=plan.get("message") if behavior == "partial" else "",
+                                      history=history),
                        answer_llm or llm)
         resp.answer = (out or {}).get("answer") or ""
         if not resp.answer:
