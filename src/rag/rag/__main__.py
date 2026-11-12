@@ -4,7 +4,8 @@
   python -m rag query "<question>" [--top-k N] [--doc-type T] [--repo OWNER/NAME]
   python -m rag serve [--host 0.0.0.0] [--port 8001]            HTTP retrieval service (see api.py)
 
-`serve` also reads FOMO_LOG_FORMAT (json | text, rag/logs.py) and PORT (Cloud Run).
+`serve` also reads FOMO_RAG_INDEX_URI (download the vector store first, rag/fetch_index.py),
+FOMO_LOG_FORMAT (json | text, rag/logs.py) and PORT (Cloud Run).
 """
 from __future__ import annotations
 
@@ -133,6 +134,12 @@ def serve(args) -> None:
     from rag.store import get_collection
 
     use_json = logs.setup()
+    index_uri = os.environ.get("FOMO_RAG_INDEX_URI")
+    if index_uri:   # Cloud Run: no mounted vector store, so download the published one first
+        from rag.fetch_index import fetch_index
+        from rag.store import get_chroma_path
+
+        fetch_index(index_uri, get_chroma_path())
     collection = get_collection()
     if not args.no_warmup:
         # the first query loads the embedding model (and downloads it if the image has none).

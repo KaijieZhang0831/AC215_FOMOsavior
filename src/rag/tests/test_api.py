@@ -60,7 +60,16 @@ def test_health_reports_the_index(client, indexed):
     h = client.get("/health").json()
     assert h["status"] == "ok" and h["chunks"] == indexed
     assert h["collection"] == "fomo_docs" and h["embedding"] == "all-MiniLM-L6-v2"
-    assert h["index_path"].endswith("vector_db")
+    assert h["index_path"].endswith("vector_db") and h["index"] == "local"
+
+
+def test_health_and_log_entries_name_the_downloaded_index(client, caplog, monkeypatch):
+    uri = "gs://bucket/rag/vector_db_20261112T230000Z.tar.gz"
+    monkeypatch.setenv("FOMO_RAG_INDEX_URI", uri)             # what `serve` downloaded at startup
+    assert client.get("/health").json()["index"] == uri
+    with caplog.at_level(logging.INFO, logger="rag.api"):
+        client.post("/retrieve", json={"query": "duckdb"})
+    assert ask_entries(caplog)[0].fields["index"] == uri
 
 
 def test_an_empty_index_is_reported_and_returns_no_chunks(store):

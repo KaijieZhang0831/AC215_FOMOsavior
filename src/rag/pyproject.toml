@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "chromadb>=1.1,<2",
     "fastapi>=0.115",    # HTTP retrieval service (rag/api.py, `python -m rag serve`)
+    "google-cloud-storage>=2.18",   # serve on Cloud Run: download the vector store (rag/fetch_index.py)
     "uvicorn>=0.30",
 ]
 
