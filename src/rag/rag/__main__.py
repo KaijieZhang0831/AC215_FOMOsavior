@@ -50,6 +50,20 @@ def main():
         help="Number of chunks to retrieve",
     )
 
+    query_parser.add_argument(
+        "--doc-type",
+        action="append",
+        choices=["readme", "release_note", "hn_story"],
+        help="Only search this document type (repeat for several)",
+    )
+
+    query_parser.add_argument(
+        "--repo",
+        action="append",
+        metavar="OWNER/NAME",
+        help="Only search this repository's documents (repeat for several)",
+    )
+
     args = parser.parse_args()
 
     if args.command == "index":
@@ -65,6 +79,8 @@ def main():
         results = retrieve(
             query=args.question,
             top_k=args.top_k,
+            doc_type=args.doc_type,
+            repo_name=args.repo,
         )
 
         print(
