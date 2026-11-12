@@ -33,7 +33,8 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
 - **Monitoring (new).** Monitoring is organized in three layers: data quality (the corpus checks and the data
   version behind every answer), model performance (benchmark scores per model in W&B, with the limits of the LLM
   judge stated), and system health (one structured Cloud Logging entry per question with behaviour, latency per
-  step and errors, [`src/agent/agent/logs.py`](src/agent/agent/logs.py)). See [Monitoring](#monitoring).
+  step and errors, [`src/agent/agent/logs.py`](src/agent/agent/logs.py), and logs-based metrics and alert policies
+  on them kept as code in [`config/monitoring/`](config/monitoring/)). See [Monitoring](#monitoring).
 - **Agent changes.** The answer step can use a separate model (`LLM_ANSWER_MODEL`, for example the tuned endpoint)
   while planning and SQL stay on `gemini-3.8-flash`. `agent evaluate` can now score one split of the benchmark
   (`--split test`) and log the scores to W&B (`--wandb`, [`src/agent/agent/tracking.py`](src/agent/agent/tracking.py)).
@@ -316,12 +317,33 @@ gcloud logging read "$F" --limit 20                                   # latest r
 gcloud logging read "$F AND severity>=ERROR" --limit 20               # failures only
 gcloud logging read "$F AND jsonPayload.latency_ms>30000" --limit 20  # slow answers
 gcloud logging read "$F AND jsonPayload.behavior=\"refuse\"" --limit 20   # refusals (layer 2 signal)
-gcloud logging metrics create agent_ask_errors --description "agent-api requests that failed" \
-  --log-filter "$F AND severity>=ERROR"                               # a counter to chart or alert on
 ```
 
-Cloud Run's own metrics (requests, latency, instance count, memory) are on the service's Metrics tab. No alert
-policy is set up yet: the `agent_ask_errors` counter is what one would watch.
+**Metrics and alerts as code.** [`config/monitoring/`](config/monitoring/) holds two logs-based metrics built on
+these entries and two alert policies on them, applied by [`scripts/setup_monitoring.sh`](scripts/setup_monitoring.sh):
+
+| resource | what it watches |
+|---|---|
+| metric `fomo_agent_ask_errors` | failed `/ask` requests: entries with severity `ERROR` (degraded `WARNING` answers are not counted) |
+| metric `fomo_agent_ask_latency` | `latency_ms` of every request as a distribution, labelled by `behavior` (p50 / p95 / p99) |
+| alert `fomo-agent-api: failed /ask requests` | any failed request within 5 minutes |
+| alert `fomo-agent-api: slow /ask answers (p95 above 60 s)` | p95 latency above 60 s over 15 minutes |
+
+```bash
+scripts/setup_monitoring.sh plan     # the default; changes nothing: what apply would do, and each filter's matches
+scripts/setup_monitoring.sh apply    # create or update them in place (rerun after editing a file; never duplicated)
+scripts/setup_monitoring.sh status   # which of them exist
+```
+
+After `apply`, `status` lists all four; Monitoring → Metrics Explorer → `logging/user/fomo_agent_ask_latency` with
+the 95th percentile shows the latency, and Monitoring → Alerting shows the two policies and any incident. A
+logs-based metric counts only entries written after it exists. No notification channel is attached, so incidents
+show in the console only; `ALERT_CHANNELS=projects/<p>/notificationChannels/<id>` on `apply` adds one (e-mail,
+Slack). [`src/agent/tests/test_monitoring.py`](src/agent/tests/test_monitoring.py) runs the metric filters on the
+log lines the API really writes, so renaming a log field or changing a severity fails a test instead of silently
+emptying a metric.
+
+Cloud Run's own metrics (requests, latency, instance count, memory) are on the service's Metrics tab.
 
 ## Benchmark
 

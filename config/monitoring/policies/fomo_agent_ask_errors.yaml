@@ -1,0 +1,31 @@
+# Alert: an incident opens when agent-api fails any /ask request within 5 minutes (metric fomo_agent_ask_errors)
+# and closes after a 5-minute window without one: the counter only has points when a request failed, so missing
+# data counts as "no failure". scripts/setup_monitoring.sh finds this policy again by its displayName and the
+# label managed_by=setup_monitoring; keep displayName on one line in double quotes.
+displayName: "fomo-agent-api: failed /ask requests"
+userLabels:
+  managed_by: setup_monitoring
+  service: fomo-agent-api
+documentation:
+  mimeType: text/markdown
+  content: >-
+    agent-api answered at least one /ask request with behavior "error" in the last 5 minutes (LLM credentials
+    or quota, SQL that failed twice, or a missing database). The failed requests and their error field:
+    `gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="fomo-agent-api"
+    AND jsonPayload.event="ask" AND severity>=ERROR' --limit 20`
+combiner: OR
+conditions:
+  - displayName: failed /ask requests in 5 minutes > 0
+    conditionThreshold:
+      filter: 'metric.type="logging.googleapis.com/user/fomo_agent_ask_errors" AND resource.type="cloud_run_revision"'
+      aggregations:
+        - alignmentPeriod: 300s
+          perSeriesAligner: ALIGN_SUM
+          crossSeriesReducer: REDUCE_SUM
+      comparison: COMPARISON_GT
+      thresholdValue: 0
+      duration: 0s
+      trigger:
+        count: 1
+      evaluationMissingData: EVALUATION_MISSING_DATA_INACTIVE
+enabled: true
