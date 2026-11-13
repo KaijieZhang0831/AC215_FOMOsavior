@@ -533,6 +533,9 @@ from the job's `metrics.json`, kept in [`docs/ms3/tuning_metrics_20261112.jsonl`
 
 Training and validation loss fall together, so 2 epochs did not overfit.
 
+<p align="center"><img src="docs/ms3_evidence/vertexai_finished.png" alt="Run 2: Vertex AI pipeline run, 5/5 steps completed" width="760"><br>
+Run 2: Vertex AI pipeline run, 5/5 steps completed (tune took 2 h 47 min; output: the tuned endpoint)</p>
+
 <table>
 <tr>
 <td width="50%"><img src="docs/ms3_evidence/wandb_training_curves_20261112.png" alt="Run 2: W&B training curves"></td>
@@ -544,14 +547,21 @@ Training and validation loss fall together, so 2 epochs did not overfit.
 </tr>
 </table>
 
-The two baseline evaluations finished with no `403` (85 test questions, rubric judge `gemini-3.8-flash`; 2 and 1
-questions timed out with `504`):
+All three evaluations finished with no `403` (85 test questions, rubric judge `gemini-3.8-flash`; 2, 1 and 2
+questions timed out with `504`). Only the model that writes the answer differs between them:
 
 | answer model | behaviour accuracy | rubric coverage | items passed | red flags |
 |---|---|---|---|---|
 | deployed setup (`gemini-3.8-flash`) | 0.494 | 0.306 | 14 / 85 | 12 |
 | untuned base (`gemini-3.5-flash`) | 0.494 | 0.320 | 14 / 85 | 9 |
-| tuned endpoint | still running at submission time | | | |
+| tuned `gemini-3.5-flash` (this run's endpoint) | 0.482 | 0.283 | 9 / 85 | 11 |
+
+Paired over the questions graded in both runs, the tuned model's rubric coverage is 0.041 lower than the untuned
+base (n = 82, 95% bootstrap CI [-0.073, -0.010]) and 0.028 lower than the deployed setup (n = 81, CI [-0.060, +0.003]).
+So this first tuning run does not improve the answers, and the deployed service keeps `gemini-3.8-flash`. Behaviour
+accuracy barely moves because the planner, not the answer model, chooses the behaviour. Likely reasons, to test
+next: the reference answers the model was tuned on are mostly longer than the 120 words the answer prompt allows,
+and 353 examples over 2 epochs is a small run.
 
 ## Tests
 
@@ -569,7 +579,7 @@ request; the training suite runs locally: `uv run --project src/training --group
 | 3. ML workflow on Vertex AI Pipelines | build tuning data -> tune -> evaluate tuned model, with the deployed setup and the base model as baselines ([`pipeline.py`](src/training/training/pipeline.py), [`scripts/run_pipeline.sh`](scripts/run_pipeline.sh)); run screenshot: [`docs/ms3/vertex_pipeline_run.png`](docs/ms3/vertex_pipeline_run.png) |
 | 4. Production monitoring, how to access logs | one structured Cloud Logging entry per request, log-based metrics and alert policies, data checks, model scores per run ([Monitoring](#monitoring): `gcloud logging read` commands; [`logs.py`](src/agent/agent/logs.py), [`scripts/setup_monitoring.sh`](scripts/setup_monitoring.sh)); sample: [`cloud_logging.txt`](docs/ms3_evidence/cloud_logging.txt); alerting setup: [`monitoring_setup.txt`](docs/ms3_evidence/monitoring_setup.txt) |
 | 5. Working API: documented and tested | `POST /ask`, `GET /health`, `DELETE /sessions/{id}`, schemas at `<API URL>/docs` ([Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3), [`api.py`](src/agent/agent/api.py)); tests: [`test_api.py`](src/agent/tests/test_api.py), [`test_serving.py`](src/agent/tests/test_serving.py), [`test_monitoring.py`](src/agent/tests/test_monitoring.py) |
-| Evaluation scores | run 2 (2026-11-12, 85 test questions): deployed setup 0.494 behaviour accuracy / 0.306 rubric coverage, untuned base 0.494 / 0.320 ([table](#run-2-2026-11-12-team-project-ac215-508704)); run 1 with paired comparison and confidence intervals: [`benchmark/evaluation/README.md`](benchmark/evaluation/README.md); per-question results in the W&B eval runs |
+| Evaluation scores | run 2 (2026-11-12, 85 test questions), behaviour accuracy / rubric coverage: deployed setup 0.494 / 0.306, untuned base 0.494 / 0.320, tuned model 0.482 / 0.283 ([table](#run-2-2026-11-12-team-project-ac215-508704)); run 1 with paired comparison and confidence intervals: [`benchmark/evaluation/README.md`](benchmark/evaluation/README.md); per-question results in the W&B eval runs |
 | Changes since Milestone 2 | [What changed since Milestone 2](#what-changed-since-milestone-2) |
 | Evidence of a running system | a training run in W&B and the deployed service answering a request: [Milestone 3 runs](#milestone-3-runs-evidence-and-results), [`docs/ms3_evidence/`](docs/ms3_evidence/) ([`curl_ask.png`](docs/ms3_evidence/curl_ask.png), [`app_answer.jpg`](docs/ms3_evidence/app_answer.jpg)) |
 
@@ -581,8 +591,8 @@ request; the training suite runs locally: `uv run --project src/training --group
 - [x] monitoring in three layers ([Monitoring](#monitoring)); Cloud Logging sample, health and `/ask` responses from the deployed service in [`docs/ms3_evidence/`](docs/ms3_evidence/)
 - [x] benchmark: 500 single-turn questions + 150 multi-turn conversations on a frozen data version, fixed split `split_v1`
 - [x] content filter on every prompt (serving, evaluation, tuning data)
-- [x] two pipeline runs with successful Vertex tuning jobs tracked in W&B (run 1: all five steps; run 2: tuning and both baselines done), loss curves and screenshots in [`docs/ms3/`](docs/ms3/) and [`docs/ms3_evidence/`](docs/ms3_evidence/) ([Milestone 3 runs](#milestone-3-runs-evidence-and-results)); deployed vs base answer models compared on the test split ([`benchmark/evaluation/`](benchmark/evaluation/README.md))
-- [ ] the tuned model's scores: run 1's evaluation returned `403` (Gemini access on that project restricted); run 2's was still running at submission time (`python -m training evaluate --answer-model <tuned endpoint>` reruns it)
+- [x] two pipeline runs with successful Vertex tuning jobs tracked in W&B (all five steps in both), loss curves and screenshots in [`docs/ms3/`](docs/ms3/) and [`docs/ms3_evidence/`](docs/ms3_evidence/) ([Milestone 3 runs](#milestone-3-runs-evidence-and-results)); deployed vs base answer models compared on the test split ([`benchmark/evaluation/`](benchmark/evaluation/README.md))
+- [x] the tuned model's scores: run 2 scored it against both baselines on the test split ([Run 2](#run-2-2026-11-12-team-project-ac215-508704)); run 1's evaluation of its tuned model returned `403` (Gemini access on that project restricted)
 - [x] screenshots of the deployed service answering a request: [`docs/ms3_evidence/curl_ask.png`](docs/ms3_evidence/curl_ask.png), [`docs/ms3_evidence/app_answer.jpg`](docs/ms3_evidence/app_answer.jpg)
 
 Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.
