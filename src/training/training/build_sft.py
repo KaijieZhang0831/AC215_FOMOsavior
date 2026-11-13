@@ -15,9 +15,14 @@ Sources:
      result does not match the benchmark's hash, or if one of its key facts is not in the prompt (e.g. beyond
      the 30 rows the prompt shows), since the model would learn to state numbers it was not given.
      Clarify and refuse items are decided by the plan step and never reach the answer step.
-  2. benchmark/qa_finetune.jsonl is not used: its prompt (a system prompt plus a "Data:" list of facts) is not
+  2. benchmark/questions/questions_ms3_multiturn.json (follow-up messages, same rules as 1). The prompt is the
+     agent's answer prompt for the last message with the earlier turns in its "Conversation so far" block, as
+     the agent sends it in a session (agent.prompts.history_block); the results file is
+     benchmark/query_results/ms3_multiturn_query_results.json. Single-turn prompts have no such block, so the
+     model sees both kinds, as users ask both. Skipped (with a note) while the file does not exist.
+  3. benchmark/qa_finetune.jsonl is not used: its prompt (a system prompt plus a "Data:" list of facts) is not
      what the agent sends, and 61 of its 63 examples are test questions.
-  3. Optionally eval/benchmark/v1/sft_trajectories_v1.jsonl (tool-calling trajectories of the earlier
+  4. Optionally eval/benchmark/v1/sft_trajectories_v1.jsonl (tool-calling trajectories of the earlier
      v1 agent, kept in the AC215 workspace). They use tools the current agent does not have, so they go to
      a separate file (fc_<split>.jsonl, functionCall / functionResponse parts) and are not tuned on by default.
 
@@ -37,11 +42,19 @@ from pathlib import Path
 
 KCC_FILE = "questions_ms3.json"
 EVIDENCE = "benchmark/query_results/ms3_query_results.json"   # training/evidence.py
+MT_FILE = "questions_ms3_multiturn.json"
+MT_EVIDENCE = "benchmark/query_results/ms3_multiturn_query_results.json"
 WORD = re.compile(r"[a-z0-9]+")
 
 
 def norm(text: str) -> str:
     return " ".join(WORD.findall(text.lower()))
+
+
+def text_key(q: dict) -> str:
+    """What makes two items the same question: the text, and for a follow-up the conversation before it too
+    ("and for Rust?" after different first questions is a different question)."""
+    return norm(" ".join([t.get("question", "") for t in q.get("history") or []] + [q["question"]]))
 
 
 def example(system: str | None, turns: list[tuple[str, list[dict]]]) -> dict:
@@ -83,13 +96,16 @@ def definition_text(q: dict) -> str:
 
 
 def rows_text(columns: list[str], rows: list[list], n_rows: int) -> str:
-    """The rows block of agent.prompts.answer (same layout, same row limit)."""
-    from agent.prompts import MAX_PROMPT_ROWS
-    shown = rows[:MAX_PROMPT_ROWS]
-    out = "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(columns, r)) for r in shown) or "(no rows)"
-    if n_rows > len(shown):
-        out += f"\n... {n_rows - len(shown)} more rows"
-    return out
+    """The rows block of agent.prompts.answer (same layout, same row limit, same content filter)."""
+    from agent.prompts import format_rows
+    return format_rows(columns, rows, n_rows)
+
+
+def history_turns(q: dict) -> list:
+    """A multi-turn item's earlier turns as the agent's memory holds them (empty for a single-turn item)."""
+    from agent.memory import Turn
+    return [Turn(question=t["question"], behavior=t["behavior"], answer=t["answer"],
+                 definition=t.get("definition") or "") for t in q.get("history") or []]
 
 
 def answer_prompt(q: dict, ev: dict) -> str:
@@ -113,11 +129,12 @@ def answer_prompt(q: dict, ev: dict) -> str:
         # the agent's own function, so a single-query prompt is exactly what the agent sends; rows past the
         # stored ones are placeholders that the prompt only counts ("... N more rows")
         padded = x["rows"] + [[None] * len(x["columns"])] * (x["n_rows"] - len(x["rows"]))
-        return prompts.answer(q["question"], definition_text(q), x["sql"], x["columns"], padded, False, chunks, limits)
+        return prompts.answer(q["question"], definition_text(q), x["sql"], x["columns"], padded, False, chunks, limits,
+                              history=history_turns(q))
     blocks = [f"[{i}] {x['n_rows']} rows, columns: {', '.join(x['columns'])}\n"
               + rows_text(x["columns"], x["rows"], x["n_rows"]) for i, x in enumerate(sql_q, 1)]
     return prompts.ANSWER.format(
-        question=q["question"], definition=definition_text(q) or "(none stated)",
+        history=prompts.history_block(history_turns(q)), question=q["question"], definition=definition_text(q) or "(none stated)",
         sql="\n".join(f"[{i}] {x['sql']}" for i, x in enumerate(sql_q, 1)),
         n_rows=sum(x["n_rows"] for x in sql_q), truncated="", columns=f"{len(sql_q)} queries, each below",
         rows="\n".join(blocks), context=prompts.format_context(chunks),
@@ -154,7 +171,7 @@ def answer_examples(bench: dict, evidence: dict, split: dict, test_texts: set[st
             yield q["id"], where or "unassigned", None, b
         elif b not in ("answer", "partial"):
             yield q["id"], f"{b}: decided by the plan step, never reaches the answer step", None, b
-        elif norm(q["question"]) in test_texts:
+        elif text_key(q) in test_texts:
             yield q["id"], "same question text in test", None, b
         elif ev is None or not all(x["sha_ok"] for x in ev["queries"]):
             yield q["id"], "evidence result differs from the benchmark's hash", None, b
@@ -201,27 +218,39 @@ def sha256(path: Path) -> str:
 
 
 def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = None) -> dict:
+    from agent.content_filter import flagged
     record = root / "benchmark/questions"
     evidence = json.loads((root / EVIDENCE).read_text(encoding="utf-8"))
     test_texts = set()
     for path in record.glob("questions_*.json"):
         for q in json.loads(path.read_text(encoding="utf-8"))["questions"]:
             if split["assignments"].get(q["id"]) == "test":
-                test_texts.add(norm(q["question"]))
+                test_texts.add(text_key(q))
 
     sources = {"kaijie_cc": answer_examples(json.loads((record / KCC_FILE).read_text(encoding="utf-8")), evidence,
                                             split, test_texts)}
+    notes = []
+    if (record / MT_FILE).exists() and (root / MT_EVIDENCE).exists():
+        sources["kaijie_cc_multiturn"] = answer_examples(json.loads((record / MT_FILE).read_text(encoding="utf-8")),
+                                                         json.loads((root / MT_EVIDENCE).read_text(encoding="utf-8")),
+                                                         split, test_texts)
+    elif (record / MT_FILE).exists():
+        notes.append(f"{MT_FILE} left out: run `python -m training evidence --bench .../{MT_FILE}` first")
     files = {"sft": {"train": [], "validation": []}, "fc": {"train": [], "validation": []}}
     used, left_out = Counter(), []
-    behaviours = Counter()
+    behaviours, turns = Counter(), Counter()
     for name, gen in sources.items():
         for item_id, where, ex, behaviour in gen:
             if ex is None:
                 left_out.append({"source": name, "id": item_id, "reason": where})
                 continue
             check(ex)
+            if flagged(json.dumps(ex, ensure_ascii=False)):   # the prompt filter missed something: never tune on it
+                left_out.append({"source": name, "id": item_id, "reason": "sensitive text left after the content filter"})
+                continue
             files["sft"][where].append(ex)
             used[f"{name}/{where}"] += 1
+            turns[f"{where}/{'multi_turn' if 'Conversation so far' in ex['contents'][0]['parts'][0]['text'] else 'single_turn'}"] += 1
             behaviours[f"{where}/{behaviour}"] += 1
     if trajectories:
         rows = [json.loads(l) for l in trajectories.read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -230,6 +259,10 @@ def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = No
                 left_out.append({"source": "trajectories_v1", "id": item_id, "reason": where})
                 continue
             check(ex)
+            if flagged(json.dumps(ex, ensure_ascii=False)):
+                left_out.append({"source": "trajectories_v1", "id": item_id,
+                                 "reason": "sensitive text left after the content filter"})
+                continue
             files["fc"][where].append(ex)
             used[f"trajectories_v1/{where}"] += 1
 
@@ -248,6 +281,7 @@ def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = No
                 "examples_by_source": dict(sorted(used.items())), "behaviour_by_split": dict(sorted(behaviours.items())),
                 "left_out": left_out, "left_out_by_reason": dict(Counter(f"{x['source']}: {x['reason']}" for x in left_out)),
                 "evidence": {"file": EVIDENCE, "data_version": evidence["data_version"]},
+                "turns_by_split": dict(sorted(turns.items())), "notes": notes,
                 "format": "Vertex AI supervised tuning JSONL (contents, roles user/model): the agent's answer-step "
                           "prompt -> {\"answer\": ...}"}
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")

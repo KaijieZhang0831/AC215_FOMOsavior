@@ -10,7 +10,9 @@ cannot answer, it says so.
 
 Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 3 branch: `milestone3`
 (Milestone 2: `milestone2`)
-http://35.231.179.67:3000/fomosavior.html
+
+Live on Cloud Run: app https://fomo-frontend-ob5msenqia-ue.a.run.app · API
+https://fomo-agent-api-ob5msenqia-ue.a.run.app (schemas at `/docs`)
 
 ## What changed since Milestone 2
 
@@ -33,7 +35,8 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
 - **Monitoring (new).** Monitoring is organized in three layers: data quality (the corpus checks and the data
   version behind every answer), model performance (benchmark scores per model in W&B, with the limits of the LLM
   judge stated), and system health (one structured Cloud Logging entry per question with behaviour, latency per
-  step and errors, [`src/agent/agent/logs.py`](src/agent/agent/logs.py)). See [Monitoring](#monitoring).
+  step and errors, [`src/agent/agent/logs.py`](src/agent/agent/logs.py), and logs-based metrics and alert policies
+  on them kept as code in [`config/monitoring/`](config/monitoring/)). See [Monitoring](#monitoring).
 - **Agent changes.** The answer step can use a separate model (`LLM_ANSWER_MODEL`, for example the tuned endpoint)
   while planning and SQL stay on `gemini-3.8-flash`. `agent evaluate` can now score one split of the benchmark
   (`--split test`) and log the scores to W&B (`--wandb`, [`src/agent/agent/tracking.py`](src/agent/agent/tracking.py)).
@@ -47,9 +50,23 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
   ([`benchmark/questions/questions_ms3.json`](benchmark/questions/questions_ms3.json)) was added,
   with the results of its evidence queries in [`benchmark/query_results/`](benchmark/query_results/). A fixed
   train / validation / test split ([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json)) keeps the
-  questions we tune on apart from the questions we report scores on.
+  questions we tune on apart from the questions we report scores on. A second set of 150 multi-turn
+  conversations ([`benchmark/questions/questions_ms3_multiturn.json`](benchmark/questions/questions_ms3_multiturn.json))
+  grades follow-up questions, and the tuning data now holds both single-turn and follow-up examples
+  ([src/training/README.md](src/training/README.md#tuning-files-trainingbuild_sftpy)). The LLM judge gives half
+  credit for a rubric point made in part and reports a pass rate.
+- **Content filter.** Text that is sexual, about jailbreaks or uncensored models, or reads like a prompt injection
+  is withheld from every prompt ([`src/agent/agent/content_filter.py`](src/agent/agent/content_filter.py)), so
+  scraped READMEs cannot get the project's Gemini access suspended again.
 - **Docker Compose.** A `training` service runs the fine-tuning commands locally, and the credentials override
   ([`docker-compose.adc.example.yml`](docker-compose.adc.example.yml)) now also mounts your Google login into it.
+- **Retrieval service (new).** The vector store in [`src/rag`](src/rag/README.md#retrieval-service-milestone-3) can
+  now run as its own HTTP service (`rag serve`: `POST /retrieve`, `GET /health`), which is what the agent's
+  `FOMO_RETRIEVER=http` setting calls. `retrieve()` returns the document behind every chunk (title, link, repository)
+  and can filter by document type, repository and area. The service writes one structured log entry per request, and
+  [`scripts/deploy_rag.sh`](scripts/deploy_rag.sh) publishes the index and deploys it to Cloud Run as `fomo-rag-api`.
+  The rag suite went from 3 to 44 offline tests, including contract tests against the agent's own retrievers. It is
+  not deployed yet: the deployed agent still uses its keyword retriever (`FOMO_RETRIEVER=corpus`).
 
 ## Run it (one command)
 
@@ -57,7 +74,7 @@ Needs Docker with Compose v2 and a GitHub token. Google credentials are optional
 offline fake LLM, so the whole stack still comes up.
 
 ```bash
-git clone -b milestone2 <this repository> FOMOsavior && cd FOMOsavior
+git clone -b milestone3 <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env            # put GITHUB_TOKEN in it (git-ignored)
 SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on http://localhost:3000
 ./scripts/run_all.sh            # the real thing: every area in config/areas.yaml (first corpus pass 1-2 h)
@@ -189,7 +206,7 @@ all. Per-service details and the step-by-step login: [`docs/credentials.md`](doc
 ```bash
 # Compute Engine -> e2-medium, Debian 12, 30 GB; then on the VM:
 curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
-git clone -b milestone2 <this repository> FOMOsavior && cd FOMOsavior
+git clone -b milestone3 <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env && nano .env && SAMPLE=1 ./scripts/run_all.sh && ./scripts/corpus_up.sh   # 24 h daemon + dashboard
 docker compose ps                                                                               # screenshot -> slides_n_screenshots/vm/
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
@@ -320,12 +337,33 @@ gcloud logging read "$F" --limit 20                                   # latest r
 gcloud logging read "$F AND severity>=ERROR" --limit 20               # failures only
 gcloud logging read "$F AND jsonPayload.latency_ms>30000" --limit 20  # slow answers
 gcloud logging read "$F AND jsonPayload.behavior=\"refuse\"" --limit 20   # refusals (layer 2 signal)
-gcloud logging metrics create agent_ask_errors --description "agent-api requests that failed" \
-  --log-filter "$F AND severity>=ERROR"                               # a counter to chart or alert on
 ```
 
-Cloud Run's own metrics (requests, latency, instance count, memory) are on the service's Metrics tab. No alert
-policy is set up yet: the `agent_ask_errors` counter is what one would watch.
+**Metrics and alerts as code.** [`config/monitoring/`](config/monitoring/) holds two logs-based metrics built on
+these entries and two alert policies on them, applied by [`scripts/setup_monitoring.sh`](scripts/setup_monitoring.sh):
+
+| resource | what it watches |
+|---|---|
+| metric `fomo_agent_ask_errors` | failed `/ask` requests: entries with severity `ERROR` (degraded `WARNING` answers are not counted) |
+| metric `fomo_agent_ask_latency` | `latency_ms` of every request as a distribution, labelled by `behavior` (p50 / p95 / p99) |
+| alert `fomo-agent-api: failed /ask requests` | any failed request within 5 minutes |
+| alert `fomo-agent-api: slow /ask answers (p95 above 60 s)` | p95 latency above 60 s over 15 minutes |
+
+```bash
+scripts/setup_monitoring.sh plan     # the default; changes nothing: what apply would do, and each filter's matches
+scripts/setup_monitoring.sh apply    # create or update them in place (rerun after editing a file; never duplicated)
+scripts/setup_monitoring.sh status   # which of them exist
+```
+
+After `apply`, `status` lists all four; Monitoring → Metrics Explorer → `logging/user/fomo_agent_ask_latency` with
+the 95th percentile shows the latency, and Monitoring → Alerting shows the two policies and any incident. A
+logs-based metric counts only entries written after it exists. No notification channel is attached, so incidents
+show in the console only; `ALERT_CHANNELS=projects/<p>/notificationChannels/<id>` on `apply` adds one (e-mail,
+Slack). [`src/agent/tests/test_monitoring.py`](src/agent/tests/test_monitoring.py) runs the metric filters on the
+log lines the API really writes, so renaming a log field or changing a severity fails a test instead of silently
+emptying a metric.
+
+Cloud Run's own metrics (requests, latency, instance count, memory) are on the service's Metrics tab.
 
 ## Benchmark
 
@@ -356,8 +394,8 @@ answer text when `LLM_ANSWER_MODEL` points the agent at its endpoint (`GCP_ANSWE
 `python -m training split` freezes a train / validation / test split of every benchmark question
 ([`benchmark/splits/split_v1.json`](benchmark/splits/split_v1.json): the team's hand-made sets are always test;
 the 500-item agent-written set is split 70 / 10 / 20 by project, so no project is in both train and test).
-`python -m training build` writes the Vertex tuning JSONL from the train and validation splits (272 + 38
-examples, each one answer-step call of the agent: its answer prompt over the item's evidence results ->
+`python -m training build` writes the Vertex tuning JSONL from the train and validation splits (353 + 50
+examples, 94 of them follow-ups in a conversation; each one answer-step call of the agent: its answer prompt over the item's evidence results ->
 `{"answer": <reviewed reference answer>}`), and `python -m training tune` uploads them, runs the tuning job and
 logs it to Weights & Biases.
 
@@ -367,6 +405,11 @@ Both training and evaluation log to one W&B project (`$WANDB_PROJECT`, default `
 |---|---|---|
 | train | `uv run --project src/training python -m training tune` | hyperparameters, split version and data hashes, data artifact, job state, tuned model, loss curves from Vertex |
 | eval | `uv run --project src/agent --group tracking python -m agent evaluate --bench <file> --agent workflow --split test --wandb` | accuracy overall, per behaviour and per category; rubric coverage and red flags with `--judge`; one table row per question |
+
+The tune step also keeps its own record on disk, independent of W&B: `train.log` (every state change and curve
+value with its time), `events.jsonl` (the same as JSON), `curves.json` and `tuning_record.json`, in
+`data/training_runs/<run>/` and copied every minute to `gs://fomosavior-dvc-508704/training/<run>/logs/`. W&B gets
+the Vertex loss curves live (`vertex/*` against `vertex/step`) plus perplexity, epoch and the best validation loss.
 
 Report scores on `--split test` only: the train and validation questions are what the model was tuned on.
 `WANDB_API_KEY` logs in; `WANDB_MODE=offline` keeps a run on disk; `tune --dry-run` makes no GCP calls.
@@ -429,22 +472,23 @@ the tuned model's evaluation returned `403` on every question, so it is not scor
 ## Tests
 
 `cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`); every service has its own offline suite.
-CI (`.github/workflows/test.yml`) runs all three and validates the compose stack on every pull request.
+CI (`.github/workflows/test.yml`) runs the corpus, rag and agent suites and validates the compose stack on every pull
+request; the training suite runs locally: `uv run --project src/training --group dev --group pipeline pytest -q src/training/tests`.
 
-## Milestone 2 checklist
+## Milestone 3 checklist
 
-- [x] every component containerized (Dockerfile, uv pyproject, README, tests); one root compose; one-command pipeline
-- [x] data versioning: ledger + `data_version`, dated snapshots with hashes, DVC remote on GCS (`gs://fomosavior-dvc-508704`) pinned daily by the VM daemon
-- [x] evidence per container; RAG retrieval example; agent latency per step and plain-LLM comparison
-- [x] app skeleton: React frontend over `POST /ask`
-- [x] stack running on a GCP VM (`fomo-ms2`, us-east1-b): screenshots in `slides_n_screenshots/vm/`
-- [x] app screenshots in `slides_n_screenshots/frontend/`
-- [ ] slides PDF in `slides_n_screenshots/`
-- [ ] gold answers verified by hand on a frozen snapshot (`benchmark/questions/questions_ms2.json`, `questions_ms2_zun.json`)
+- [x] fine-tuning component [`src/training/`](src/training/README.md): split, tuning data (single-turn and follow-up), Vertex LoRA tuning, W&B logging
+- [x] Vertex AI pipeline (build data -> tune -> evaluate tuned model and two baselines): [`pipeline.py`](src/training/training/pipeline.py), [`scripts/run_pipeline.sh`](scripts/run_pipeline.sh)
+- [x] `agent-api` and `frontend` on Cloud Run ([Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3)); API documented and tested (`test_api.py`, `test_serving.py`)
+- [x] monitoring in three layers ([Monitoring](#monitoring)); Cloud Logging sample, health and `/ask` responses from the deployed service in [`docs/ms3_evidence/`](docs/ms3_evidence/)
+- [x] benchmark: 500 single-turn questions + 150 multi-turn conversations on a frozen data version, fixed split `split_v1`
+- [x] content filter on every prompt (serving, evaluation, tuning data)
+- [ ] completed pipeline run with the tuned model's scores; W&B run link and screenshot in `docs/ms3_evidence/`
+- [ ] screenshot of the deployed app answering a question in `docs/ms3_evidence/`
 
-Next: add forks, push / merged-PR events and PyPI downloads to the corpus so every metrics view is populated; RAG as
-a service with `repo_name` / `source_url` in results, chunk-size comparison; version the vector store with DVC too; MS3:
-learned refresh scheduler, Cloud Run jobs for the daily pipeline.
+Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.
+
+Next (MS4): learned refresh scheduler, Cloud Run jobs for the daily pipeline, a CI/CD workflow that redeploys on merge.
 
 ## Solution and technical architecture
 

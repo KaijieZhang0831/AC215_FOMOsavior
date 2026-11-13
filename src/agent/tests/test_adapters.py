@@ -274,7 +274,7 @@ def test_rubric_benchmark_scores_behavior_and_judge(con):
     assert {i["id"]: i["result_lenient"] for i in report["items"]} == got
     assert all(seen_today)  # as_of 2026-10-14 -> "today" is the day after
     assert report["items"][0]["judge"]["coverage"] == 0.5
-    assert report["rubric"]["area_hot"] == {"judged": 1, "failed": 0, "coverage": 0.5, "red_flags": 0}
+    assert report["rubric"]["area_hot"] == {"judged": 1, "failed": 0, "coverage": 0.5, "red_flags": 0, "passed": 0}
 
 
 def test_gold_agent_is_refused_on_a_rubric_benchmark(con):

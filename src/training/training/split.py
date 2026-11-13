@@ -3,7 +3,7 @@
 Rules (the reason for each is in src/training/README.md):
   - The team's hand-made sets (questions_ms2*.json, questions_monica_rag.json) are always test: they are
     the benchmark we report, so nothing in them may be trained on.
-  - Agent-written sets (questions_ms3.json) are split by *group*, not by question: questions
+  - Agent-written sets (questions_ms3.json, questions_ms3_multiturn.json) are split by *group*, not by question: questions
     about the same project (or, without one, the same area) share a group, and a group goes wholly to one
     split. Otherwise a question about project X in train would leak the answer to another question about
     X in test even when the wording differs.
@@ -29,8 +29,9 @@ AREA_IN_SQL = re.compile(r"area\s*(?:=|IN\s*\()\s*'([a-z0-9-]+)'", re.I)
 
 
 def group_of(q: dict) -> str:
-    """The project (or area) a question is about, from the literals in its evidence SQL."""
-    sql = " ".join(q.get("evidence_sql") or [])
+    """The project (or area) a question is about, from the literals in its evidence SQL (for a multi-turn item,
+    the SQL of every turn, so a conversation lands in the same split as single-turn questions on its topic)."""
+    sql = " ".join([*(q.get("evidence_sql") or []), *(s for t in q.get("history") or [] for s in t.get("evidence_sql") or [])])
     repos = sorted({r.lower() for r in REPO_IN_SQL.findall(sql)})
     if repos:
         return f"repo:{repos[0]}"

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from training import split as sp
 from training.build_sft import answer_prompt, build, check, missing_facts, norm
-from training.tune import console_url, job_config, new_series_points
+from training.tune import RunLog, console_url, job_config, new_series_points, with_derived
 
 ROOT = Path(__file__).resolve().parents[3]
 RECORD = ROOT / "benchmark/questions"
@@ -49,7 +49,10 @@ def test_built_files_are_valid_and_hold_no_test_question(tmp_path):
             assert prompt.startswith("TASK: answer") and set(json.loads(reply)) == {"answer"}
             question = prompt.split("Question: ", 1)[1].split("\nDefinition used: ")[0]
             assert norm(question) not in test_texts
-    assert manifest["examples_by_source"].keys() == {"kaijie_cc/train", "kaijie_cc/validation"}
+    assert manifest["examples_by_source"].keys() == {"kaijie_cc/train", "kaijie_cc/validation",
+                                                      "kaijie_cc_multiturn/train", "kaijie_cc_multiturn/validation"}
+    # both kinds of conversation reach the tuning files: users ask single questions and follow-ups
+    assert {k.split("/")[1] for k in manifest["turns_by_split"]} == {"single_turn", "multi_turn"}
 
 
 Q = {"id": "x", "question": "Which Rust databases lead?", "expected_behavior": "answer",
@@ -144,19 +147,119 @@ def test_pipeline_passes_the_image_to_every_step(tmp_path):
     assert {"name": "TRAINING_IMAGE", "value": "reg/training:abc123"} in envs
 
 
-def test_curves_are_read_from_the_jobs_metrics_file():
-    """Gemini 3.x tuning jobs have no Experiment; Vertex writes the curves to gcsMetricsUri (JSONL) instead."""
-    from training.tune import find_metrics_uri, new_series_points, parse_metrics_jsonl
-    job = {"name": "projects/1/locations/us/tuningJobs/2",
-           "tunedModel": {"model": "m"}, "supervisedTuningSpec": {"gcsMetricsUri": "gs://b/metrics.json"}}
-    assert find_metrics_uri(job) == "gs://b/metrics.json"
-    assert find_metrics_uri({"name": "x"}) is None
-    text = "\n".join([
-        '{"step":1,"wall_time_seconds":1,"metric_name":"/train_total_loss","value":1.57}',
-        '{"step":1,"wall_time_seconds":1,"metric_name":"/eval_total_loss","value":1.56}',
-        '{"step":2,"wall_time_seconds":2,"metric_name":"/train_total_loss","value":1.53}', ""])
-    curves = parse_metrics_jsonl(text)
-    assert curves == {"train_total_loss": [(1, 1.57), (2, 1.53)], "eval_total_loss": [(1, 1.56)]}
-    assert new_series_points(curves, set()) == [
-        {"vertex/step": 1, "vertex/eval_total_loss": 1.56, "vertex/train_total_loss": 1.57},
-        {"vertex/step": 2, "vertex/train_total_loss": 1.53}]
+def test_a_follow_up_prompt_carries_the_conversation_like_the_agents_session():
+    from agent import prompts
+    from agent.memory import Turn
+    from training.build_sft import text_key
+    hist = [{"question": "what's hot in mlops?", "behavior": "answer", "answer": "FreeToken leads.",
+             "definition": "stars_30d"}]
+    mt = {**Q, "question": "and for inference?", "history": hist}
+    sent = prompts.answer("and for inference?", "lead: stars_30d; window 2026-09-28 to 2026-10-28", ONE["sql"],
+                          ONE["columns"], ONE["rows"], False, [],
+                          history=[Turn("what's hot in mlops?", "answer", "FreeToken leads.", definition="stars_30d")])
+    assert answer_prompt(mt, {"queries": [ONE], "docs": []}) == sent
+    assert "Conversation so far" in sent and "Conversation so far" not in answer_prompt(Q, {"queries": [ONE], "docs": []})
+    # the same short follow-up after a different first question is a different question
+    assert text_key(mt) != text_key({**mt, "history": [{**hist[0], "question": "what's hot in rust?"}]})
+    assert text_key(Q) == norm(Q["question"])
+
+
+def test_a_conversation_is_grouped_by_the_sql_of_all_its_turns():
+    q = {"id": "kmt_1", "evidence_sql": ["... WHERE area='llm-inference'"],
+         "history": [{"evidence_sql": ["... WHERE repo_name = 'a/one'"]}]}
+    assert sp.group_of(q) == "repo:a/one"
+
+
+def test_curve_points_get_perplexity_epoch_and_best_validation_loss():
+    best = {}
+    p = with_derived({"vertex/step": 20, "vertex/train_total_loss": 1.0, "vertex/eval_total_loss": 2.0}, 10, best)
+    assert abs(p["vertex/train_total_perplexity"] - 2.71828) < 1e-4 and p["vertex/epoch"] == 2.0
+    assert p["vertex/best_eval_total_loss"] == 2.0
+    p = with_derived({"vertex/step": 30, "vertex/eval_total_loss": 2.5}, None, best)
+    assert p["vertex/best_eval_total_loss"] == 2.0 and "vertex/epoch" not in p
+
+
+def test_the_run_log_is_written_to_disk_as_it_happens(tmp_path):
+    log = RunLog(tmp_path / "run1")
+    log.line("started job")
+    log.event("curve_point", **{"vertex/step": 1, "vertex/train_total_loss": 0.5})
+    log.write("curves.json", {"train_total_loss": [[1, 0.5]]})
+    assert "started job" in (tmp_path / "run1/train.log").read_text(encoding="utf-8")
+    ev = [json.loads(l) for l in (tmp_path / "run1/events.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert ev[0]["event"] == "curve_point" and ev[0]["vertex/train_total_loss"] == 0.5
+    assert log.sync() is None   # no bucket: stays local
+
+
+def test_no_tuning_example_contains_text_the_content_filter_flags(tmp_path):
+    from agent.content_filter import flagged
+    s = json.loads((ROOT / "benchmark/splits/split_v1.json").read_text(encoding="utf-8"))
+    manifest = build(ROOT, s, tmp_path)
+    for f in tmp_path.glob("sft_*.jsonl"):
+        assert not any(flagged(l) for l in f.read_text(encoding="utf-8").splitlines())
+    assert not any("sensitive" in x["reason"] for x in manifest["left_out"])   # the prompt filter already caught all
+
+
+def test_curves_are_read_from_a_metrics_file_in_the_layouts_vertex_may_use():
+    from training.tune import curves_from_metrics
+    rows = [{"step": 1, "train_total_loss": "1.5", "time": 9}, {"step": 2, "train_total_loss": 1.2}]
+    assert curves_from_metrics(rows) == {"train_total_loss": [(1, 1.5), (2, 1.2)]}
+    nested = {"metrics": {"eval_total_loss": [{"step": 5, "value": 0.8}], "train_total_loss": [[5, 1.0]]}}
+    assert curves_from_metrics(nested) == {"eval_total_loss": [(5, 0.8)], "train_total_loss": [(5, 1.0)]}
+    clash = {"train": [{"step": 1, "loss": 1.0}], "eval": [{"step": 1, "loss": 2.0}]}
+    assert curves_from_metrics(clash) == {"train_loss": [(1, 1.0)], "eval_loss": [(1, 2.0)]}
+    assert curves_from_metrics({"note": "x", "n": 3}) == {}
+
+
+class _Run:
+    def __init__(self):
+        self.logged = []
+
+    def log(self, d):
+        self.logged.append(d)
+
+
+class _Job:
+    def __init__(self, uri, name="projects/p/locations/us/tuningJobs/1"):
+        self.experiment, self.gcs_metrics_uri, self.name = None, uri, name
+        self.tuning_data_stats = self.supervised_tuning_spec = None
+
+
+def test_the_tracker_logs_each_value_once_keeps_the_raw_file_and_waits_for_late_values(tmp_path, monkeypatch):
+    from training import tune
+    texts = iter([None, json.dumps([{"step": 1, "train_total_loss": 2.0}]),
+                  json.dumps([{"step": 1, "train_total_loss": 2.0}, {"step": 2, "train_total_loss": 1.0,
+                                                                     "eval_total_loss": 1.5}])])
+    current = {"t": None}
+
+    def fake_read(uri, project):
+        try:
+            current["t"] = next(texts)
+        except StopIteration:
+            pass
+        return current["t"]
+
+    monkeypatch.setattr(tune, "read_metrics_text", fake_read)
+    run, log = _Run(), RunLog(tmp_path / "r")
+    tr = tune.CurveTracker(run, log, None, 2)
+    job = _Job("gs://b/metrics.json")
+    assert tr.poll(job) == 0 and "not written yet" in (tmp_path / "r/train.log").read_text(encoding="utf-8")
+    assert tr.poll(job) == 1
+    client = type("C", (), {"tunings": type("T", (), {"get": staticmethod(lambda name: job)})()})()
+    tr.drain(client, job, wait_minutes=5, sleep=lambda s: None)   # the late step 2 arrives after the job ended
+    steps = [d["vertex/step"] for d in run.logged]
+    assert steps == [1, 2] and run.logged[1]["vertex/best_eval_total_loss"] == 1.5
+    assert "vertex/train_total_perplexity" in run.logged[0]
+    assert (tmp_path / "r/vertex_metrics.json").exists()
+    assert tr.summary()["curves_status"] == "ok" and tr.summary()["best/eval_total_loss"] == 1.5
+
+
+def test_the_tracker_says_loudly_when_a_job_has_no_curves(tmp_path, monkeypatch):
+    from training import tune
+    monkeypatch.setattr(tune, "read_metrics_text", lambda uri, project: '{"unknown": "layout"}')
+    run, log = _Run(), RunLog(tmp_path / "r")
+    tr = tune.CurveTracker(run, log, None, 2)
+    assert tr.poll(_Job("gs://b/metrics.json")) == 0
+    tr.save()
+    text = (tmp_path / "r/train.log").read_text(encoding="utf-8")
+    assert "WARNING curves" in text and "WARNING no loss curves" in text
+    assert tr.summary()["curves_status"] == "none" and (tmp_path / "r/vertex_metrics.json").exists()

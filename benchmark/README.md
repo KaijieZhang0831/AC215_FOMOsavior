@@ -12,15 +12,15 @@ These five files are the source of truth: edit them, not the generated files. `e
 
 | File | By | Items | Format | Scored by |
 |---|---|---|---|---|
-| `questions/questions_ms2.json` | Zihan (Nick) Su | 21 in 7 categories (ranking, activity, time-window comparison, cross-source, ambiguous → clarify, unanswerable → refuse, data break); 7 carry a `disabled` reason | gold SQL: `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result`, `compare`; clarify items list `interpretations` | `evaluate`: behavior, and for answer items the result rows against `expected_result` by value (column names and order ignored, floats to 2 decimals unless `compare` says otherwise) |
+| `questions/questions_ms2.json` | Zihan (Nick) Su | 21 in 7 categories (ranking, activity, time-window comparison, cross-source, ambiguous → clarify, unanswerable → refuse, data break); 10 carry a `disabled` reason | gold SQL: `gold_sql` over the metrics views the corpus exports (`src/corpus/corpus/metrics_schema.sql`), `metric_definition`, `expected_result`, `compare`; clarify items list `interpretations` | `evaluate`: behavior, and for answer items the result rows against `expected_result` by value (column names and order ignored, floats to 2 decimals unless `compare` says otherwise) |
 | `questions/questions_ms2_kaijie.json` | Kaijie Zhang | 43 broad "what is hot / what took off / is X still alive" questions in 10 categories | rubric: `reference_answer` (all 43), `must_address` (38), `red_flags`, `evidence_sql`, `window` (11) | `evaluate`: behavior; with `--judge` an LLM grades coverage of `must_address` and counts `red_flags` hit |
-| `questions/questions_ms2_ivy.json` | Yixuan (Ivy) Xin | 10 in 6 categories | rubric: `intent`, `must_address`, `red_flags`, `window`, `reference_answer` as a template with `[bracketed]` values | as above |
-| `questions/questions_ms2_zun.json` | Zun Cao | 10 (`zun_q01`–`zun_q10`) in 7 categories | rubric: `must_address`, `red_flags`, `window`, `reference_answer` as a template whose `[bracketed]` values its `evidence_sql` fills; a clarify item (`zun_q06`) with `interpretations`, a follow-up (`zun_q09` of `zun_q03`) | as above, once `snapshot_date` is set (it is null) |
+| `questions/questions_ms2_ivy.json` | Yixuan (Ivy) Xin | 10 in 6 categories | rubric: `intent`, `must_address`, `red_flags`, `window`, `evidence_sql`, `reference_answer` filled on fa1124 (values the snapshot lacks keep a `[not in fa1124 metrics db: ...]` marker) | as above |
+| `questions/questions_ms2_zun.json` | Zun Cao | 10 (`zun_q01`–`zun_q10`) in 7 categories | rubric: `must_address`, `red_flags`, `window`, `reference_answer` whose values its `evidence_sql` filled on fa1124; a clarify item (`zun_q06`) with `interpretations`, a follow-up (`zun_q09` of `zun_q03`) | as above |
 | `questions/questions_monica_rag.json` | Monica Liu | 5 RAG evidence questions (Ollama documents) | `expected_evidence` per question | Hit@3: `src/rag/scripts/evaluate_monica_rag.py` |
 | **Total** | | **89** (Nick 21, Kaijie 43, Ivy 10, Zun 10, Monica 5) | | |
 
 Zun's set also carries reference SQL: six items (`zun_q03`, `zun_q05`, `zun_q07`–`zun_q10`) and each interpretation
-of `zun_q06` have a `gold_sql` with its `metric_definition`, and their `expected_result` stays `TODO`. `evaluate`
+of `zun_q06` have a `gold_sql` with its `metric_definition`, and their `expected_result` was filled on fa1124 (unverified). `evaluate`
 scores a rubric file on behavior and the judge only, so it never runs or scores this SQL (`--agent gold` and
 `--fill-expected` refuse rubric files); the offline tests only check that it runs on a synthetic snapshot.
 
@@ -75,9 +75,9 @@ cd src/rag && uv run python scripts/evaluate_monica_rag.py --snapshot 2026-10-20
 
 | Set | Runs now | Still needed before a score counts |
 |---|---|---|
-| gold SQL (Nick) | yes | all 13 `expected_result` are `TODO`, so answer items come out `unlabeled`. The gold SQL still filters on the scaffold's two domain names (`rust-database`, `python-packaging`), which the corpus's 63 areas (`config/areas.yaml`) do not use, so on corpus data those queries return no rows until rewritten. The 6 disabled items wait for forks, pushes, merged PRs or PyPI downloads, which the corpus does not collect yet |
-| rubric (Kaijie, Ivy) | behavior; `--judge` with a real LLM | the reference answers come from an earlier snapshot (`snapshot_date` 2026-10-14), so the judge grades coverage and red flags, not exact numbers; Ivy's are still templates |
-| rubric (Zun) | no: `snapshot_date` is null and `evaluate` needs a date | a frozen full (63-area) snapshot, then `snapshot_date` and the windows set and the templates filled from `evidence_sql` (`status` says PENDING REAL-DATA VALIDATION) |
+| gold SQL (Nick) | yes, on fa1124 (`FOMO_DB_PATH=data/fomo.duckdb`) | the gold SQL was rewritten for the corpus's areas and windows ending 2026-10-27 and the 11 active `expected_result` were filled on fa1124 on 2026-11-06 (see the file's `revision_note` and each item's `revision`); two members still have to verify them. 10 items are disabled: 7 wait for forks, pushes, merged PRs, PyPI downloads or created_at, cmp_001 and cmp_003 need day-by-day stars before 2026-10-23 and Poetry, and ref_002 now has data (Go web frameworks are tracked), so its behavior is for Nick to decide |
+| rubric (Kaijie, Ivy) | behavior; `--judge` with a real LLM | Kaijie's reference answers come from an earlier snapshot (`snapshot_date` 2026-10-14), so the judge grades coverage and red flags, not exact numbers; Ivy's were filled on fa1124 on 2026-11-06 and await her check |
+| rubric (Zun) | yes, on fa1124 (`snapshot_date` 2026-10-28) | windows dated and the reference answers filled from `evidence_sql` on fa1124 on 2026-11-06; Zun and a second member still have to verify them |
 | RAG (Monica) | with a local Chroma index | – (retrieval only) |
 
 No question has two `verified_by` names yet (`verified` is false for all 89 rows of `questions/qa_pairs.jsonl`), and

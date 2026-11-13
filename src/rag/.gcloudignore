@@ -1,0 +1,10 @@
+# What `gcloud builds submit src/rag` leaves out (scripts/deploy_rag.sh): the image needs only
+# pyproject.toml, uv.lock, rag/ and knowledge/.
+.venv/
+.pytest_cache/
+__pycache__/
+tests/
+evidence/
+scripts/
+snapshots/
+vector_db/

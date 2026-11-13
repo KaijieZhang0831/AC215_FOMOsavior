@@ -1,0 +1,7 @@
+Operation "operations/acat.p2-122036269617-33052385-5a90-4cbf-8617-a033f48043d3" finished successfully.
+Created service account [fomo-pipeline].
+Service account email: fomo-pipeline@ac215-508704.iam.gserviceaccount.com
+Updated IAM policy for project [ac215-508704].
+Created version [1] of the secret [wandb-api-key].
+Updated IAM policy for secret [wandb-api-key].
+2026-11-06 19:20:11 setup done: service account fomo-pipeline@ac215-508704.iam.gserviceaccount.com, secret wandb-api-key

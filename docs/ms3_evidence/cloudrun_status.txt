@@ -1,0 +1,73 @@
+# Cloud Run status of FOMOsavior (Milestone 3): evidence
+# Collected 2026-11-12 23:27 UTC in project ac215-508704, region us-east1, with read-only commands (no deploy, no /ask, no LLM call).
+# Env values are shown only for non-secret config names; user emails are masked.
+
+## gcloud run services describe fomo-agent-api   (summary)
+service fomo-agent-api  url https://fomo-agent-api-ob5msenqia-ue.a.run.app
+  condition Ready=True   (since 2026-11-06T19:12:26.219096Z)
+  condition ConfigurationsReady=True   (since 2026-11-06T19:11:54.841924Z)
+  condition RoutesReady=True   (since 2026-11-06T19:12:26.186197Z)
+  latestReady fomo-agent-api-00002-2bd  latestCreated fomo-agent-api-00002-2bd
+  traffic [('fomo-agent-api-00002-2bd', 100, True)]
+  image us-east1-docker.pkg.dev/ac215-508704/fomo/agent:ca99ff4
+  args ['serve', '--host', '0.0.0.0']  resources {'cpu': '1', 'memory': '4Gi'}  ports [{'containerPort': 8080, 'name': 'http1'}]
+  serviceAccount fomo-agent-api@ac215-508704.iam.gserviceaccount.com  concurrency 20  timeout 300s
+  annotations maxScale=1, startup-cpu-boost=true, ingress=all, client-name=gcloud
+  env FOMO_LLM=vertex
+  env GCP_PROJECT=ac215-508704
+  env GCP_LOCATION=global
+  env LLM_MODEL=gemini-3.8-flash
+  env FOMO_RETRIEVER=corpus
+  env FOMO_DATA_BUCKET=gs://fomosavior-dvc-508704/serving
+  env FOMO_DB_PATH=/app/data/fomo.duckdb
+  env FOMO_CORPUS_DIR=/app/data
+  env FOMO_LOG_FORMAT=json
+  env FOMO_CORS_ORIGINS=https://fomo-frontend-ob5msenqia-ue.a.run.app
+
+## gcloud run services describe fomo-frontend   (summary)
+service fomo-frontend  url https://fomo-frontend-ob5msenqia-ue.a.run.app
+  condition Ready=True   (since 2026-11-06T19:11:49.914619Z)
+  condition ConfigurationsReady=True   (since 2026-11-06T19:11:45.676380Z)
+  condition RoutesReady=True   (since 2026-11-06T19:11:49.850213Z)
+  latestReady fomo-frontend-00001-84c  latestCreated fomo-frontend-00001-84c
+  traffic [('fomo-frontend-00001-84c', 100, True)]
+  image us-east1-docker.pkg.dev/ac215-508704/fomo/frontend:ca99ff4
+  args None  resources {'cpu': '1000m', 'memory': '256Mi'}  ports [{'containerPort': 80, 'name': 'http1'}]
+  serviceAccount 122036269617-compute@developer.gserviceaccount.com  concurrency 80  timeout 300s
+  annotations maxScale=2, startup-cpu-boost=true, ingress=all, client-name=gcloud
+
+## gcloud run revisions list --service fomo-agent-api
+NAME                      READY  CREATION_TIMESTAMP           IMAGE
+fomo-agent-api-00002-2bd  True   2026-11-06T19:11:54.196924Z  agent@sha256:013d4c30e87c28f1f71119405d5534505551e609d7396c8ece7a6bd18367d31c
+fomo-agent-api-00001-h4m  True   2026-11-06T19:10:22.039585Z  agent@sha256:013d4c30e87c28f1f71119405d5534505551e609d7396c8ece7a6bd18367d31c
+
+## gcloud run revisions list --service fomo-frontend
+NAME                     READY  CREATION_TIMESTAMP           IMAGE
+fomo-frontend-00001-84c  True   2026-11-06T19:11:43.689227Z  frontend@sha256:5137533946565d5d19890653b5b5089fbda727814533aaf86b49257c4d91524b
+
+## gcloud artifacts docker images list us-east1-docker.pkg.dev/ac215-508704/fomo --include-tags   (newest first; CREATE_TIME in US Eastern time, UTC-5)
+IMAGE     TAGS     CREATE_TIME
+training  e04eebb  2026-11-12T17:48:53
+training  ca99ff4  2026-11-06T14:21:25
+frontend  ca99ff4  2026-11-06T14:11:36
+agent     ca99ff4  2026-11-06T14:10:13
+
+## GET https://fomo-agent-api-ob5msenqia-ue.a.run.app/health   (captured 2026-11-12 23:13:58 UTC; no LLM call)
+{"status":"ok","llm":"vertex","model":"gemini-3.8-flash","retriever":"corpus","db":"/app/data/fomo.duckdb","db_exists":true}
+HTTP 200 in 0.18 s
+
+## GET https://fomo-frontend-ob5msenqia-ue.a.run.app/   (captured 2026-11-12 23:13 UTC)
+HTTP 200, 407 bytes; its bundle (/assets/index-*.js) calls https://fomo-agent-api-ob5msenqia-ue.a.run.app
+
+## ERROR (and above) log entries of both services, last 14 days
+2026-11-06T19:59:58.930519Z	fomo-agent-api	fomo-agent-api-00002-2bd	ERROR	ask session=<masked> behavior=error total_ms=2717 steps_ms={'retrieve': 150, 'schema': 306, 'plan': 2259} error="LLM call failed: ClientError: 403 PERMISSION_DENI
+
+## HTTP 5xx responses of both services, last 14 days
+(none)
+
+## Fine-tuned answer model
+LLM_ANSWER_MODEL is not set on fomo-agent-api (env above) and /health reports the model gemini-3.8-flash only,
+so every step, the answer included, uses the base model. Vertex AI tuning jobs and endpoints (location us):
+us tuningJobs: 1 tuning jobs, 0 endpoints
+  job 8951767376026664960 JOB_STATE_RUNNING base=gemini-3.5-flash name=fomo-sft-split_v1-72c0da6c created=2026-11-12T22:57:59 ended= endpoint=-
+us endpoints: 0 tuning jobs, 0 endpoints

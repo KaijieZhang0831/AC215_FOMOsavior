@@ -214,7 +214,7 @@ def test_fake_llm_covers_every_behavior(con, question, behavior):
 # ---------- evaluation ----------
 
 def test_workflow_agent_scores_100_with_an_oracle_llm(con, bench):
-    fill_expected(bench, con)
+    fill_expected(bench, con, overwrite=True)
     by_question = {q["question"]: q for q in bench["questions"]}
 
     def oracle(prompt):

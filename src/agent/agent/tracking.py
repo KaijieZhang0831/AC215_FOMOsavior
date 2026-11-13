@@ -6,7 +6,7 @@ project as the fine-tuning runs of src/training, so a tuned model's scores sit n
   config   benchmark file and version, agent (workflow / baseline / gold), LLM provider and model,
            split (e.g. test of split_v1), the data version of the database it ran on
   summary  accuracy overall, per expected behaviour (answer / partial / clarify / refuse) and per category;
-           for rubric benchmarks graded with --judge, coverage of must_address and red flags hit
+           for rubric benchmarks graded with --judge, coverage of must_address, pass rate and red flags hit
   table    one row per question: expected vs got, result, error
 
 Needs the optional dependency group: `uv run --group tracking python -m agent evaluate ... --wandb`.
@@ -41,6 +41,8 @@ def summarize(report: dict) -> dict:
             out["rubric/coverage"] = round(sum(v["coverage"] * v["judged"] for v in report["rubric"].values()
                                                if v["judged"]) / judged, 4)
             out["rubric/red_flags"] = sum(v["red_flags"] for v in report["rubric"].values())
+            # share of judged items with coverage >= rubric.PASS_COVERAGE and no red flag
+            out["rubric/pass_rate"] = round(sum(v.get("passed", 0) for v in report["rubric"].values()) / judged, 4)
     return {k: v for k, v in out.items() if v is not None}
 
 

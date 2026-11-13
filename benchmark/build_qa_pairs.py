@@ -21,7 +21,7 @@ scored with, so nothing a scorer needs is lost in the merge:
   snapshot_date the source file's snapshot_date
   metric_definition, must_address, red_flags, window, evidence_sql, expected_evidence, verified_by
                 copied from the source item (null when the item has none)
-  follow_up_of, interpretations, compare, expected_result
+  follow_up_of, interpretations, compare, expected_result, history, mt_pattern
                 appended only when the source item has them, with the value copied as is (an
                 expected_result of "TODO" stays "TODO"); scoring is unchanged
 """
@@ -41,9 +41,11 @@ SOURCES = [  # (file in benchmark/questions/, contributor), in output order
     ("questions_ms2_ivy.json", "Yixuan (Ivy) Xin"),
     ("questions_monica_rag.json", "Monica Liu"),
     ("questions_ms3.json", "Kaijie Zhang (kaijie-cc)"),   # agent-written, reviewed; see the file's status
+    ("questions_ms3_multiturn.json", "Kaijie Zhang (kaijie-cc)"),   # follow-ups; each row carries its history
 ]
 COPIED = ["metric_definition", "must_address", "red_flags", "window", "evidence_sql", "expected_evidence"]
-OPTIONAL = ["follow_up_of", "interpretations", "compare", "expected_result"]  # only when the item has them
+OPTIONAL = ["follow_up_of", "interpretations", "compare", "expected_result",
+            "history", "mt_pattern"]  # only when the item has them
 
 
 def scoring(q: dict) -> str:
@@ -73,6 +75,8 @@ def answer_note(q: dict) -> str | None:
 def rows() -> list[dict]:
     out = []
     for name, contributor in SOURCES:
+        if not (RECORD / name).exists():   # e.g. the multi-turn set before it is merged
+            continue
         bench = json.loads((RECORD / name).read_text(encoding="utf-8"))
         for q in bench["questions"]:
             verified_by = q.get("verified_by") or []

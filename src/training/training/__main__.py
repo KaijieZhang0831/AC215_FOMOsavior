@@ -28,9 +28,10 @@ def cmd_split(args) -> int:
 
 
 def cmd_evidence(args) -> int:
-    from .evidence import OUT, write
-    data = write(Path(args.bench), Path(args.snapshot), ROOT / OUT)
-    print(f"wrote {OUT}: {len(data['items'])} items; results that differ from the benchmark: {data['mismatched']}")
+    from .evidence import out_for, write
+    out = out_for(Path(args.bench))
+    data = write(Path(args.bench), Path(args.snapshot), ROOT / out)
+    print(f"wrote {out}: {len(data['items'])} items; results that differ from the benchmark: {data['mismatched']}")
     return 0
 
 
@@ -77,7 +78,8 @@ def main(argv=None) -> int:
     s.set_defaults(fn=cmd_split)
     v = sub.add_parser("evidence")
     v.add_argument("--snapshot", required=True, help="folder with the frozen fomo.duckdb and docs.duckdb")
-    v.add_argument("--bench", default=str(ROOT / "benchmark/questions/questions_ms3.json"))
+    v.add_argument("--bench", default=str(ROOT / "benchmark/questions/questions_ms3.json"),
+                   help="questions_ms3.json (default) or questions_ms3_multiturn.json; each has its own results file")
     v.set_defaults(fn=cmd_evidence)
     b = sub.add_parser("build")
     b.add_argument("--split", default=str(SPLIT_FILE))
@@ -96,10 +98,16 @@ def main(argv=None) -> int:
     t.add_argument("--name", help="tuned model display name and W&B run name (default from the data hash)")
     t.add_argument("--dry-run", action="store_true", help="no GCP calls; W&B in offline mode")
     t.add_argument("--endpoint-out", help="write the tuned model's endpoint to this file (pipeline output)")
+    t.add_argument("--log-dir", default=str(ROOT / "data/training_runs"),
+                   help="train.log, events.jsonl, curves and the job record of each run go to <log-dir>/<run>/")
     t.set_defaults(fn=cmd_tune)
-    c = sub.add_parser("curves", help="copy a tuning job's loss curves into an existing W&B run")
+    c = sub.add_parser("curves", help="a tuning job's loss curves into W&B: into an existing run, or live (--watch)")
     c.add_argument("--job", required=True, help="tuning job id or full name")
-    c.add_argument("--wandb-run", required=True, help="W&B run id (the last part of the run's URL)")
+    c.add_argument("--wandb-run", help="W&B run id (the last part of the run's URL) to copy the curves into")
+    c.add_argument("--watch", action="store_true",
+                   help="follow the running job: log new points every minute to a W&B run <tuned name>-loss")
+    c.add_argument("--epochs", type=int, default=0, help="for vertex/epoch if the job does not report it")
+    c.add_argument("--log-dir", default=str(ROOT / "data/training_runs"))
     c.add_argument("--location", default="us")
     c.set_defaults(fn=cmd_curves)
     e = sub.add_parser("evaluate")
