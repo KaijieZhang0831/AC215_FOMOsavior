@@ -1,0 +1,11 @@
+# Logs-based counter: agent-api /ask requests that failed. api.py logs every /ask with severity ERROR when the
+# agent failed (behavior "error": LLM credentials or quota, SQL that failed twice, the database missing) and
+# WARNING when it still answered in a degraded way, which this metric leaves out (request_level in api.py).
+# The metric is named after this file. scripts/setup_monitoring.sh applies it; src/agent/tests/test_monitoring.py
+# checks the filter against the log lines the API writes. Keep the filter on one line in single quotes.
+description: agent-api /ask requests that failed (request log entries with severity ERROR)
+filter: 'resource.type="cloud_run_revision" AND resource.labels.service_name="fomo-agent-api" AND jsonPayload.event="ask" AND severity>=ERROR'
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  unit: "1"

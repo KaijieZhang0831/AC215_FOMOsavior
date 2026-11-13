@@ -15,6 +15,12 @@ question ─► retrieve (RAG) ─► plan (LLM) ─► SQL guard + execute ─�
                      └──────────── short-term memory: last 5 turns per session ◄────────────────┘
 ```
 
+Both LLM steps see the session's earlier turns: the plan step to resolve a follow-up ("and for Rust?",
+"is the second one maintained?") into SQL, the answer step (`prompts.history_block`) to word the reply as a
+continuation. A first question gets no history block, so its prompt is the same as without memory.
+`questions_ms3_multiturn.json` grades follow-ups: `evaluate` puts each item's earlier turns into the
+session before asking the last question.
+
 `baseline.py` is the one-call comparison point from the proposal (no retrieval, checks or
 answer step); `workflow.py` is the agent. The benchmarks score both.
 
@@ -155,7 +161,7 @@ docker compose run --rm agent evaluate --agent workflow   # this agent
 
 # reference answers + must_address / red_flags (questions_ms2_kaijie.json), scored by
 # behavior; --judge also has the LLM grade each answer against the rubric (real LLM only)
-docker compose run --rm agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow --judge
+docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow --judge
 ```
 
 ## Fine-tuned answer model (Milestone 3)

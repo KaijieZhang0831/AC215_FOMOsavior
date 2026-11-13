@@ -4,6 +4,7 @@ Each prompt starts with a "TASK:" line so logs (and the fake LLM) can tell them 
 """
 from __future__ import annotations
 
+from .content_filter import clean_names, clean_row, clean_text
 from .contracts import Chunk
 from .memory import Turn
 
@@ -57,7 +58,7 @@ Error: {error}
 
 ANSWER = """TASK: answer
 Write the final answer to the user's question from the query result and context below.
-
+{history}
 Question: {question}
 Definition used: {definition}
 SQL: {sql}
@@ -82,40 +83,66 @@ MAX_PROMPT_ROWS = 30
 
 
 def format_context(chunks: list[Chunk]) -> str:
+    """The retrieved chunks, each through the content filter (content_filter.py)."""
     if not chunks:
         return "(none)"
-    return "\n".join(f"[{c.id}] ({c.source}{', ' + c.repo if c.repo else ''}) {c.text}" for c in chunks)
+    return "\n".join(f"[{clean_names(c.id)}] ({c.source}{', ' + clean_names(c.repo) if c.repo else ''}) "
+                     f"{clean_text(c.text, c.repo)}" for c in chunks)
+
+
+def format_rows(columns: list[str], rows: list[list], n_rows: int | None = None) -> str:
+    """The result rows of the answer prompt (first MAX_PROMPT_ROWS), each through the content filter.
+    n_rows: the full row count when `rows` holds only the first ones."""
+    n_rows = len(rows) if n_rows is None else n_rows
+    shown = rows[:MAX_PROMPT_ROWS]
+    out = "\n".join("- " + ", ".join(f"{clean_names(c)}={v}" for c, v in zip(columns, clean_row(columns, r)))
+                    for r in shown) or "(no rows)"
+    if n_rows > len(shown):
+        out += f"\n... {n_rows - len(shown)} more rows"
+    return out
 
 
 def format_history(turns: list[Turn]) -> str:
     if not turns:
         return "(this is the first question)"
-    lines = []
+    lines = []   # earlier answers can hold raw result rows (workflow.fallback_answer): filtered like everything else
     for t in turns:
-        lines.append(f"User: {t.question}")
-        lines.append(f"Assistant ({t.behavior}): {t.answer[:300]}")
+        lines.append(f"User: {clean_names(t.question)}")
+        lines.append(f"Assistant ({t.behavior}): {clean_names(t.answer[:300])}")
         if t.definition:
-            lines.append(f"  definition: {t.definition}")
+            lines.append(f"  definition: {clean_names(t.definition)}")
     return "\n".join(lines)
+
+
+def history_block(turns: list[Turn] | None) -> str:
+    """The answer prompt's view of the conversation: empty for a first question, so a single-turn prompt is
+    exactly what it was before follow-ups were supported (and the single-turn tuning data is unchanged)."""
+    if not turns:
+        return ""
+    return ("\nConversation so far (the question below is the user's next message in it: read it in this context, "
+            "keep the metric, window and projects it refers back to unless the user changes them, and do not "
+            "repeat what was already said):\n" + format_history(turns) + "\n")
 
 
 def plan(question: str, schema: str, start, end, today, chunks: list[Chunk], history: list[Turn]) -> str:
     return PLAN.format(schema=schema, start=start or "unknown", end=end or "unknown", today=today,
-                       context=format_context(chunks), history=format_history(history), question=question)
+                       context=format_context(chunks), history=format_history(history),
+                       question=clean_names(question))
 
 
 def retry(plan_prompt: str, sql: str, error: str) -> str:
-    return plan_prompt + RETRY.format(sql=sql, error=error)
+    # a DuckDB error can quote a database value (e.g. "could not convert string '<repo name>'")
+    return plan_prompt + RETRY.format(sql=clean_names(sql), error=clean_names(error))
 
 
 def answer(question: str, definition: str, sql: str, columns: list[str], rows: list[list],
-           truncated: bool, chunks: list[Chunk], limits: str = "") -> str:
-    shown = rows[:MAX_PROMPT_ROWS]
-    rows_s = "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(columns, r)) for r in shown) or "(no rows)"
-    if len(rows) > len(shown):
-        rows_s += f"\n... {len(rows) - len(shown)} more rows"
-    return ANSWER.format(question=question, definition=definition or "(none stated)", sql=sql or "(none)",
+           truncated: bool, chunks: list[Chunk], limits: str = "", history: list[Turn] | None = None) -> str:
+    """history: the session's earlier turns (memory.py); a follow-up is answered in their context."""
+    rows_s = format_rows(columns, rows)
+    return ANSWER.format(history=history_block(history), question=clean_names(question),
+                         definition=clean_names(definition) or "(none stated)", sql=clean_names(sql) or "(none)",
                          n_rows=len(rows), truncated=", truncated" if truncated else "",
-                         columns=", ".join(columns) or "(none)", rows=rows_s, context=format_context(chunks),
+                         columns=", ".join(clean_names(c) for c in columns) or "(none)", rows=rows_s,
+                         context=format_context(chunks),
                          limits=f"This is a partial answer. Say clearly what the data cannot tell: {limits}\n"
                          if limits else "")

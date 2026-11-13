@@ -1,0 +1,135 @@
+# Cloud Monitoring as code for agent-api (Milestone 3): evidence
+# Collected 2026-11-12 23:27 UTC in project ac215-508704 with read-only commands. No secret values; user emails are masked.
+# Config: config/monitoring/ of commit a70ef90 plus the duration fix committed with this file (60s in both alert policies).
+
+## How it was applied: scripts/setup_monitoring.sh apply
+2026-11-12 23:06 UTC  created the logs-based metrics fomo_agent_ask_errors and fomo_agent_ask_latency. Creating the
+                      first alert policy failed: INVALID_ARGUMENT "Conditions setting evaluation_missing_data must
+                      have a non-zero duration" (both policies had duration 0s); nothing else was created.
+fix                   duration 60s in both policies: Cloud Monitoring accepts evaluationMissingData only with a
+                      duration of at least 60 s. Regression test: src/agent/tests/test_monitoring.py::
+                      test_alert_conditions_use_a_duration_cloud_monitoring_accepts
+2026-11-12 23:25 UTC  apply again: both metrics updated in place (same content), both alert policies created
+
+## Checks before the second apply
+- src/agent/tests/test_monitoring.py: 10 passed (the new duration test fails on the old duration 0s)
+- every file parses as the official API message (google.cloud.logging_v2 LogMetric, monitoring_v3 AlertPolicy)
+- bash -n and shellcheck 0.11.0 on scripts/setup_monitoring.sh: no findings
+- the Monitoring API accepted both policies' filter and aggregation on the new metrics (timeSeries.list, read-only);
+  the same call with a percentile aligner on the INT64 counter was rejected, so the aggregation really is checked
+- the metric filters match real agent-api log entries (plan below): the failed request of 2026-11-06 19:59:58 UTC
+  (Gemini 403 PERMISSION_DENIED) for the error metric, the /ask requests for the latency metric
+
+## scripts/setup_monitoring.sh status
+2026-11-12 23:27:41 project ac215-508704
+2026-11-12 23:27:41 metric fomo_agent_ask_errors: present (Metrics Explorer: logging/user/fomo_agent_ask_errors)
+2026-11-12 23:27:41 metric fomo_agent_ask_latency: present (Metrics Explorer: logging/user/fomo_agent_ask_latency)
+2026-11-12 23:27:42 alert policy "fomo-agent-api: failed /ask requests": present, enabled=True (projects/ac215-508704/alertPolicies/18435835679117711628)
+2026-11-12 23:27:44 alert policy "fomo-agent-api: slow /ask answers (p95 above 60 s)": present, enabled=True (projects/ac215-508704/alertPolicies/4307107028017412555)
+
+## scripts/setup_monitoring.sh plan   (after apply every resource shows 'update': rerunning apply duplicates nothing)
+2026-11-12 23:27:48 project ac215-508704, service fomo-agent-api: https://fomo-agent-api-ob5msenqia-ue.a.run.app
+2026-11-12 23:27:50 metric fomo_agent_ask_errors: update (1 matching log entries in the last 7 days, counting at most 1000)
+    gcloud logging metrics update fomo_agent_ask_errors --config-from-file=config/monitoring/metrics/fomo_agent_ask_errors.yaml --project ac215-508704
+2026-11-12 23:27:51 metric fomo_agent_ask_latency: update (3 matching log entries in the last 7 days, counting at most 1000)
+    gcloud logging metrics update fomo_agent_ask_latency --config-from-file=config/monitoring/metrics/fomo_agent_ask_latency.yaml --project ac215-508704
+2026-11-12 23:27:52 alert policy "fomo-agent-api: failed /ask requests": update projects/ac215-508704/alertPolicies/18435835679117711628 (keeping its notification channels)
+    gcloud monitoring policies update projects/ac215-508704/alertPolicies/18435835679117711628 --policy-from-file=config/monitoring/policies/fomo_agent_ask_errors.yaml --project ac215-508704
+2026-11-12 23:27:52 alert policy "fomo-agent-api: slow /ask answers (p95 above 60 s)": update projects/ac215-508704/alertPolicies/4307107028017412555 (keeping its notification channels)
+    gcloud monitoring policies update projects/ac215-508704/alertPolicies/4307107028017412555 --policy-from-file=config/monitoring/policies/fomo_agent_ask_latency_p95.yaml --project ac215-508704
+2026-11-12 23:27:52 plan only: nothing was changed; scripts/setup_monitoring.sh apply makes these changes
+
+## gcloud monitoring policies list   (every alert policy in the project)
+NAME                                                      DISPLAY_NAME                                        ENABLED  MANAGED_BY
+projects/ac215-508704/alertPolicies/18435835679117711628  fomo-agent-api: failed /ask requests                True     setup_monitoring
+projects/ac215-508704/alertPolicies/4307107028017412555   fomo-agent-api: slow /ask answers (p95 above 60 s)  True     setup_monitoring
+
+## gcloud logging metrics describe fomo_agent_ask_errors
+createTime: '2026-11-12T23:06:14.110655642Z'
+description: agent-api /ask requests that failed (request log entries with severity
+  ERROR)
+filter: resource.type="cloud_run_revision" AND resource.labels.service_name="fomo-agent-api"
+  AND jsonPayload.event="ask" AND severity>=ERROR
+metricDescriptor:
+  metricKind: DELTA
+  type: logging.googleapis.com/user/fomo_agent_ask_errors
+  unit: '1'
+  valueType: INT64
+name: fomo_agent_ask_errors
+updateTime: '2026-11-12T23:25:18.209979080Z'
+
+## gcloud logging metrics describe fomo_agent_ask_latency
+bucketOptions:
+  exponentialBuckets:
+    growthFactor: 1.3
+    numFiniteBuckets: 32
+    scale: 100.0
+createTime: '2026-11-12T23:06:15.989010493Z'
+description: agent-api /ask latency in milliseconds (latency_ms of each request log
+  entry), by behavior
+filter: resource.type="cloud_run_revision" AND resource.labels.service_name="fomo-agent-api"
+  AND jsonPayload.event="ask"
+labelExtractors:
+  behavior: EXTRACT(jsonPayload.behavior)
+metricDescriptor:
+  labels:
+  - description: answer, partial, clarify, refuse or error
+    key: behavior
+  metricKind: DELTA
+  type: logging.googleapis.com/user/fomo_agent_ask_latency
+  unit: ms
+  valueType: DISTRIBUTION
+name: fomo_agent_ask_latency
+updateTime: '2026-11-12T23:25:20.210240893Z'
+valueExtractor: EXTRACT(jsonPayload.latency_ms)
+
+## gcloud monitoring policies describe projects/ac215-508704/alertPolicies/18435835679117711628   (creationRecord / mutationRecord left out: they name the account)
+combiner: OR
+conditions:
+- conditionThreshold:
+    aggregations:
+    - alignmentPeriod: 300s
+      crossSeriesReducer: REDUCE_SUM
+      perSeriesAligner: ALIGN_SUM
+    comparison: COMPARISON_GT
+    duration: 60s
+    evaluationMissingData: EVALUATION_MISSING_DATA_INACTIVE
+    filter: metric.type="logging.googleapis.com/user/fomo_agent_ask_errors" AND resource.type="cloud_run_revision"
+    trigger:
+      count: 1
+  displayName: failed /ask requests in 5 minutes > 0
+  name: projects/ac215-508704/alertPolicies/18435835679117711628/conditions/18435835679117710099
+displayName: 'fomo-agent-api: failed /ask requests'
+documentation:
+  mimeType: text/markdown
+enabled: true
+name: projects/ac215-508704/alertPolicies/18435835679117711628
+userLabels:
+  managed_by: setup_monitoring
+  service: fomo-agent-api
+
+## gcloud monitoring policies describe projects/ac215-508704/alertPolicies/4307107028017412555   (creationRecord / mutationRecord left out: they name the account)
+combiner: OR
+conditions:
+- conditionThreshold:
+    aggregations:
+    - alignmentPeriod: 900s
+      crossSeriesReducer: REDUCE_MAX
+      perSeriesAligner: ALIGN_PERCENTILE_95
+    comparison: COMPARISON_GT
+    duration: 60s
+    evaluationMissingData: EVALUATION_MISSING_DATA_INACTIVE
+    filter: metric.type="logging.googleapis.com/user/fomo_agent_ask_latency" AND resource.type="cloud_run_revision"
+    thresholdValue: 60000.0
+    trigger:
+      count: 1
+  displayName: p95 /ask latency over 15 minutes > 60 s
+  name: projects/ac215-508704/alertPolicies/4307107028017412555/conditions/4307107028017414134
+displayName: 'fomo-agent-api: slow /ask answers (p95 above 60 s)'
+documentation:
+  mimeType: text/markdown
+enabled: true
+name: projects/ac215-508704/alertPolicies/4307107028017412555
+userLabels:
+  managed_by: setup_monitoring
+  service: fomo-agent-api

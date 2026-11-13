@@ -69,7 +69,7 @@ def _client(provider: str, location: str | None = None):
 
 
 def complete(prompt: str, provider: str | None = None, json_mode: bool = True,
-             model: str | None = None, location: str | None = None) -> str:
+             model: str | None = None, location: str | None = None, minimal_thinking: bool = False) -> str:
     provider = provider or provider_name()
     if provider == "fake":
         from .fake_llm import complete as fake
@@ -87,7 +87,10 @@ def complete(prompt: str, provider: str | None = None, json_mode: bool = True,
             resp = client.models.generate_content(
                 model=model or model_name(provider),
                 contents=prompt,
-                config={"response_mime_type": "application/json"} if json_mode else {},
+                config={**({"response_mime_type": "application/json"} if json_mode else {}),
+                        # Vertex recommends MINIMAL thinking for tuned Gemini 3 models: tuning teaches the
+                        # answer directly, without the thinking steps
+                        **({"thinking_config": {"thinking_level": "MINIMAL"}} if minimal_thinking else {})},
             )
             return resp.text
         except errors.APIError as e:  # 429 quota, 503 overloaded, ...: these fail fast, so retry them
@@ -109,4 +112,5 @@ def get_answer_llm(provider: str | None = None) -> Callable[[str], str] | None:
     model = os.environ.get("LLM_ANSWER_MODEL")
     if provider == "fake" or not model:
         return None
-    return partial(complete, provider=provider, model=model, location=os.environ.get("GCP_ANSWER_LOCATION") or None)
+    return partial(complete, provider=provider, model=model, location=os.environ.get("GCP_ANSWER_LOCATION") or None,
+                   minimal_thinking="/endpoints/" in model)

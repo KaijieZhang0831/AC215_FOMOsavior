@@ -1,11 +1,15 @@
 """Freeze what the agent's answer step would see for each agent-written benchmark item.
 
     python -m training evidence --snapshot DIR     DIR holds fomo.duckdb and docs.duckdb (the frozen snapshot)
+    python -m training evidence --snapshot DIR --bench benchmark/questions/questions_ms3_multiturn.json
+
+Each benchmark file has its own results file (OUTS). For a multi-turn item only the last turn's queries are
+stored: the earlier turns reach the answer prompt as conversation text, not as result rows.
 
 The tuning examples (build_sft.py) use the agent's own answer prompt, which shows query results. Those come
 from re-running each item's evidence SQL on the snapshot the benchmark was written on (data version
 fa1124059b1db141, as_of 2026-10-28), and every result is checked against the item's evidence_result_sha, so a
-wrong snapshot cannot slip in. The results are stored in benchmark/evidence/ (committed, a few MB), so building
+wrong snapshot cannot slip in. The results are stored in benchmark/query_results/ (committed, a few MB), so building
 the tuning files later needs neither the 300 MB snapshot nor the bucket.
 
 Only answer and partial items are stored: clarify and refuse are decided by the plan step and never reach
@@ -22,7 +26,15 @@ from pathlib import Path
 
 MAX_ROWS = 30        # agent.prompts.MAX_PROMPT_ROWS: rows beyond this are only counted in the prompt
 DOC_CHARS = 4000     # start of each evidence document kept as context
-OUT = "benchmark/evidence/ms3_kaijie_cc_results.json"
+OUT = "benchmark/query_results/ms3_query_results.json"
+OUTS = {"questions_ms3.json": OUT,
+        "questions_ms3_multiturn.json": "benchmark/query_results/ms3_multiturn_query_results.json"}
+
+
+def out_for(bench_path: Path) -> str:
+    """Where the results of this benchmark file go (benchmark/query_results/<stem>_query_results.json otherwise)."""
+    name = Path(bench_path).name
+    return OUTS.get(name) or f"benchmark/query_results/{Path(name).stem.removeprefix('questions_')}_query_results.json"
 
 
 def plain(v):

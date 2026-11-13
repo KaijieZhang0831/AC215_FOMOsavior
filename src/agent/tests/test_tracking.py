@@ -34,3 +34,17 @@ def test_run_names_tell_the_answer_models_apart():
     assert answer_tag("gemini-3.8-flash") == "-answer-gemini-3.8-flash"     # as deployed
     assert answer_tag("gemini-2.5-flash") == "-answer-gemini-2.5-flash"     # untuned base
     assert answer_tag("projects/1/locations/us-central1/endpoints/456") == "-answer-endpoint-456"   # tuned
+
+
+def test_failed_judgments_and_agent_errors_are_counted_not_dropped():
+    from agent.rubric import summarize as rubric_summary
+    items = [{"category": "hot", "got": "answer", "judge": {"coverage": 0.5, "red_flags_hit": 0}},
+             {"category": "hot", "got": "error", "judge": {"error": "ClientError: 403"}},
+             {"category": "limits", "got": "error", "judge": {"error": "judge did not return JSON"}}]
+    r = rubric_summary(items)
+    assert r["hot"] == {"judged": 1, "failed": 1, "coverage": 0.5, "red_flags": 0, "passed": 0}
+    assert r["limits"]["coverage"] is None and r["limits"]["failed"] == 1
+    report = {"items": [{**it, "id": str(i), "expected": "answer", "result": "wrong"} for i, it in enumerate(items)],
+              "rubric": r}
+    s = summarize(report)
+    assert s["rubric/judge_failed"] == 2 and s["n_agent_errors"] == 2 and s["rubric/coverage"] == 0.5

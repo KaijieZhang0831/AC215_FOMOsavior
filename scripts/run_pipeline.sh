@@ -56,6 +56,7 @@ case "${1:-}" in
     gcloud artifacts docker images describe "$IMAGE" --project "$PROJECT" >/dev/null 2>&1 ||
       { echo "$IMAGE not found: run scripts/run_pipeline.sh build first"; exit 1; }
     GCP_PROJECT="$PROJECT" PIPELINE_SERVICE_ACCOUNT="$SA" PIPELINE_ROOT="$BUCKET/pipeline-root" \
+      TUNING_GCS_PREFIX="${TUNING_GCS_PREFIX:-$BUCKET/training}" FOMO_SERVING="${FOMO_SERVING:-$BUCKET/serving}" \
       WANDB_API_KEY_SECRET="projects/$PROJECT/secrets/$SECRET/versions/latest" \
       uv run --project src/training --group pipeline python -m training pipeline run --image "$IMAGE" "$@"
     ;;

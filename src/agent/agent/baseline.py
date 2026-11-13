@@ -14,6 +14,7 @@ from typing import Callable
 import duckdb
 
 from . import sqlguard
+from .content_filter import clean_names
 from .schema_context import data_window, describe
 
 PROMPT = """You answer questions about open-source projects by writing DuckDB SQL.
@@ -41,6 +42,7 @@ class Answer:
     columns: list[str] = field(default_factory=list)
     rows: list[tuple] = field(default_factory=list)
     error: str | None = None
+    definition: str = ""   # metric definition the agent stated (workflow agent)
 
 
 def answer(question: str, con: duckdb.DuckDBPyConnection,
@@ -49,7 +51,7 @@ def answer(question: str, con: duckdb.DuckDBPyConnection,
         from .llm import complete as llm
     start, end = data_window(con)
     prompt = PROMPT.format(schema=describe(con), start=start, end=end,
-                           today=today or date.today(), question=question)
+                           today=today or date.today(), question=clean_names(question))
     raw = llm(prompt)
     try:
         out = json.loads(raw)

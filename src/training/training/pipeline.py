@@ -38,7 +38,10 @@ def make_pipeline(image: str = IMAGE, project: str = PROJECT, secret: str = SECR
     from kfp import dsl
 
     env = {"GCP_PROJECT": project, "WANDB_API_KEY_SECRET": secret, "WANDB_PROJECT": "fomosavior",
-           "PYTHONUNBUFFERED": "1"}
+           "PYTHONUNBUFFERED": "1", "TRAINING_IMAGE": image}   # the tune step records which image (code) ran
+    # another project's bucket (set when compiling; the defaults are the team bucket)
+    env.update({k: os.environ[k] for k in ("TUNING_GCS_PREFIX", "FOMO_SERVING", "LLM_MODEL", "GCP_LOCATION")
+                if os.environ.get(k)})
 
     def with_env(task, display_name: str):
         for k, v in env.items():
@@ -67,8 +70,8 @@ def make_pipeline(image: str = IMAGE, project: str = PROJECT, secret: str = SECR
 
     @dsl.pipeline(name=NAME, description="FOMOsavior answer-step fine-tuning: build data, tune Gemini on "
                                          "Vertex AI, evaluate tuned vs base vs deployed on the test split")
-    def pipeline(base_model: str = "gemini-2.5-flash", epochs: int = 3, lr_multiplier: float = 1.0,
-                 adapter_size: int = 4, tuning_location: str = "us-central1"):
+    def pipeline(base_model: str = "gemini-3.5-flash", epochs: int = 3, lr_multiplier: float = 1.0,
+                 adapter_size: int = 4, tuning_location: str = "us"):
         data = with_env(build_data(), "build tuning data")
         tuned = with_env(tune(data=data.outputs["data"], base_model=base_model, epochs=epochs,
                               lr_multiplier=lr_multiplier, adapter_size=adapter_size,

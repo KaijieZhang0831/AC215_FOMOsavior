@@ -5,6 +5,8 @@ each question can be worked out in plain Python from those rules. Comparing it w
 gold SQL returns on the same database checks the SQL's logic (windows, joins, filters,
 grouping). test_agent.py fills expected_result from the gold SQL itself, so it can only show
 that the pipeline works. Disabled questions are checked too, so they are ready to re-enable.
+The windows are those of the fa1124 refresh (ending 2026-10-27); the synthetic data ends on
+2026-10-14, so window days after that have no rows. 30-day gains come from repo_trends.
 """
 from datetime import date
 
@@ -36,7 +38,9 @@ def pushes(rid, d): return int(rid not in ARCHIVED and d % (rid % 3 + 1) == 0)
 def prs_merged(rid, d): return int(rid in (1, 2, 3) and d % 7 == rid)
 def releases(rid, d): return int(rid in (1, 10) and d % 30 == 5)
 def downloads(rid, d): return 10000 * rid + d
-def total(f, rid, first, last): return sum(f(rid, d) for d in range(day(first), day(last) + 1))
+def total(f, rid, first, last): return sum(f(rid, d) for d in range(day(first), min(day(last), LAST) + 1))  # no data after LAST
+def stars30(rid): return 30 * growth(rid)   # repo_trends.stars_30d of a hot or seed row (fakes.py)
+RETAINED = {13}                            # old/deaddb: retained, its stars_30d is stale and excluded
 def hn_scores(rid, since, before, min_score=0): return [s for r, s, p in HN if r == rid and since <= p < before and s >= min_score]
 def top(rows, n, col=-1): return sorted(rows, key=lambda r: -r[col])[:n]
 
@@ -47,37 +51,43 @@ def monthly_prs(rid):
             for a, b in zip(starts, starts[1:])]
 
 
-def weekly_stars(rid):
-    return [(NAME[rid], w, sum(stars_new(rid, day("2026-08-20") + 7 * w + i) for i in range(7))) for w in range(8)]
+def weekly_stars(rid, first="2026-09-02"):
+    """8 weekly buckets from `first`; buckets after the last day of data have no rows."""
+    out = []
+    for w in range(8):
+        days = [day(first) + 7 * w + i for i in range(7) if day(first) + 7 * w + i <= LAST]
+        if days:
+            out.append((NAME[rid], w, sum(stars_new(rid, d) for d in days)))
+    return out
 
 
 # ---------- the answers, keyed by question id ("id#n" = its n-th interpretation) ----------
 
 EXPECTED = {
-    "rank_001": top([(NAME[r], total(stars_new, r, "2026-09-15", "2026-10-14")) for r in RUST], 5),
-    "rank_002": top([(NAME[r], total(forks_new, r, "2026-09-15", "2026-10-14")) for r in PY], 3),
+    "rank_001": top([(NAME[r], stars30(r)) for r in RUST if r not in RETAINED], 5),
+    "rank_002": top([(NAME[r], total(forks_new, r, "2026-09-28", "2026-10-27")) for r in PY], 3),
     "rank_003": top([(NAME[r], stars(r, LAST)) for r in RUST if CREATED[r] >= date(2026, 1, 1)], 5),
-    "act_001": [(NAME[r],) for r in RUST if total(pushes, r, "2026-07-17", "2026-10-14") == 0],
-    "act_002": [(NAME[r], total(releases, r, "2026-08-16", "2026-10-14")) for r in PY
-                if total(releases, r, "2026-08-16", "2026-10-14") >= 1],
+    "act_001": [(NAME[r],) for r in RUST if total(pushes, r, "2026-07-30", "2026-10-27") == 0],
+    "act_002": [(NAME[r], total(releases, r, "2026-08-29", "2026-10-27")) for r in PY
+                if total(releases, r, "2026-08-29", "2026-10-27") >= 1],
     "act_003": [(NAME[r],) for r in RUST if r in ARCHIVED],
     "cmp_001": [(NAME[r], total(stars_new, r, "2026-07-01", "2026-09-30")) for r in (1, 2)],
     "cmp_002": [row for r in (1, 3, 2) for row in monthly_prs(r)],
     "cmp_003": [row for r in (1, 2) for row in weekly_stars(r)],
-    "cross_001": [(NAME[r], max(hn_scores(r, "2026-09-15", "2026-10-15", 100)), total(stars_new, r, "2026-09-15", "2026-10-14"))
-                  for r in RUST if hn_scores(r, "2026-09-15", "2026-10-15", 100)],
+    "cross_001": [(NAME[r], max(hn_scores(r, "2026-09-28", "2026-10-28", 100)), stars30(r))
+                  for r in RUST if hn_scores(r, "2026-09-28", "2026-10-28", 100)],
     "cross_002": [(NAME[r], PACKAGE[r], total(downloads, r, "2026-09-01", "2026-09-30"),
                    total(stars_new, r, "2026-09-01", "2026-09-30")) for r in PY],
-    "cross_003": top([(NAME[r], sum(hn_scores(r, "2026-07-17", "2026-10-15")), total(stars_new, r, "2026-07-17", "2026-10-14"))
-                      for r in PY if hn_scores(r, "2026-07-17", "2026-10-15")], 1, col=1),
+    "cross_003": top([(NAME[r], sum(hn_scores(r, "2026-07-30", "2026-10-28")), stars30(r))
+                      for r in PY if hn_scores(r, "2026-07-30", "2026-10-28")], 1, col=1),
     "brk_003": [("2026-09", total(downloads, 1, "2026-09-01", "2026-09-30") / 30),
                 ("2026-10-01..14", total(downloads, 1, "2026-10-01", "2026-10-14") / 14)],
     "clar_001#0": top([(NAME[r], stars(r, LAST)) for r in PY], 1),
-    "clar_001#1": top([(PACKAGE[r], total(downloads, r, "2026-09-15", "2026-10-14")) for r in PY], 1),
+    "clar_001#1": top([(PACKAGE[r], total(downloads, r, "2026-09-28", "2026-10-27")) for r in PY], 1),
     "clar_002#0": top([(NAME[r], total(stars_new, r, "2026-09-01", "2026-09-30")) for r in RUST], 5),
-    "clar_002#1": top([(NAME[r], total(stars_new, r, "2026-09-15", "2026-10-14")) for r in RUST], 5),
-    "clar_003#0": [(NAME[r],) for r in RUST if r not in ARCHIVED and total(pushes, r, "2026-09-15", "2026-10-14") >= 1],
-    "clar_003#1": [(NAME[r],) for r in RUST if r not in ARCHIVED and total(releases, r, "2026-07-17", "2026-10-14") >= 1],
+    "clar_002#1": top([(NAME[r], stars30(r)) for r in RUST if r not in RETAINED], 5),
+    "clar_003#0": [(NAME[r],) for r in RUST if r not in ARCHIVED and total(pushes, r, "2026-09-28", "2026-10-27") >= 1],
+    "clar_003#1": [(NAME[r],) for r in RUST if r not in ARCHIVED and total(releases, r, "2026-07-30", "2026-10-27") >= 1],
 }
 
 

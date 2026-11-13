@@ -107,12 +107,13 @@ def test_unknown_provider_is_rejected():
 
 def test_answer_model_goes_to_its_own_endpoint_and_region(monkeypatch):
     seen = []
+    configs = []
 
     class Recording(ClosingClient):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
             seen.append(kwargs["location"])
-            self.models.generate_content = lambda **kw: seen.append(kw["model"]) or type("R", (), {"text": "{}"})()
+            self.models.generate_content = lambda **kw: (seen.append(kw["model"]), configs.append(kw["config"]))                 and type("R", (), {"text": "{}"})()
 
     monkeypatch.setattr(genai, "Client", Recording)
     monkeypatch.setenv("GCP_PROJECT", "p")
@@ -123,3 +124,5 @@ def test_answer_model_goes_to_its_own_endpoint_and_region(monkeypatch):
     llm.complete("hi")
     assert seen == ["us-central1", "projects/p/locations/us-central1/endpoints/1", "global", "gemini-3.8-flash"]
     assert llm.models_label().endswith("+ answer projects/p/locations/us-central1/endpoints/1")
+    # a tuned endpoint answers with MINIMAL thinking (Vertex's advice for tuned Gemini 3); the other steps keep the default
+    assert configs[0]["thinking_config"] == {"thinking_level": "MINIMAL"} and "thinking_config" not in configs[1]

@@ -1,0 +1,10 @@
+# The image needs only pyproject.toml, uv.lock, rag/ and knowledge/ (see Dockerfile). Without this file the
+# build context also carries the local virtualenv, vector store and snapshots (tens of MB each).
+.venv/
+.pytest_cache/
+**/__pycache__/
+tests/
+evidence/
+scripts/
+snapshots/
+vector_db/

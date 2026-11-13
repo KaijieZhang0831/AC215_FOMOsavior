@@ -4,9 +4,11 @@
   python -m agent evaluate                      score the baseline agent, per category
   python -m agent evaluate --agent workflow     score the full workflow (retrieval, retry, answer step)
   python -m agent evaluate --agent gold         sanity check: gold SQL as the "agent" (answer items -> 100%)
-  python -m agent evaluate --bench benchmark/record/questions_ms2_kaijie.json --agent workflow [--judge]
+  python -m agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow [--judge]
                                                 rubric benchmark, see rubric.py
   ... --split test                              only the questions benchmark/splits/split_v1.json puts in test
+  ... --bench benchmark/questions/questions_ms3_multiturn.json --agent workflow --judge
+                                                follow-ups: each item's earlier turns are put in the session first
                                                 (report on this after fine-tuning: train/validation were tuned on)
   ... --wandb                                   also log the scores to Weights & Biases (tracking.py)
   ... --report-out PATH                         also copy the report there (pipeline step output)
@@ -41,12 +43,13 @@ from pathlib import Path
 
 from . import rubric, sqlguard, workflow
 from .baseline import Answer, answer
+from .memory import SessionMemory, Turn
 from .llm import answer_model_name, get_answer_llm, get_llm, model_name, models_label, provider_name
 from .retrieval import get_retriever
 
 ANSWERING = workflow.ANSWERING
 
-BENCH = Path("benchmark/record/questions_ms2.json")
+BENCH = Path("benchmark/questions/questions_ms2.json")
 RESULTS = Path("benchmark/results")
 SPLITS = Path("benchmark/splits/split_v1.json")   # written by src/training (`python -m training split`)
 
@@ -204,13 +207,29 @@ def gold_agent(q: dict, con) -> Answer:
     return Answer("answer", q["gold_sql"], columns=res.columns, rows=res.rows)
 
 
+def seeded_memory(q: dict) -> tuple[SessionMemory | None, str | None]:
+    """For a multi-turn item (questions_ms3_multiturn.json), a session that already holds its earlier turns as
+    the benchmark wrote them, so every agent is graded on the same conversation; None for a single question."""
+    if not q.get("history"):
+        return None, None
+    memory, sid = SessionMemory(), f"bench-{q['id']}"
+    for t in q["history"]:
+        memory.add(sid, Turn(question=t["question"], behavior=t["behavior"], answer=t["answer"],
+                             definition=t.get("definition") or ""))
+    return memory, sid
+
+
 def workflow_agent(q: dict, con, llm, retriever, today: date) -> Answer:
-    """Run the workflow on one question (fresh session, no memory) and adapt it for scoring."""
+    """Run the workflow on one question (a fresh session, or one seeded with a multi-turn item's earlier turns)
+    and adapt it for scoring."""
+    memory, sid = seeded_memory(q)
     r = workflow.run(q["question"], con, llm=llm or get_llm(), retriever=retriever, today=today,
+                     memory=memory, session_id=sid,
                      model=models_label() if llm is None else "custom",
                      answer_llm=get_answer_llm() if llm is None else None)
     rows = [tuple(row) for row in r.table.rows] if r.table else []
-    return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error)
+    return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error,
+                  definition=r.definition or "")
 
 
 def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None, judge_llm=None) -> dict:
@@ -238,6 +257,15 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
         item = {"id": q["id"], "category": q["category"], "expected": q["expected_behavior"],
                 "got": a.behavior, "result": key, "sql": a.sql, "error": a.error,
                 "message": a.message, "n_rows": len(a.rows)}
+        if is_rubric:
+            # The agent is told to answer with a stated definition when one reading is clearly most
+            # reasonable (prompts.py), but the strict score accepts only a question back on clarify
+            # items. The lenient score also accepts an answer that states its definition; the strict
+            # score is unchanged. Both are reported (benchmark/audit/README.md, finding 1).
+            stated = (q["expected_behavior"] == "clarify" and a.behavior in ANSWERING
+                      and not a.error and bool(a.definition.strip()))
+            item["result_lenient"] = "correct" if (ok or stated) else key
+            item["definition"] = a.definition
         if is_rubric and judge_llm is not None:
             item["judge"] = rubric.judge(q, a.behavior, a.message, judge_llm)
         items.append(item)
@@ -245,6 +273,8 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
               "benchmark": bench.get("version"), "scoring": "behavior + rubric" if is_rubric else "result rows",
               "per_category": {c: dict(v) for c, v in per_cat.items()}, "items": items,
               "skipped": [{"id": q["id"], "reason": q["disabled"]} for q in bench["questions"] if q.get("disabled")]}
+    if is_rubric:
+        report["lenient"] = dict(Counter(it["result_lenient"] for it in items))
     if is_rubric and judge_llm is not None:
         report["rubric"] = rubric.summarize(items)
     return report
@@ -262,12 +292,19 @@ def print_report(report: dict) -> None:
     scored = tot["correct"] + tot["wrong"]
     print(f"{'TOTAL':<24}{tot['correct']:>8}{tot['wrong']:>7}{tot['unlabeled']:>11}"
           f"{(tot['correct'] / scored if scored else 0):>7.0%}")
+    if report.get("lenient"):
+        lc, lw = report["lenient"].get("correct", 0), report["lenient"].get("wrong", 0)
+        print(f"{'TOTAL (lenient clarify)':<24}{lc:>8}{lw:>7}{'':>11}{(lc / (lc + lw) if lc + lw else 0):>7.0%}")
     if report.get("skipped"):
         print(f"skipped {len(report['skipped'])} disabled: " + ", ".join(s["id"] for s in report["skipped"]))
     if report.get("rubric"):
-        print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'red flags':>11}")
+        print(f"\n{'rubric (judged)':<24}{'items':>8}{'coverage':>10}{'passed':>8}{'red flags':>11}{'judge failed':>14}")
         for c, v in report["rubric"].items():
-            print(f"{c:<24}{v['judged']:>8}{v['coverage']:>10.0%}{v['red_flags']:>11}")
+            cov = f"{v['coverage']:.0%}" if v["coverage"] is not None else "-"
+            print(f"{c:<24}{v['judged']:>8}{cov:>10}{v.get('passed', 0):>8}{v['red_flags']:>11}{v.get('failed', 0):>14}")
+    errors = sum(it.get("got") == "error" for it in report["items"])
+    if errors:
+        print(f"\n{errors} of {len(report['items'])} questions ended in an agent error (see each item's error)")
 
 
 def main(args) -> int:
@@ -301,6 +338,9 @@ def main(args) -> int:
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"{path.stem}_{args.agent}{f'_{split}' if split else ''}_{datetime.now():%Y%m%d_%H%M%S}.json"
     out.write_text(json.dumps(report, indent=2, default=str) + "\n")
+    if getattr(args, "report_out", None):   # pipeline step output (Vertex AI stores it as an artifact)
+        Path(args.report_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.report_out).write_text(out.read_text())
     print_report(report)
     print(f"\ndetails: {out}")
     if getattr(args, "wandb", False):

@@ -32,8 +32,8 @@ log = logging.getLogger("agent.api")
 
 def data_version(con: duckdb.DuckDBPyConnection) -> str | None:
     """The corpus data version the metrics database was exported from (None for databases without it)."""
-    try:
-        row = con.execute("SELECT data_version FROM export_meta LIMIT 1").fetchone()
+    try:   # the exporter (corpus metrics_db) names the column corpus_data_version
+        row = con.execute("SELECT corpus_data_version FROM export_meta ORDER BY exported_at DESC LIMIT 1").fetchone()
     except duckdb.Error:
         return None
     return row[0] if row else None

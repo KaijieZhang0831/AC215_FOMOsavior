@@ -72,12 +72,12 @@ def test_unknown_compare_rule_is_an_error_not_ignored(con):
 def test_all_gold_sql_runs_and_gold_agent_scores_100(con, bench):
     """The pipeline: fill expected results, score, skip disabled items. expected_result comes from
     the gold SQL itself here, so this cannot show the SQL is right; test_gold_sql.py does that."""
-    n = fill_expected(bench, con)
-    assert n == 13  # 19 gold SQL targets, minus 6 in disabled questions
+    n = fill_expected(bench, con, overwrite=True)  # the file holds fa1124 results; refill on synthetic data
+    assert n == 11  # 19 gold SQL targets, minus 8 in disabled questions
     report = evaluate(bench, con, agent="gold")
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong
-    assert len(report["skipped"]) == 7
+    assert len(report["skipped"]) == 10
     for q in bench["questions"]:  # disabled questions keep SQL that runs, for when their data is collected
         if q.get("disabled") and q.get("gold_sql"):
             sqlguard.run(con, q["gold_sql"])
@@ -99,9 +99,11 @@ def test_zun_rubric_benchmark_is_complete_and_its_evidence_sql_runs(con, bench_z
         if q["expected_behavior"] == "refuse":
             assert q["refusal"], q["id"]
         # gold_sql (and each clarify interpretation's) is a reference query only: evaluate scores a rubric
-        # file on behavior and the judge and never runs it, so its expected_result stays TODO until verified
+        # file on behavior and the judge and never runs it. Its expected_result is TODO until it is filled on
+        # the file's frozen snapshot (fa1124 since 2026-11-06), and verified_by stays empty until people check it
         refs = ([q] if "gold_sql" in q else []) + q.get("interpretations", [])
-        assert all(r["expected_result"] == "TODO" for r in refs), q["id"]
+        assert all(r["expected_result"] == "TODO" or (not pending and {"columns", "rows"} <= set(r["expected_result"]))
+                   for r in refs), q["id"]
         assert "gold_sql" not in q or q["metric_definition"], q["id"]
         # evidence_sql fills the [bracketed] template values; every query obeys the same rules
         for sql in q["evidence_sql"] + [r["gold_sql"] for r in refs]:
@@ -134,7 +136,7 @@ def test_zun_rubric_benchmark_scores_behavior(con, bench_zun):
 
 def test_benchmark_ids_are_unique_across_files():
     """Each file is evaluated on its own (--bench) and qa_pairs.jsonl merges them, so no id may repeat."""
-    ids = [q["id"] for p in sorted((ROOT / "benchmark/record").glob("questions_*.json"))
+    ids = [q["id"] for p in sorted((ROOT / "benchmark/questions").glob("questions_*.json"))
            for q in json.loads(p.read_text(encoding="utf-8"))["questions"]]
     assert len(ids) == len(set(ids)), sorted(i for i in set(ids) if ids.count(i) > 1)
 
@@ -143,17 +145,17 @@ def test_qa_pairs_jsonl_is_generated_from_every_question_file():
     spec = importlib.util.spec_from_file_location("build_qa_pairs", ROOT / "benchmark/build_qa_pairs.py")
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
-    files = sorted(p.name for p in (ROOT / "benchmark/record").glob("questions_*.json"))
+    files = sorted(p.name for p in (ROOT / "benchmark/questions").glob("questions_*.json"))
     assert sorted(name for name, _ in build.SOURCES) == files  # a new question file must be added to SOURCES
     text = build.render()
     assert build.OUT.read_text(encoding="utf-8").replace("\r\n", "\n") == text, \
-        "benchmark/record/qa_pairs.jsonl is stale: rerun benchmark/build_qa_pairs.py"
-    n = sum(len(json.loads((ROOT / "benchmark/record" / f).read_text(encoding="utf-8"))["questions"]) for f in files)
+        "benchmark/questions/qa_pairs.jsonl is stale: rerun benchmark/build_qa_pairs.py"
+    n = sum(len(json.loads((ROOT / "benchmark/questions" / f).read_text(encoding="utf-8"))["questions"]) for f in files)
     assert text.count("\n") == n
 
 
 def test_baseline_with_fake_llm(con, bench):
-    fill_expected(bench, con)
+    fill_expected(bench, con, overwrite=True)
     q = next(q for q in bench["questions"] if q["id"] == "rank_001")
 
     def fake_llm(prompt):
@@ -161,15 +163,30 @@ def test_baseline_with_fake_llm(con, bench):
         return json.dumps({"behavior": "answer", "sql": q["gold_sql"], "message": ""})
 
     a = answer(q["question"], con, llm=fake_llm, today=date(2026, 10, 15))
-    assert a.error is None and len(a.rows) == 4  # only 4 rust-database repos in the synthetic data
+    assert a.error is None and len(a.rows) == 3  # 3 rust-database repos on the synthetic hot list
 
     report = evaluate({**bench, "questions": [q]}, con, llm=fake_llm)
     assert report["per_category"]["ranking_growth"] == {"correct": 1}
 
 
 def test_baseline_unsafe_sql_is_wrong_not_crash(con, bench):
-    fill_expected(bench, con)
+    fill_expected(bench, con, overwrite=True)
     q = next(q for q in bench["questions"] if q["id"] == "rank_001")
     bad = lambda p: json.dumps({"behavior": "answer", "sql": "DROP TABLE repos"})
     report = evaluate({**bench, "questions": [q]}, con, llm=bad)
     assert report["items"][0]["result"] == "wrong" and "UnsafeSQL" in report["items"][0]["error"]
+
+
+def test_evaluate_writes_the_report_out_file_for_the_pipeline(con, tmp_path, monkeypatch):
+    import agent.evaluate as ev
+    from agent import __main__ as cli
+    bench = {"version": "t", "snapshot_date": "2026-10-15", "questions": [
+        {"id": "x", "category": "c", "question": "q", "expected_behavior": "answer", "gold_sql": "SELECT 1 AS n"}]}
+    fill_expected(bench, con)
+    path = tmp_path / "bench.json"
+    path.write_text(json.dumps(bench))
+    monkeypatch.setattr(ev.sqlguard, "connect_readonly", lambda *a, **k: con)
+    monkeypatch.setattr(ev, "RESULTS", tmp_path / "results")
+    out = tmp_path / "artifact" / "report"
+    assert cli.main(["evaluate", "--bench", str(path), "--agent", "gold", "--report-out", str(out)]) == 0
+    assert json.loads(out.read_text())["items"][0]["result"] == "correct"

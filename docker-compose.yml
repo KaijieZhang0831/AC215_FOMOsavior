@@ -6,6 +6,7 @@
 #   docker compose up -d agent-api frontend   serve what is already in data/: web app on http://localhost:3000
 #   docker compose run --rm corpus status     one corpus command (select | ingest | process | publish | check | metrics ...)
 #   docker compose run --rm rag query "..."   retrieve from the vector store built by rag-index
+#   docker compose --profile rag-api up -d rag-api   the same retrieval as an HTTP service on http://localhost:8001
 #   docker compose run --rm agent ask "..."   ask one question; `agent evaluate` scores the benchmark
 #   docker compose run --rm training build    fine-tuning: split | build | tune | evaluate | pipeline (src/training)
 #
@@ -65,6 +66,14 @@ services:
     command: ["index", "--input", "${FOMO_CORPUS_DIR:-/app/data}/docs.jsonl"]
     depends_on:
       verify: { condition: service_completed_successfully }
+
+  rag-api:                          # HTTP retrieval service over the vector store: POST /retrieve, GET /health.
+    <<: *rag                        # Not part of the default stack: docker compose --profile rag-api up -d rag-api
+    profiles: [rag-api]             # agent-api uses it with FOMO_RETRIEVER=http FOMO_RETRIEVER_URL=http://rag-api:8001
+    command: ["serve", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "${RAG_API_PORT:-8001}:8001"
+    restart: unless-stopped
 
   agent:
     <<: *agent

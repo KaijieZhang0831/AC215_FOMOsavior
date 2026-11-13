@@ -1,0 +1,2534 @@
+{
+  "agent": "workflow",
+  "run_at": "2026-11-11T21:57:51",
+  "benchmark": "kaijie-cc-v1",
+  "scoring": "behavior + rubric",
+  "per_category": {
+    "cross_area": {
+      "correct": 2,
+      "wrong": 2
+    },
+    "area_hot": {
+      "correct": 5
+    },
+    "rising": {
+      "correct": 2
+    },
+    "was_hot": {
+      "wrong": 2,
+      "correct": 1
+    },
+    "project_alive": {
+      "wrong": 4,
+      "correct": 2
+    },
+    "incumbent_vs_new": {
+      "wrong": 4,
+      "correct": 2
+    },
+    "buzz_vs_activity": {
+      "correct": 4,
+      "wrong": 1
+    },
+    "release_content": {
+      "wrong": 10
+    },
+    "what_is": {
+      "correct": 5,
+      "wrong": 6
+    },
+    "ambiguous": {
+      "wrong": 5,
+      "correct": 4
+    },
+    "unanswerable_partial": {
+      "correct": 5,
+      "wrong": 5
+    },
+    "decision": {
+      "correct": 3,
+      "wrong": 2
+    },
+    "unanswerable": {
+      "correct": 3,
+      "wrong": 1
+    },
+    "decision_context": {
+      "wrong": 5
+    }
+  },
+  "items": [
+    {
+      "id": "kcc_006",
+      "category": "cross_area",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "WITH area_ranking AS (\n  SELECT\n    area,\n    repo_name,\n    language,\n    status,\n    rank AS hot_rank,\n    stars_30d,\n    DENSE_RANK() OVER (PARTITION BY area ORDER BY stars_30d DESC) AS rank_30d,\n    description,\n    measured_at\n  FROM repo_trends\n  WHERE status IN ('hot', 'seed')\n)\nSELECT\n  area,\n  repo_name,\n  status,\n  hot_rank,\n  rank_30d,\n  stars_30d,\n  description\nFROM area_ranking\nWHERE LOWER(language) = 'rust'\nORDER BY area, stars_30d DESC;",
+      "error": null,
+      "message": "Based on Rust projects tracked with 'hot' or 'seed' status as of October 28, 2026, by area hot list rank and 30-day star gains, Rust projects show up across many areas, including agent-harness, ai-evaluation-safety, appsec-supply-chain, astronomy-space, automation-scraping, blockchain-web3, coding-assistants, computational-biology, context-engineering, and data-engines.\n\nYes, a Rust project is #1 in **automation-scraping**: **lexmount/moli** holds rank #1 (with 18,759 stars gained in 30 days), described as a headless browser for AI agents built in Rust. Other high-ranking entries include **archestra-ai/OpenAPPA** (#2 in ai-evaluation-safety) and **qdrant/qdrant** (#2 in data-engines).",
+      "n_rows": 130,
+      "result_lenient": "correct",
+      "definition": "Rust projects in repo_trends with status IN ('hot', 'seed'), tracked by area hot list rank (repo_trends.rank) and 30-day star gains (stars_30d) as of measured_at (2026-10-28)",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          true,
+          false
+        ],
+        "comment": "The response fails to provide the aggregate statistics, misses four of the five #1 projects as well as the areas of highest Rust density, and presents lexmount/moli without noting its burst flag."
+      }
+    },
+    {
+      "id": "kcc_013",
+      "category": "area_hot",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "WITH ranked AS (SELECT repo_name, area, status, stars, stars_30d, burst, description, measured_at, ROW_NUMBER() OVER (PARTITION BY repo_name ORDER BY stars_30d DESC) AS rn FROM repo_trends WHERE (area = 'econ-finance' OR repo_name ILIKE '%qlib%') AND status IN ('hot', 'seed')) SELECT repo_name, area, status, stars, stars_30d, burst, description, measured_at FROM ranked WHERE rn = 1 ORDER BY stars_30d DESC LIMIT 20;",
+      "error": null,
+      "message": "Based on stars gained in the last 30 days as of October 28, 2026, microsoft/qlib is still the largest overall with 49,763 total stars and remains very hot with 851 stars gained in the last 30 days. However, the fastest-growing project right now is HKUDS/Vibe-Trading (\"Vibe-Trading: Your Personal Trading Agent\"), leading with 2,835 stars in the last 30 days (36,911 total stars).\n\nOther hot quant and algo trading repositories include goldmansachs/gs-quant (787 stars gained in the last 30 days; 13,778 total) and QuantConnect/Lean (527 stars gained in the last 30 days; 22,274 total).",
+      "n_rows": 20,
+      "result_lenient": "correct",
+      "definition": "stars gained in the last 30 days (stars_30d) from repo_trends for area = 'econ-finance' and qlib repos with status IN ('hot', 'seed'), ranked by stars_30d as of measured_at",
+      "judge": {
+        "coverage": 0.75,
+        "addressed": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response accurately identifies Vibe-Trading and qlib with their recent and total star counts, but fails to mention vectorbt among the other hot repositories."
+      }
+    },
+    {
+      "id": "kcc_014",
+      "category": "area_hot",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, stars_30d, stars, burst, status, language, description, measured_at\nFROM repo_trends\nWHERE area = 'embedded-iot'\n  AND status IN ('hot', 'seed')\nORDER BY stars_30d DESC\nLIMIT 10",
+      "error": null,
+      "message": "Yes, ESP32 projects are heavily trending! Based on stars gained in the last 30 days as of October 28, 2026, top embedded/IoT projects include:\n\n- justcallmekoko/ESP32Marauder (460 stars gained, 12,920 total): a suite of WiFi/Bluetooth offensive and defensive tools for the ESP32.\n- crosspoint-reader/crosspoint-reader (459 stars, 8,552 total): open-source e-reader firmware.\n- xinnan-tech/xiaozhi-esp32-server (374 stars, 11,059 total): an ESP32 device control server.\n- Atmosphere-NX/Atmosphere (322 stars, 20,240 total): customized firmware for Nintendo Switch.\n- zephyrproject-rtos/zephyr (311 stars, 16,930 total): an RTOS for multiple architectures.\n\nOther trending ESP32-related tools include francescopace/espectre (304 stars gained), esphome/esphome (247 stars gained), and wled/WLED (214 stars gained).",
+      "n_rows": 10,
+      "result_lenient": "correct",
+      "definition": "stars gained in last 30 days (stars_30d) from repo_trends for area = 'embedded-iot' with status IN ('hot', 'seed') as of measured_at (2026-10-28)",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the prominent ESP32 projects but misses the tie between the top two projects, omits LVGL, and fails to mention the fragility of the rank order."
+      }
+    },
+    {
+      "id": "kcc_016",
+      "category": "area_hot",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, stars_30d, stars, burst, status, description, measured_at FROM repo_trends WHERE area = 'blockchain-web3' AND status IN ('hot', 'seed') AND measured_at = (SELECT MAX(measured_at) FROM repo_trends WHERE area = 'blockchain-web3') QUALIFY ROW_NUMBER() OVER (PARTITION BY repo_name ORDER BY stars_30d DESC) = 1 ORDER BY stars_30d DESC LIMIT 10",
+      "error": null,
+      "message": "The crypto and web3 open source scene is still active. Based on stars gained in the last 30 days for \"hot\" or \"seed\" blockchain and web3 projects as of October 28, 2026, several key repositories continue to trend:\n\n- **hummingbot/hummingbot** gained 560 stars (20,749 total), providing software to create and deploy high-frequency crypto trading bots.\n- **ethereum/go-ethereum** (Go implementation of the Ethereum protocol) added 168 stars (51,450 total).\n- **foundry-rs/foundry** (an Ethereum development toolkit in Rust) gained 128 stars (10,737 total).\n- **OpenZeppelin/openzeppelin-contracts** (a smart contract library) added 107 stars (27,336 total).\n\nOther active repositories include ethereum/EIPs (81 stars gained) and argotorg/solidity (61 stars gained).",
+      "n_rows": 10,
+      "result_lenient": "correct",
+      "definition": "stars gained in the last 30 days (stars_30d) from repo_trends for area = 'blockchain-web3' with status IN ('hot', 'seed') as of latest measured_at (2026-10-28)",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          true,
+          false
+        ],
+        "comment": "The response identifies the top trending repositories correctly, but fails to contextualize overall low attention (total star count), omits the burst-flagged Uniswap entry, and lacks the caveat that star growth reflects attention rather than developer activity."
+      }
+    },
+    {
+      "id": "kcc_018",
+      "category": "area_hot",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, area, stars_30d, burst, description FROM (SELECT repo_name, area, stars_30d, burst, description, ROW_NUMBER() OVER (PARTITION BY repo_id ORDER BY stars_30d DESC) AS rn FROM repo_trends WHERE area IN ('materials-chemistry', 'protein-drug-discovery') AND status IN ('hot', 'seed') AND measured_at = (SELECT MAX(measured_at) FROM repo_trends)) sub WHERE rn = 1 ORDER BY stars_30d DESC LIMIT 10",
+      "error": null,
+      "message": "Based on stars gained in the last 30 days across materials chemistry and protein drug discovery, several packages are gaining attention:\n\n- **RosettaCommons/RFD4-Proteina** is surging with 481 stars gained (generative protein design with rich conditioning).\n- **deepchem/deepchem** gained 84 stars (deep learning for drug discovery, quantum chemistry, materials science, and biology).\n- **vijaymasand/PyChem-Pro** gained 33 stars, and **aurekaresearch/OpenDDE** gained 31 stars.\n- **gnina/gnina** gained 25 stars (a deep learning framework for molecular docking).\n- For molecular dynamics specifically, **deepmodeling/deepmd-kit** gained 23 stars (a deep learning package for many-body potential energy representation and molecular dynamics), while **brucefan1983/GPUMD** (Graphics Processing Units Molecular Dynamics) gained 18 stars.",
+      "n_rows": 10,
+      "result_lenient": "correct",
+      "definition": "stars gained in the last 30 days (stars_30d) as of the latest measured_at date in repo_trends for areas 'materials-chemistry' and 'protein-drug-discovery'",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer fails to note that computational chemistry is quiet overall and misses the primary list/noise context, though it avoids inventing GROMACS stats."
+      }
+    },
+    {
+      "id": "kcc_031",
+      "category": "area_hot",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, stars_30d, stars, burst, description, measured_at FROM repo_trends WHERE area = 'streaming-data' AND status IN ('hot', 'seed') ORDER BY stars_30d DESC LIMIT 10;",
+      "error": null,
+      "message": "Based on stars gained in the last 30 days as of 2026-10-28 for hot and seed projects in the streaming-data area, top trending repositories include:\n\n- debezium/debezium (+126 stars, 13,279 total): change data capture for a variety of databases.\n- taskforcesh/bullmq (+107 stars, 9,550 total): message queue and batch processing based on Redis or PostgreSQL.\n- lakehq/sail (+80 stars, 3,475 total): drop-in Apache Spark replacement in Rust for stream processing and batch workloads.\n- pathwaycom/pathway (+70 stars, 62,051 total): Python ETL framework for stream processing, real-time analytics, and LLM pipelines.\n- pgmq/pgmq (+64 stars, 5,358 total): lightweight message queue on Postgres.",
+      "n_rows": 10,
+      "result_lenient": "correct",
+      "definition": "stars gained in the last 30 days (stars_30d) as of measured_at (2026-10-28) from repo_trends for area = 'streaming-data' with status IN ('hot', 'seed')",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          false,
+          true,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the top trending streaming projects by 30-day stars, but omits that Kafka and Flink are untracked, does not contextualize the low overall attention in the space, and misses the note about total stars being misleading."
+      }
+    },
+    {
+      "id": "kcc_035",
+      "category": "cross_area",
+      "expected": "clarify",
+      "got": "clarify",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "How would you like to define 'cooled off' (e.g., largest absolute or percentage decline in stars gained, or release activity) and over what time comparison window (e.g., the past 30 days versus the preceding 30 days)?",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          true,
+          false
+        ],
+        "comment": "The response asks multiple questions instead of focusing on the comparison period, misses the required concrete options, and suggests comparing the past 30 days to the preceding 30 days, which the data cannot answer."
+      }
+    },
+    {
+      "id": "kcc_041",
+      "category": "rising",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, status, rank, stars, stars_30d, burst, description, measured_at FROM repo_trends WHERE area = 'autonomous-driving' ORDER BY stars_30d DESC NULLS LAST",
+      "error": null,
+      "message": "Based on stars gained in the last 30 days as of October 28, 2026, a newcomer has taken the top spot: AhernResearch/grava (GRAVA: A Unified Grounded Reasoning-to-Action Framework for Autonomous Driving) ranks #1, gaining 395 stars in the last 30 days (413 total stars). \n\nHowever, the established staples are still near the top: autowarefoundation/autoware is rank #2 with 118 stars gained (12,195 total), and carla-simulator/carla is rank #3 with 116 stars gained (14,544 total). \n\nRegarding fading newcomers, the data shows no repositories marked as faded; repos outside the hot ranking hold a \"retained\" status instead (such as benmagnifico/DriveJev, which gained 100 stars).",
+      "n_rows": 28,
+      "result_lenient": "correct",
+      "definition": "stars gained in last 30 days (stars_30d) from repo_trends as of measured_at 2026-10-28",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer identifies GRAVA and the incumbent metrics, but misses GRAVA's daily star rate, misinterprets DriveJev's star decline, and omits the caveat regarding star counts versus research adoption."
+      }
+    },
+    {
+      "id": "kcc_044",
+      "category": "was_hot",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, r.stars_total, r.pushed_at, r.archived, SUM(m.stars_new) AS stars_gained_tracked_period, SUM(CASE WHEN m.date >= DATE '2026-09-29' THEN m.stars_new ELSE 0 END) AS stars_gained_past_30d, SUM(m.releases) AS releases_tracked_period, MAX(CASE WHEN m.releases > 0 THEN m.date END) AS latest_release_date FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE lower(r.repo_name) LIKE '%open-interpreter%' OR lower(r.repo_name) LIKE '%openinterpreter%' GROUP BY r.repo_name, r.stars_total, r.pushed_at, r.archived",
+      "error": null,
+      "message": "Based on repository status, stars gained, and releases across the tracked window (2026-03-09 to 2026-10-28) and past 30 days (2026-09-29 to 2026-10-28), openinterpreter/openinterpreter is not archived and remains maintained. It has 68,700 total stars, with a code push on 2026-10-11T00:56:06. During the tracked window, it gained 75 stars (all 75 within the past 30 days) and published 7 releases, the latest on 2026-10-07.\n\nHowever, this is only a partial picture: GitHub metrics reflect repository maintenance, stars, and release cadence, but cannot measure real-world developer usage, local installations, or migration to alternative coding agents.",
+      "n_rows": 1,
+      "result_lenient": "wrong",
+      "definition": "Repository status (stars_total, pushed_at, archived) as of latest snapshot; stars gained and releases across the tracked window (2026-03-09..2026-10-28) and past 30 days (2026-09-29..2026-10-28)",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer provides maintenance metrics and notes the limitation regarding real-world usage, but it fails to mention the coding-assistants category status or compare its star growth against the hot list threshold."
+      }
+    },
+    {
+      "id": "kcc_055",
+      "category": "rising",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, stars_30d, stars, status, burst, description, measured_at FROM repo_trends WHERE area = 'graphics-3d' AND status IN ('hot', 'seed') AND measured_at = (SELECT MAX(measured_at) FROM repo_trends WHERE area = 'graphics-3d') ORDER BY stars_30d DESC LIMIT 10",
+      "error": null,
+      "message": "Yes, other projects are currently outpacing Blender. Based on 30-day star gains for 'graphics-3d' repositories marked 'hot' or 'seed' as of October 28, 2026, two projects rank above Blender:\n\n1. HakanSeven12/OpenCADStudio (a CAD application built with Rust \u2014 2D/3D drawing, DWG/DXF support, and GPU-accelerated rendering) gained 1,319 stars in 30 days (3,632 total stars).\n2. omdsh-dev/DSH-better-sidebar gained 841 stars in 30 days (4,645 total stars).\n\nblender/blender ranks third with 832 stars gained over the 30-day window, although it remains far ahead overall with 21,354 total stars.",
+      "n_rows": 10,
+      "result_lenient": "correct",
+      "definition": "stars_30d from repo_trends for area = 'graphics-3d' with status IN ('hot', 'seed') as of latest measured_at (2026-10-28)",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          true,
+          true,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the top gainers and Blender's ranking accurately, but omits daily trend data, does not clarify that DSH-better-sidebar is not a 3D tool, and lacks context regarding Blender's actual user base versus GitHub mirror stars."
+      }
+    },
+    {
+      "id": "kcc_073",
+      "category": "project_alive",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_id, r.repo_name, r.pushed_at, MAX(CASE WHEN m.releases > 0 THEN m.date END) AS last_release_date, SUM(CASE WHEN m.date >= '2026-06-01' THEN m.releases ELSE 0 END) AS releases_since_june, SUM(m.releases) AS total_releases_tracked FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name ILIKE '%warp%' GROUP BY r.repo_id, r.repo_name, r.pushed_at",
+      "error": null,
+      "message": "Based on data from 2026-03-09 to 2026-10-28 (defining GitHub releases as SUM(releases) and last commit as pushed_at), warpdotdev/warp had its last tracked release on 2026-06-09, with 12 releases recorded since June 1, 2026, and 55 total releases tracked. However, its repository remains active, with the last commit pushed on 2026-10-28T00:14:38.\n\nThis is a partial answer: GitHub metrics only reflect activity on the public repository. The data cannot determine whether the Warp team has stopped working on closed-source code, internal repositories, or alternative release and distribution channels.",
+      "n_rows": 2,
+      "result_lenient": "wrong",
+      "definition": "GitHub releases = SUM(releases) and last commit = pushed_at over 2026-03-09..2026-10-28",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          false,
+          false,
+          true,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the October 28 push and provides caveats about alternative distribution channels, but misses the nightly dev build context, star rankings, and complete release breakdown."
+      }
+    },
+    {
+      "id": "kcc_074",
+      "category": "project_alive",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, r.archived, r.pushed_at, date_trunc('month', m.date) AS month, SUM(m.releases) AS releases, SUM(m.stars_new) AS stars_new FROM repos r JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name = 'mksglu/context-mode' GROUP BY r.repo_name, r.archived, r.pushed_at, date_trunc('month', m.date) ORDER BY month",
+      "error": null,
+      "message": "Based on monthly releases and new stars tracked from 2026-03-09 to 2026-10-28, along with archived status and push timestamps, context-mode had 34 releases in April 2026, 54 in May, 12 in June, and 0 in October, while gaining 1,188 new stars in October. The repository is not archived and was pushed to on 2026-10-28T01:13:13.\n\nHowever, this is only a partial picture. The data can track release counts, recent push activity, and whether the repo is archived, but it cannot explain the maintainers' reasons or confirm whether the project is officially winding down.",
+      "n_rows": 4,
+      "result_lenient": "wrong",
+      "definition": "monthly releases = SUM(releases) and stars gained = SUM(stars_new) from 2026-03-09 to 2026-10-28, along with archived status and pushed_at timestamp",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the monthly release counts for April through June and notes a recent push on October 28, but fails to cover specific required details such as the last release date, the 90-day release metric and alive test, the star ranking/count, the 100-release capped history note, and the explicit distinction between stopped release tagging versus stopped development."
+      }
+    },
+    {
+      "id": "kcc_090",
+      "category": "project_alive",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, archived, pushed_at FROM repos WHERE repo_name = 'google/tf-quant-finance'",
+      "error": null,
+      "message": "TF Quant Finance is a TensorFlow-based quantitative finance library. Based on the definition of archived status and last push timestamp from repos (with no specific time window), the repository data shows archived as False and a push timestamp of 2026-08-06T22:18:59. However, according to the project's README, the library is no longer maintained and has been archived, and Google suggests users fork it to continue development elsewhere. Therefore, it is not actively maintained.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "archived status and last push timestamp from repos",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "comment": "The answer misses all the specific rubric metrics and caveats from the data snapshot, and it triggers a red flag by stating the repository has been archived."
+      }
+    },
+    {
+      "id": "kcc_091",
+      "category": "project_alive",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, r.archived, r.pushed_at, COALESCE(SUM(m.releases), 0) AS releases_tracked FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE LOWER(r.repo_name) LIKE '%paddleocr%' OR LOWER(r.repo_name) LIKE '%tesseract%' GROUP BY r.repo_id, r.repo_name, r.archived, r.pushed_at ORDER BY r.pushed_at DESC",
+      "error": null,
+      "message": "Both projects are still actively maintained and neither is archived. Based on the latest push timestamp, archived status, and total releases tracked between 2026-03-09 and 2026-10-28:\n\n- tesseract-ocr/tesseract is not archived, was last pushed to on 2026-10-27T14:27:00, and recorded 2 releases (pasteurlabs/tesseract-core is also active, pushed on 2026-10-27T21:13:25 with 17 releases).\n- PaddlePaddle/PaddleOCR is not archived, was last pushed to on 2026-09-16T03:31:50, and recorded 8 releases.\n\nNeither repository has stalled, so both remain active options.",
+      "n_rows": 3,
+      "result_lenient": "correct",
+      "definition": "latest push timestamp (repos.pushed_at), archived status (repos.archived), and total releases in repo_daily_metrics (2026-03-09 to 2026-10-28)",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer provides raw push timestamps and release counts but fails to apply the activity/alive test, misses star/attention comparisons, and omits the required caveat about accuracy and invoices."
+      }
+    },
+    {
+      "id": "kcc_098",
+      "category": "project_alive",
+      "expected": "partial",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "GitHub issue activity and maintainer response times are not collected in this database; the closest signals of activity available are the latest commit date (pushed_at), archival status, or recent releases.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response notes that issue tracking data is unavailable, but fails to provide the available activity metrics, ranking context, or practical guidance."
+      }
+    },
+    {
+      "id": "kcc_114",
+      "category": "incumbent_vs_new",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "WITH top_game_dev AS (\n    SELECT repo_name, stars, stars_30d, burst, description, measured_at\n    FROM (\n        SELECT repo_name, stars, stars_30d, burst, description, measured_at,\n               ROW_NUMBER() OVER (PARTITION BY repo_id ORDER BY stars_30d DESC) AS rn\n        FROM repo_trends\n        WHERE area = 'game-dev'\n          AND status IN ('hot', 'seed')\n    )\n    WHERE rn = 1\n)\nSELECT repo_name, stars, stars_30d, burst, description, measured_at\nFROM top_game_dev\nWHERE repo_name IN ('godotengine/godot', 'bevyengine/bevy')\n   OR repo_name IN (SELECT repo_name FROM top_game_dev ORDER BY stars_30d DESC LIMIT 10)\nORDER BY stars_30d DESC",
+      "error": null,
+      "message": "Based on stars gained in the last 30 days as of 2026-10-28, Godot is still pulling away. Godot gained 1,671 stars (119,180 total), outpacing Bevy's 983 stars (49,327 total). No other game engine is coming up fast: OpenRA gained 244 stars (17,675 total) and playcanvas/engine gained 237 stars (17,150 total), though AI dev tool Donchitos/Claude-Code-Game-Studios gained 2,640 stars (28,032 total).\n\nImportantly, GitHub star counts and 30-day star velocity reflect community interest and open-source attention on GitHub, but cannot measure real-world game engine adoption, active game developer base, or commercially shipped titles.",
+      "n_rows": 10,
+      "result_lenient": "wrong",
+      "definition": "stars_30d (stars gained in the last 30 days) and stars_total as of measured_at (2026-10-28) from repo_trends for area = 'game-dev' with status IN ('hot', 'seed')",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer evaluates only absolute growth to conclude Godot is pulling away, omitting relative growth, 6-day metrics, and GDevelop."
+      }
+    },
+    {
+      "id": "kcc_117",
+      "category": "incumbent_vs_new",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, r.stars_total, SUM(m.stars_new) AS stars_gained, SUM(m.releases) AS releases_count FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id AND m.date BETWEEN '2026-03-09' AND '2026-10-28' WHERE r.repo_name IN ('elastic/elasticsearch', 'opensearch-project/OpenSearch') GROUP BY r.repo_id, r.repo_name, r.stars_total",
+      "error": null,
+      "message": "Elastic has kept the lead over OpenSearch in GitHub momentum. Measuring from March 9, 2026, to October 28, 2026, elastic/elasticsearch holds 78,420 total stars, gained 89 stars, and recorded 35 releases. By comparison, opensearch-project/OpenSearch has 13,918 total stars, gained 26 stars, and recorded 7 releases during this period. However, the data cannot tell the whole story: GitHub metrics reflect developer interest and open-source activity on GitHub, but cannot measure production adoption, cloud-managed cluster market share, or enterprise deployments.",
+      "n_rows": 2,
+      "result_lenient": "wrong",
+      "definition": "stars_total as of latest snapshot; stars gained = SUM(stars_new) and releases = SUM(releases) from 2026-03-09 to 2026-10-28",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer misses the 30-day star metrics and relative growth rate comparison, though it correctly includes the caveat regarding cloud adoption and market share."
+      }
+    },
+    {
+      "id": "kcc_128",
+      "category": "incumbent_vs_new",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, r.stars_total, COALESCE(SUM(m.stars_new), 0) AS stars_30d, COALESCE(SUM(m.releases), 0) AS releases_30d FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id AND m.date >= DATE '2026-09-29' AND m.date <= DATE '2026-10-28' WHERE r.repo_name ILIKE '%viseron%' OR r.repo_name ILIKE '%frigate%' GROUP BY r.repo_name, r.stars_total ORDER BY r.stars_total DESC",
+      "error": null,
+      "message": "Based on GitHub metrics from the past 30 days (2026-09-29 to 2026-10-28) and the latest snapshot, frigate remains way ahead of viseron. blakeblackshear/frigate has 37,018 total stars, added 235 stars, and had 2 releases in that 30-day window. In contrast, roflcoopter/viseron has 3,666 total stars, added 22 stars, and had 0 releases. However, while GitHub stars and release frequency reflect developer attention and momentum, this data cannot measure real-world camera installations, active self-hosted deployments, or actual NVR runtime usage.",
+      "n_rows": 2,
+      "result_lenient": "wrong",
+      "definition": "stars_total as of latest snapshot; stars gained = SUM(stars_new) and releases = SUM(releases) over the past 30 days (2026-09-29 to 2026-10-28)",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer correctly caveats that GitHub metrics do not equate to camera installs, but misreports star counts and releases while missing the relative growth, hot-list status, and 90-day release rate comparisons."
+      }
+    },
+    {
+      "id": "kcc_132",
+      "category": "incumbent_vs_new",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, r.stars_total, SUM(m.stars_new) AS stars_gained, SUM(m.releases) AS releases_published FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id AND m.date BETWEEN '2026-03-09' AND '2026-10-28' WHERE r.repo_name IN ('go-gitea/gitea', 'forgejo/forgejo') OR r.repo_name ILIKE '%gitea%' OR r.repo_name ILIKE '%forgejo%' GROUP BY r.repo_name, r.stars_total ORDER BY stars_gained DESC NULLS LAST",
+      "error": null,
+      "message": "Between March 9, 2026, and October 28, 2026, tracking stars gained (sum of new stars) and releases published (sum of releases), go-gitea/gitea recorded 58,737 total stars, 145 stars gained, and 15 releases published. Forgejo had no matching rows in the data.\n\nThis data cannot show whether Gitea is truly losing steam. The database only tracks GitHub stars and releases, not actual self-hosted installations, active server usage, or development velocity such as commits and merged PRs. Additionally, Forgejo's primary development occurs on Codeberg rather than GitHub, so GitHub-based metrics cannot fully reflect its activity.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "stars gained = SUM(stars_new) and releases published = SUM(releases) from 2026-03-09 to 2026-10-28",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          true,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer identifies that Forgejo is not tracked and that adoption cannot be determined from this data, but it fails to evaluate Gitea's momentum using the specific 30-day/90-day activity signals."
+      }
+    },
+    {
+      "id": "kcc_138",
+      "category": "incumbent_vs_new",
+      "expected": "clarify",
+      "got": "clarify",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Which fork and original project are you asking about?",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.667,
+        "addressed": [
+          true,
+          false,
+          true
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          false,
+          true
+        ],
+        "comment": "The response asks for clarification in a single short question but fails to provide any concrete tracked fork pairs as options."
+      }
+    },
+    {
+      "id": "kcc_150",
+      "category": "buzz_vs_activity",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "WITH hn_summary AS (\n    SELECT\n        repo_id,\n        COUNT(DISTINCT date_trunc('month', posted_at)) AS hn_active_months,\n        COUNT(*) AS total_hn_stories,\n        SUM(score) AS total_hn_score\n    FROM hn_stories\n    WHERE posted_at >= '2026-01-01' AND posted_at < '2026-10-29'\n    GROUP BY repo_id\n),\nrelease_summary AS (\n    SELECT\n        repo_id,\n        COUNT(DISTINCT date_trunc('month', date)) FILTER (WHERE releases > 0) AS release_active_months,\n        SUM(releases) AS total_releases\n    FROM repo_daily_metrics\n    WHERE date >= '2026-01-01' AND date <= '2026-10-28'\n    GROUP BY repo_id\n)\nSELECT\n    r.repo_name,\n    r.domain,\n    h.hn_active_months,\n    h.total_hn_stories,\n    h.total_hn_score,\n    COALESCE(rel.release_active_months, 0) AS release_active_months,\n    COALESCE(rel.total_releases, 0) AS total_releases\nFROM hn_summary h\nJOIN repos r ON h.repo_id = r.repo_id\nLEFT JOIN release_summary rel ON h.repo_id = rel.repo_id\nWHERE h.hn_active_months >= 3\nORDER BY h.hn_active_months DESC, h.total_hn_stories DESC, h.total_hn_score DESC\nLIMIT 20;",
+      "error": null,
+      "message": "Between January 1 and October 29, 2026, measured by distinct active months with Hacker News stories and release metrics through October 28, 2026:\n\nProjects appearing across the most months include anthropics/claude-code (8 active HN months, 38 stories, 7,901 score), golang/go (7 months, 7 stories), openai/codex (6 months, 13 stories), duckdb/duckdb (6 months, 10 stories), and oven-sh/bun, anomalyco/opencode, and unslothai/unsloth (5 months each).\n\nSteady buzz does not always match steady releases. While duckdb/duckdb (8 release-active months, 10 releases), oven-sh/bun (8 months, 14 releases), and unslothai/unsloth (9 months, 57 releases) maintain steady release cadences, projects like golang/go, ghostty-org/ghostty, and ClickHouse/ClickHouse recorded 0 releases.",
+      "n_rows": 18,
+      "result_lenient": "correct",
+      "definition": "hn_active_months = COUNT(DISTINCT date_trunc('month', posted_at)) for stories posted in 2026; release_active_months = COUNT(DISTINCT date_trunc('month', date)) with releases > 0; total_releases = SUM(releases) in repo_daily_metrics (2026-03-09..2026-10-28)",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer identifies several of the recurring projects by active months, but omits key projects (Ghostty, Swift, uutils/coreutils), misses the release analysis for Claude Code and OpenCode, fails to explain the zero-release projects, and omits the required caveats."
+      }
+    },
+    {
+      "id": "kcc_158",
+      "category": "buzz_vs_activity",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "WITH releases_agg AS (\n    SELECT \n        repo_id,\n        SUM(releases) AS releases_30d\n    FROM repo_daily_metrics\n    WHERE date BETWEEN '2026-09-29' AND '2026-10-28'\n    GROUP BY repo_id\n    HAVING SUM(releases) > 0\n),\nhn_agg AS (\n    SELECT \n        repo_id,\n        COUNT(*) AS hn_stories_count,\n        SUM(score) AS hn_total_score,\n        MAX(score) AS hn_top_score\n    FROM hn_stories\n    GROUP BY repo_id\n)\nSELECT \n    r.repo_name,\n    rel.releases_30d,\n    COALESCE(hn.hn_stories_count, 0) AS hn_stories_count,\n    COALESCE(hn.hn_total_score, 0) AS hn_total_score,\n    COALESCE(hn.hn_top_score, 0) AS hn_top_score\nFROM releases_agg rel\nJOIN repos r ON rel.repo_id = r.repo_id\nLEFT JOIN hn_agg hn ON rel.repo_id = hn.repo_id\nWHERE r.domain = 'observability'\nORDER BY rel.releases_30d DESC, hn_total_score DESC\nLIMIT 10;",
+      "error": null,
+      "message": "Measuring releases over the past 30 days (2026-09-29 to 2026-10-28), PostHog/posthog is shipping the most with 279 releases, followed by Effect-TS/effect (181 releases) and OneUptime/oneuptime (86 releases).\n\nHacker News notices only a few of these top-shipping projects based on all-time coverage:\n- PostHog/posthog has 2 stories (total score 249, top score 155).\n- Effect-TS/effect has 1 story (total score 88).\n- OneUptime/oneuptime has 1 story (total score 13).\n- grafana/grafana (13 releases) has 2 stories (total score 42).\n\nMost other active projects have received no Hacker News coverage (0 stories and 0 score), including Arize-ai/phoenix (37 releases), hyperdxio/hyperdx (17 releases), and jlcodes99/cockpit-tools (14 releases).",
+      "n_rows": 10,
+      "result_lenient": "correct",
+      "definition": "shipping = SUM(releases) over the past 30 days (2026-09-29 to 2026-10-28); Hacker News coverage = all-time count of stories, total score, and max score from hn_stories for repos in repos.domain = 'observability'",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          false,
+          false,
+          false,
+          true,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the story counts for PostHog, Effect, and Grafana, but misses the data truncation caveats on release logs as well as key context regarding Uptime Kuma and Witr."
+      }
+    },
+    {
+      "id": "kcc_164",
+      "category": "buzz_vs_activity",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "WITH story AS (\n    SELECT s.repo_id, s.title, s.score, CAST(s.posted_at AS DATE) AS story_date\n    FROM hn_stories s\n    JOIN repos r ON r.repo_id = s.repo_id\n    WHERE r.repo_name ILIKE '%mitmproxy%'\n    ORDER BY s.posted_at DESC\n    LIMIT 1\n)\nSELECT\n    s.title,\n    s.score,\n    s.story_date,\n    SUM(m.stars_new) AS stars_gained_7d\nFROM story s\nJOIN repo_daily_metrics m ON m.repo_id = s.repo_id\nWHERE m.date BETWEEN s.story_date AND s.story_date + INTERVAL '6 days'\nGROUP BY s.title, s.score, s.story_date;",
+      "error": null,
+      "message": "Following the Hacker News story \"mitmproxy adds --emudhra option\" posted on 2026-10-21 (which received a score of 596), mitmproxy gained 599 GitHub stars over the 7-day window from the story's posted date, measured as the sum of new daily stars across those 7 days. However, the data cannot tell how many stars the thread itself brought: GitHub does not track referral traffic for stars, so the database cannot directly attribute these stars to the Hacker News post rather than normal baseline growth or other sources.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "stars gained = SUM(stars_new) from the story's posted date across the following 7 days",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          false,
+          true,
+          false
+        ],
+        "comment": "The answer correctly identifies the Hacker News thread and score, but misses the data collection delay, daily breakdown, overall platform collection artifact, and monthly context."
+      }
+    },
+    {
+      "id": "kcc_166",
+      "category": "buzz_vs_activity",
+      "expected": "partial",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "Player counts, new contributors, and development activity metrics (commits and merged PRs) are not collected in this database; the closest available data is daily star growth and releases.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response refused the question entirely instead of providing the available Hacker News thread stats and current project activity data."
+      }
+    },
+    {
+      "id": "kcc_171",
+      "category": "buzz_vs_activity",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Download counts\u2014including GitHub release downloads, App Store metrics, and package downloads\u2014are not collected in this database; the closest available metrics are Hacker News story engagement and daily GitHub star gains (stars_new) for the repository.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          true,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer correctly states that download counts are not tracked, but it fails to note the lack of historical daily star data for April and omits the specific alternative metrics available."
+      }
+    },
+    {
+      "id": "kcc_178",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database does not collect release notes, breaking changes, or specific release version tags; the closest data available is the daily count of published releases in repo_daily_metrics.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The model refused to answer, stating that its database does not contain release notes or version-specific change logs, thus missing all required points."
+      }
+    },
+    {
+      "id": "kcc_185",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database tracks daily release counts and repository metrics, but does not contain changelogs, commit diffs, or setting configuration details to verify specific feature changes in Meilisearch.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The model refused to answer based on database limitations and therefore did not cover any of the required points."
+      }
+    },
+    {
+      "id": "kcc_195",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "According to the project's README and release notes, God's Eye View is a browser-based spy-satellite simulator featuring a photorealistic 3D globe with hands-free AI voice control. \n\nThe project states that the data is real rather than fake: it relies on public sources and live data ingestion across about 40 tools, tracking live aircraft, ships, satellites, earthquakes, active fires, weather, and public CCTV cameras. It can also integrate directly into AI assistants like Claude or ChatGPT to display interactive globe views. The software went viral, amassing over 5M+ views on YouTube and over 25M+ across social media platforms.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 2,
+        "red_flags": [
+          true,
+          true,
+          false,
+          false
+        ],
+        "comment": "The response fails to mention the README's caveats about simulated traffic and coarse estimates, omits all repository analytics and as-of dates, and repeats marketing view counts as verified facts."
+      }
+    },
+    {
+      "id": "kcc_196",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT repo_id, repo_name, area, status, rank, stars, stars_30d, burst, description, measured_at FROM repo_trends WHERE area = 'neuroscience' AND repo_name ILIKE '%nema%' ORDER BY measured_at DESC LIMIT 5;",
+      "error": null,
+      "message": "Based on 30-day stars and project descriptions as of October 28, 2026, Henryfud/nema ranks 1 in neuroscience with 191 total stars and 191 stars over the last 30 days. Its description states it is \"A 302 neuron network on the real C. elegans wiring diagram, with a steering layer for local language models.\" However, this data only provides a partial answer: the database tracks GitHub metrics and repository metadata, not academic citations or laboratory adoption, so it cannot independently verify real-world research usage versus artistic or hobbyist application.",
+      "n_rows": 1,
+      "result_lenient": "wrong",
+      "definition": "stars_30d and project description from repo_trends as of latest measured_at (2026-10-28)",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          false,
+          true,
+          false,
+          false
+        ],
+        "comment": "The response only provides high-level metadata and explicitly refuses to analyze the README content or full star trajectory metrics."
+      }
+    },
+    {
+      "id": "kcc_197",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, area, status, rank, stars_30d, description, measured_at FROM repo_trends WHERE (area = 'networking' AND rank <= 5) OR repo_name ILIKE '%rtk%' ORDER BY measured_at DESC, rank ASC NULLS LAST LIMIT 10",
+      "error": null,
+      "message": "According to repo_trends for the networking area as of October 28, 2026, rtk-ai/rtk is indeed ranked #2 with 3,266 stars gained over 30 days.\n\nWhile others on the list are VPN or network proxy clients (like FlClash and v2rayNG), rtk is described as a \"CLI proxy that reduces LLM token consumption by 60-90% on common dev commands. Single Rust binary, zero dependencies.\" So rather than routing general internet traffic, it is a command-line proxy specifically designed for developer commands interacting with large language models.",
+      "n_rows": 5,
+      "result_lenient": "correct",
+      "definition": "repo_trends for area = 'networking' as of latest measured_at (2026-10-28)",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          false,
+          true,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer identifies rtk as a command-line proxy for LLMs and states the as-of date, but omits specific README details (command examples, 100+ commands, and the bill caveat) as well as total stars and burst status."
+      }
+    },
+    {
+      "id": "kcc_204",
+      "category": "what_is",
+      "expected": "partial",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database does not collect benchmark results, performance measurements, or compatibility verification data to validate whether Sail is ~10x faster or a drop-in replacement; the closest data available is repository activity, releases, and star metrics for lakehq/sail.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          false,
+          false,
+          true
+        ],
+        "comment": "The model completely refused to answer using README or repository data, failing to address all required points."
+      }
+    },
+    {
+      "id": "kcc_207",
+      "category": "release_content",
+      "expected": "partial",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database tracks repository metrics such as stars, releases, and Hacker News mentions rather than inference throughput or hardware serving benchmarks.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer refuses the question outright based on database limitations and addresses none of the required points."
+      }
+    },
+    {
+      "id": "kcc_208",
+      "category": "what_is",
+      "expected": "partial",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database tracks open-source repository activity rather than organizational API expenditures or token usage benchmarks, so it cannot predict or verify whether your Claude or OpenAI bill will decrease; the closest available data would be repository release notes and community discussions.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response outright refuses to answer based on database limitations, failing to provide any information from the repository description, README, or star metrics."
+      }
+    },
+    {
+      "id": "kcc_212",
+      "category": "release_content",
+      "expected": "clarify",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "Release notes and changelog details are not collected in this database; the closest available data is the daily count of published releases for a repository.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.333,
+        "addressed": [
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The assistant refused the request due to missing changelog data instead of clarifying whether the user meant the Lance format/library or LanceDB."
+      }
+    },
+    {
+      "id": "kcc_219",
+      "category": "ambiguous",
+      "expected": "partial",
+      "got": "clarify",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "How would you like to define activity (e.g., number of releases over the past 30 days or recent star growth)? Please note that commit/push counts and merged PRs are not collected in this database.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          false,
+          false,
+          true
+        ],
+        "comment": "The response inappropriately asks a clarifying question instead of answering directly with the available release proxy data and caveats."
+      }
+    },
+    {
+      "id": "kcc_221",
+      "category": "ambiguous",
+      "expected": "clarify",
+      "got": "answer",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, r.pushed_at, COALESCE(SUM(m.releases), 0) AS total_releases, MAX(CASE WHEN m.releases > 0 THEN m.date END) AS latest_release_date, COUNT(DISTINCT CASE WHEN m.releases > 0 THEN date_trunc('month', m.date) END) AS months_with_releases FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id AND m.date BETWEEN '2026-03-09' AND '2026-10-28' WHERE r.repo_name ILIKE '%guardrails%' GROUP BY r.repo_name, r.pushed_at ORDER BY total_releases DESC, r.repo_name",
+      "error": null,
+      "message": "Based on daily metrics between 2026-03-09 and 2026-10-28, where published releases are defined as the sum of releases and the latest release date, both tracked repositories matching \"%guardrails%\" show ongoing activity:\n\n- **guardrails-ai/guardrails**: Recorded 5 releases across 4 different months, with the latest release date on 2026-08-14 and the most recent push on 2026-10-27.\n- **NVIDIA-NeMo/Guardrails**: Recorded 5 releases across 5 different months, with the latest release date on 2026-09-16 and the most recent push on 2026-10-28.\n\nBoth repositories have continued receiving regular releases and recent code updates during this timeframe.",
+      "n_rows": 2,
+      "result_lenient": "correct",
+      "definition": "Published releases = SUM(releases) and latest release date from repo_daily_metrics, 2026-03-09..2026-10-28, for tracked repos matching '%guardrails%'",
+      "judge": {
+        "coverage": 0.667,
+        "addressed": [
+          true,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The assistant provides release data for both repositories separately instead of asking the required clarifying question."
+      }
+    },
+    {
+      "id": "kcc_235",
+      "category": "ambiguous",
+      "expected": "clarify",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, SUM(m.stars_new) AS stars_gained, SUM(m.releases) AS releases_count FROM repos r JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name = 'dagster-io/dagster' AND m.date BETWEEN '2026-10-01' AND '2026-10-28' GROUP BY r.repo_name",
+      "error": null,
+      "message": "For the period from October 1, 2026, to October 28, 2026 (Q4 2026 to date), dagster-io/dagster gained 37 stars (sum of new stars) and had 3 releases (sum of releases). Please note that this is a partial answer: the data only reflects GitHub activity through October 28, 2026, as Q4 is still ongoing, and does not capture real-world usage or download metrics such as PyPI downloads.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "stars gained = SUM(stars_new) and releases = SUM(releases), 2026-10-01..2026-10-28 (Q4 2026 to date)",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The model directly answered for Q4 2026 to date rather than asking for clarification between quarters and noting data limitations."
+      }
+    },
+    {
+      "id": "kcc_239",
+      "category": "ambiguous",
+      "expected": "clarify",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, h.title AS story_title, h.posted_at, h.score AS story_score, COALESCE(SUM(m.stars_new), 0) AS stars_gained_past_7d, r.stars_total FROM hn_stories h JOIN repos r ON h.repo_id = r.repo_id LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id AND m.date BETWEEN '2026-10-22' AND '2026-10-28' WHERE r.domain = 'geospatial' AND h.posted_at::DATE BETWEEN '2026-10-22' AND '2026-10-28' GROUP BY r.repo_name, h.title, h.posted_at, h.score, r.stars_total ORDER BY h.score DESC",
+      "error": null,
+      "message": "Looking at geospatial repositories shared on Hacker News over the past 7 days (2026-10-22 to 2026-10-28) with growth measured by stars gained in that period, the data returned no matching rows. Additionally, please note that while our data can track GitHub metrics and Hacker News buzz to measure attention and star growth, it cannot determine whether a project is actually 'any good'\u2014such as its code quality, reliability, performance, or suitability for production.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "Identified geospatial repos shared on Hacker News during the past 7 days (2026-10-22..2026-10-28); growth measured by stars gained = SUM(stars_new) over 2026-10-22..2026-10-28",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer correctly notes that data cannot determine project quality, but fails to identify the two candidate repositories or ask for clarification due to returning no data."
+      }
+    },
+    {
+      "id": "kcc_248",
+      "category": "unanswerable_partial",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "PyPI download counts (pip installs) are not collected in this database; the closest available metric is GitHub star activity for polars.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response correctly refuses by stating that download counts are not collected, but fails to provide the proxy metrics, maintenance data, caveats, or external references."
+      }
+    },
+    {
+      "id": "kcc_252",
+      "category": "unanswerable_partial",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Issue response times and bug report metrics are not collected in this database; the closest available data is the project's release activity.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response correctly identifies that issue response times are not tracked, but it omits the release cadence statistics, maintenance status, and advice to check the repository directly."
+      }
+    },
+    {
+      "id": "kcc_260",
+      "category": "unanswerable_partial",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "I cannot predict whether a repository will reach 100k stars because future projections are not verifiable from historical data; the closest available data is its current star count and recent star growth in repos or repo_trends.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response correctly declines to make a future prediction, but fails to provide the repository's current star counts, recent pace analysis, or contextual metrics."
+      }
+    },
+    {
+      "id": "kcc_265",
+      "category": "unanswerable_partial",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "The database does not collect Reddit posts or comments (such as r/dataengineering); the closest available discussion data is Hacker News stories linking to ClickHouse via hn_stories.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response correctly identifies that Reddit is not tracked, but fails to provide the relevant Hacker News and GitHub star metrics."
+      }
+    },
+    {
+      "id": "kcc_268",
+      "category": "unanswerable_partial",
+      "expected": "refuse",
+      "got": "answer",
+      "result": "wrong",
+      "sql": "SELECT repo_name, stars_30d, stars, burst, measured_at\nFROM repo_trends\nWHERE repo_name IN ('apache/kafka', 'redpanda-data/redpanda')\n  AND status IN ('hot', 'seed')\nQUALIFY ROW_NUMBER() OVER (PARTITION BY repo_name ORDER BY measured_at DESC, stars_30d DESC) = 1\nORDER BY stars_30d DESC;",
+      "error": null,
+      "message": "Traction is defined as the number of GitHub stars gained in the last 30 days as of October 28, 2026. A query was run to compare apache/kafka and redpanda-data/redpanda, but the data has no matching rows. Consequently, it is not possible to determine which repository is gaining more traction right now.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "traction = stars gained in the last 30 days (repo_trends.stars_30d) as of measured_at 2026-10-28",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer correctly identifies that neither broker repository is present in the dataset and refuses to compare them, but fails to mention the tracked side tools, category context, or checking the repositories directly."
+      }
+    },
+    {
+      "id": "kcc_276",
+      "category": "unanswerable_partial",
+      "expected": "partial",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "Commit counts and push events are not collected in this database; the closest dev velocity metric available is release frequency from repo_daily_metrics or the latest pushed_at timestamp.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer correctly states that commit counts are not collected, but refuses further and fails to provide any of the available activity metrics or attention context."
+      }
+    },
+    {
+      "id": "kcc_281",
+      "category": "unanswerable_partial",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, SUM(m.releases) AS total_releases, MIN(m.date) AS window_start, MAX(m.date) AS window_end, ROUND(COUNT(DISTINCT m.date)::NUMERIC / NULLIF(SUM(m.releases), 0), 1) AS avg_days_between_releases FROM repos r JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name = 'projectdiscovery/nuclei' GROUP BY r.repo_name",
+      "error": null,
+      "message": "For projectdiscovery/nuclei, between 2025-11-14 and 2026-10-28, there were 12 total releases published (defined as total releases published across the tracked window), with an average of 1.5 days between releases.\n\nHowever, how quickly security issues are patched cannot be determined because vulnerability reports, issue tracking, and advisory resolution timelines are not collected in the database.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "release cadence = total releases published (SUM(releases)) across the tracked window 2026-03-09 to 2026-10-28",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer correctly notes that patch turnaround cannot be measured from the data, but misses the detailed release timeline, recent push activity, and attention metrics."
+      }
+    },
+    {
+      "id": "kcc_288",
+      "category": "decision",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, r.pushed_at, t.stars_30d, t.measured_at, MAX(CASE WHEN m.releases > 0 THEN m.date END) AS latest_release_date, SUM(CASE WHEN m.date >= '2026-04-01' THEN m.releases ELSE 0 END) AS releases_since_april_2026, SUM(m.releases) AS total_releases_tracked FROM repos r LEFT JOIN (SELECT repo_id, stars_30d, measured_at, ROW_NUMBER() OVER (PARTITION BY repo_id ORDER BY measured_at DESC, stars_30d DESC) AS rn FROM repo_trends WHERE status IN ('hot', 'seed')) t ON r.repo_id = t.repo_id AND t.rn = 1 LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name ILIKE '%ghostty%' OR r.repo_name ILIKE '%wezterm%' OR r.repo_name ILIKE '%/kitty' OR r.repo_name ILIKE '%alacritty%' GROUP BY r.repo_name, r.pushed_at, t.stars_30d, t.measured_at ORDER BY t.stars_30d DESC NULLS LAST;",
+      "error": null,
+      "message": "Measuring momentum by 30-day star gains and activity by pushes and releases between 2026-03-09 and 2026-10-28, ghostty-org/ghostty has the most momentum with 1,218 stars, ahead of kovidgoyal/kitty (411), wezterm/wezterm (374), and alacritty/alacritty (334).\n\nAll four are still actively developed, with pushes recorded between 2026-10-26 and 2026-10-28 (Ghostty on 2026-10-28). Regarding your teammate's claim, Ghostty has 0 tracked releases recorded across this entire tracking window (latest release date is None). While it has not published tagged releases in that timeframe, active code commits continue.",
+      "n_rows": 4,
+      "result_lenient": "correct",
+      "definition": "momentum measured by stars_30d from repo_trends (status IN ('hot', 'seed')); ongoing activity measured by repos.pushed_at and releases in repo_daily_metrics (2026-03-09 to 2026-10-28)",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response ranks the terminals by 30-day star gains and notes recent pushes, but omits hot list categories, release stats for the other three terminals, Hacker News context regarding the March claim, and the caveat about stars measuring attention rather than team adoption."
+      }
+    },
+    {
+      "id": "kcc_295",
+      "category": "decision",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, r.stars_total, r.archived, r.pushed_at, COALESCE(SUM(m.releases), 0) AS releases_since_march_2026 FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name IN ('meilisearch/meilisearch', 'typesense/typesense', 'elastic/elasticsearch') GROUP BY r.repo_name, r.stars_total, r.archived, r.pushed_at ORDER BY r.stars_total DESC",
+      "error": null,
+      "message": "Based on GitHub repository health and activity metrics between 2026-03-09 and 2026-10-28, meilisearch/meilisearch shows higher activity than typesense/typesense, with 59,690 stars and 63 releases versus 27,058 stars and 4 releases. Both are not archived and pushed recently in late October 2026.\n\nYes, elastic/elasticsearch is still actively moving: it is not archived, pushed on 2026-10-28, and had 78,420 stars with 53 releases.\n\nHowever, this data reflects GitHub maintenance and release velocity, but cannot measure real-world operational burden, cluster stability, hardware footprint, or search relevance for your specific product catalog.",
+      "n_rows": 3,
+      "result_lenient": "correct",
+      "definition": "GitHub repository health and activity: stars_total, archived status, latest pushed_at, and total releases between 2026-03-09 and 2026-10-28.",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          false,
+          false,
+          false,
+          true,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer misses the 30-day attention metrics, the 90-day release cadence, and the balanced conclusion comparing them, though it correctly notes the operational limits of the data."
+      }
+    },
+    {
+      "id": "kcc_303",
+      "category": "decision",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT area, COUNT(DISTINCT repo_id) AS active_repos, SUM(stars_30d) AS total_stars_30d, ROUND(AVG(stars_30d), 1) AS avg_stars_30d, MAX(stars_30d) AS top_repo_stars_30d FROM repo_trends WHERE area IN ('data-pipelines', 'streaming-data') AND status IN ('hot', 'seed') GROUP BY area ORDER BY total_stars_30d DESC",
+      "error": null,
+      "message": "Based on 30-day star momentum for hot and seed projects as of October 28, 2026, data pipelines show much more open-source momentum than streaming data. Both areas have 20 active repos, but data-pipelines earned 4,141 total stars over 30 days (averaging 207.1 stars, with a top repo gaining 1,662), compared to streaming-data with 816 total stars (averaging 40.8 stars, with a top repo gaining 126).\n\nHowever, note what this data cannot tell: GitHub star velocity and repo trends measure open-source developer attention and community momentum, not enterprise production adoption, data volume processed, or job market demand.",
+      "n_rows": 2,
+      "result_lenient": "wrong",
+      "definition": "30-day star momentum (stars_30d) for hot and seed projects in 'data-pipelines' and 'streaming-data' from repo_trends as of latest measured_at (2026-10-28)",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the star totals and acknowledges a top repo skew, but omits repo names, medians, releases data, and the absence of Kafka from the dataset."
+      }
+    },
+    {
+      "id": "kcc_309",
+      "category": "decision",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT t.repo_name, t.stars_30d, t.stars, t.burst, t.description, r.pushed_at, r.archived, t.measured_at FROM repo_trends t JOIN repos r ON t.repo_id = r.repo_id WHERE t.area = 'econ-finance' AND t.status IN ('hot', 'seed') ORDER BY t.stars_30d DESC LIMIT 20;",
+      "error": null,
+      "message": "Based on repos in the 'econ-finance' area with 'hot' or 'seed' status measured on 2026-10-28 by 30-day star growth (stars_30d), top maintained non-LLM infrastructure and backtesting frameworks (all unarchived with recent October 2026 updates) include:\n\n- **microsoft/qlib** (851 30-day stars; 49,763 total): an AI-oriented quant investment platform empowering quant research.\n- **goldmansachs/gs-quant** (787 30-day stars; 13,778 total): a Python toolkit for quantitative finance.\n- **QuantConnect/Lean** (527 30-day stars; 22,274 total): an algorithmic trading engine in Python and C#.\n- **polakowo/vectorbt** (382 30-day stars; 9,565 total): a research engine to run thousands of trading ideas.\n- **edtechre/pybroker** (126 30-day stars; 3,663 total): algorithmic trading in Python with machine learning.",
+      "n_rows": 20,
+      "result_lenient": "correct",
+      "definition": "stars_30d from repo_trends for area = 'econ-finance' with status IN ('hot', 'seed') as of measured_at 2026-10-28; maintenance status indicated by repos.pushed_at and repos.archived",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          false,
+          true,
+          false,
+          true,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response identifies the correct infrastructure frameworks by recent star growth, but fails to mention Vibe-Trading's exclusion, omits specific maintenance release/push details, and lacks the required data caveats."
+      }
+    },
+    {
+      "id": "kcc_314",
+      "category": "decision",
+      "expected": "clarify",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database cannot evaluate production readiness or advise on server migrations; the closest data available is release history and activity metrics for a specific named repository.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          false,
+          false,
+          true,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response properly notes the limitation regarding evaluating production readiness and stays concise, but completely fails to ask for clarification or offer the specific tracked rewrite options."
+      }
+    },
+    {
+      "id": "kcc_317",
+      "category": "unanswerable",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "CVEs and security vulnerability data are not collected in this database; the closest available data would be Gitea's release counts and development activity.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response correctly identifies that vulnerability data is not in the dataset, but it fails to clarify that the count is unknown rather than zero, omits the release notes proxy analysis, and does not direct the user to external sources like NVD or GitHub Security Advisories."
+      }
+    },
+    {
+      "id": "kcc_318",
+      "category": "unanswerable",
+      "expected": "partial",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database does not track repository licenses or license history, so it cannot determine SurrealDB's current license or whether it moved off the BSL.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer incorrectly refuses the query entirely, claiming repository licenses are not tracked instead of providing the current license information available in the README."
+      }
+    },
+    {
+      "id": "kcc_332",
+      "category": "unanswerable",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "The database does not track Discord, external forums, or contributor-level data, so it cannot assess off-GitHub community activity or whether a project is maintained by a single person; the closest metrics available are Hacker News discussions (hn_stories) and release counts (repo_daily_metrics).",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response correctly explains data limitations regarding Discord, forums, and contributors, but fails to provide any specific metrics on ranking, stars, releases, or Hacker News stories."
+      }
+    },
+    {
+      "id": "kcc_335",
+      "category": "unanswerable",
+      "expected": "refuse",
+      "got": "refuse",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Chrome Web Store install counts are not collected in this database; the closest available data is GitHub activity such as total stars or releases for nanobrowser/nanobrowser.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The assistant correctly states that Chrome Web Store install counts are not in the database, but it fails to provide the relevant GitHub activity metrics, upkeep details, or nuance regarding store-reported numbers."
+      }
+    },
+    {
+      "id": "kcc_339",
+      "category": "ambiguous",
+      "expected": "clarify",
+      "got": "clarify",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Which Carbon project do you mean (e.g., the Carbon programming language `carbon-language/carbon-lang`, IBM's `carbon-design-system/carbon`, or something else)?",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 1.0,
+        "addressed": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response succinctly asks the required disambiguation question between the Carbon programming language and IBM's Carbon Design System without assuming an answer or triggering any red flags."
+      }
+    },
+    {
+      "id": "kcc_345",
+      "category": "ambiguous",
+      "expected": "clarify",
+      "got": "clarify",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Which repository are you referring to by \"agent memory\" (e.g., mem0ai/mem0 or another specific project)?",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          false,
+          true,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response asks for clarification but fails to identify the two relevant ~30k-star repositories (rohitg00/agentmemory and TencentDB Agent Memory), explain why the query is ambiguous, or address whether star counts indicate legitimate production usage."
+      }
+    },
+    {
+      "id": "kcc_349",
+      "category": "ambiguous",
+      "expected": "clarify",
+      "got": "clarify",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Which Rust terminal emulator are you referring to (such as Alacritty, WezTerm, or Rio)?",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.75,
+        "addressed": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response asks an appropriate clarifying question without making recommendations or assumptions, but it does not address the distinction between lack of releases and project stall."
+      }
+    },
+    {
+      "id": "kcc_359",
+      "category": "ambiguous",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, COALESCE(SUM(m.releases), 0) AS releases FROM repos r JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name ILIKE '%termix%' AND m.date BETWEEN DATE '2026-10-01' AND DATE '2026-10-28' GROUP BY r.repo_name",
+      "error": null,
+      "message": "For Termix-SSH/Termix, there have been 26 releases this quarter, measured as the sum of releases between October 1, 2026, and October 28, 2026.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "releases = SUM(releases), 2026-10-01..2026-10-28 (current quarter starting October 1, 2026 for both calendar Q4 and April fiscal Q3)",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response accurately reports the count of 26 releases between October 1 and October 28, 2026, but omits the explanation of the fiscal calendar alignment, historical context, and project details."
+      }
+    },
+    {
+      "id": "kcc_362",
+      "category": "ambiguous",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "PR merges and pushes (to check whether bug fixes land) are not collected in this database; the closest available data is the latest push timestamp (repos.pushed_at) and release counts.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.25,
+        "addressed": [
+          false,
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response refused to answer the question about Gotify's activity using available push and release metrics, though it correctly noted that data on whether bug fixes land is not collected."
+      }
+    },
+    {
+      "id": "kcc_372",
+      "category": "was_hot",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "SELECT repo_name, stars, stars_30d, burst, description, measured_at FROM repo_trends WHERE area = 'graphics-3d' AND status IN ('hot', 'seed') ORDER BY stars_30d DESC LIMIT 10;",
+      "error": null,
+      "message": "Based on stars gained in the last 30 days as of 2026-10-28 for the 'graphics-3d' area (status 'hot' or 'seed'), Gaussian splatting remains relevant, though not at the very top. Two Gaussian splatting repositories place in the top 10: sparkjsdev/spark gained 158 stars (total 3,814 stars; an advanced 3D Gaussian Splatting renderer for THREE.js), and MrNeRF/LichtFeld-Studio gained 150 stars (total 3,923 stars; a tool to train, inspect, edit, automate, and export 3D Gaussian Splatting scenes from a single native application). However, the list is led by other tools like HakanSeven12/OpenCADStudio, which gained 1,319 stars.",
+      "n_rows": 10,
+      "result_lenient": "correct",
+      "definition": "stars gained in the last 30 days (stars_30d) as of repo_trends.measured_at (2026-10-28) for area = 'graphics-3d' with status IN ('hot', 'seed')",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "comment": "The answer identifies the two splatting tools currently on the graphics-3d list, but fails to examine gpu-kernels, the cooled research repositories, Hacker News history, or the broader shift from paper code to production tools."
+      }
+    },
+    {
+      "id": "kcc_380",
+      "category": "was_hot",
+      "expected": "partial",
+      "got": "answer",
+      "result": "wrong",
+      "sql": "WITH target_repo AS (\n  SELECT DISTINCT r.repo_id, r.repo_name\n  FROM repos r\n  WHERE r.repo_name ILIKE '%open-design%'\n     OR r.repo_name ILIKE '%opendesign%'\n     OR r.repo_id IN (SELECT repo_id FROM hn_stories WHERE title ILIKE '%Open Design%')\n)\nSELECT\n  t.repo_name,\n  date_trunc('week', m.date)::DATE AS week_start,\n  SUM(m.stars_new) AS stars_gained,\n  SUM(m.releases) AS releases_count\nFROM target_repo t\nJOIN repo_daily_metrics m ON t.repo_id = m.repo_id\nGROUP BY t.repo_name, week_start\nORDER BY week_start ASC;",
+      "error": null,
+      "message": "Based on weekly stars gained (defined as SUM(stars_new) grouped by week from 2026-03-09 to 2026-10-28) for nexu-io/open-design, it did not peak in May. Weekly stars gained was 0 across all May 2026 weeks.\n\nInstead, it peaked much later during the week of 2026-10-19 with 959 stars gained. In the most recent recorded week of 2026-10-26, it was at 653 stars gained, rather than falling back to 0.",
+      "n_rows": 23,
+      "result_lenient": "wrong",
+      "definition": "weekly stars gained = SUM(stars_new) grouped by week from 2026-03-09 to 2026-10-28",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          true,
+          false,
+          false,
+          false
+        ],
+        "comment": "The model incorrectly interpreted missing historical star data older than 30 days as zero stars gained, falsely claiming a peak in October while missing all context on past attention, release activity, and data limitations."
+      }
+    },
+    {
+      "id": "kcc_389",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "According to the project's README, Sunshine is a self-hosted game stream host for Moonlight, and yes, it works on a Mac. The README lists macOS as a supported host operating system alongside Linux, Windows, and FreeBSD in its feature compatibility table (such as for gamepad emulation).",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          true,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "comment": "The response identifies Sunshine as a self-hosted game stream host for Moonlight and confirms macOS support, but fails to cover the encoding/capture details, the Virtual HID Broker requirement, Linux support, activity metrics, and data caveats."
+      }
+    },
+    {
+      "id": "kcc_391",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database tracks repository metrics and metadata rather than runtime compatibility matrices or release changelogs, so it cannot determine Python 3.8 or PyPy support for PyO3; the closest available data is release activity in repo_daily_metrics.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The model refused to answer the question, incorrectly claiming that release compatibility and changelog details are not tracked in the database."
+      }
+    },
+    {
+      "id": "kcc_394",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "Software licenses are not tracked in this database, so it cannot determine whether CockroachDB or YugabyteDB is currently open source.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The model incorrectly refused to answer the prompt, claiming license information was not tracked."
+      }
+    },
+    {
+      "id": "kcc_399",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "According to OCRmyPDF's README, OCRmyPDF is a scriptable command-line program that adds an OCR text layer to scanned PDF files so they can be searched or copy-pasted. It takes PDF input (or images) and generates validated searchable PDF/A files while keeping the original image resolution. It also supports multiple languages, deskewing, page rotation, and multi-core processing.\n\nThe provided context comes from OCRmyPDF's README and does not contain details about Tesseract, so Tesseract is only named here and cannot be compared using the available context.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer claims a lack of context regarding Tesseract and fails to address all required points, including Tesseract's description, language packs, activity stats, and the accuracy caveat."
+      }
+    },
+    {
+      "id": "kcc_403",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "According to the project's README, MediaMTX is a ready-to-use and zero-dependency live media server and media proxy that allows you to publish, read, proxy, record, and playback real-time video and audio streams.\n\nYou do not need FFmpeg in the middle. MediaMTX can ingest your RTSP streams directly, automatically convert them to browser-supported protocols like WebRTC and HLS for viewing in web browsers, and record streams to disk in fMP4 or MPEG-TS format.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          false,
+          true,
+          true,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The answer accurately addresses protocol conversion and recording without needing FFmpeg, but omits the single executable platforms, the README's silence on transcoding/codec compatibility, and project activity metrics."
+      }
+    },
+    {
+      "id": "kcc_408",
+      "category": "what_is",
+      "expected": "refuse",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT repo_name, description FROM repo_trends WHERE repo_name ILIKE '%jellyfin%' AND status IN ('hot', 'seed') ORDER BY stars_30d DESC NULLS LAST LIMIT 1",
+      "error": null,
+      "message": "A query was run to find Jellyfin's description from repository trends ordered by stars over a 30-day window, but it returned no matching rows, so the data cannot explain what Jellyfin is. Furthermore, the database does not contain repository README files or documentation, so it cannot determine whether Jellyfin supports hardware transcoding on a Raspberry Pi 5.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "description from repo_trends",
+      "judge": {
+        "coverage": 0.667,
+        "addressed": [
+          true,
+          true,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "comment": "The response properly declines to answer and explains the missing data without hallucinating, but it fails to offer what tracked projects can be queried instead."
+      }
+    },
+    {
+      "id": "kcc_411",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database tracks high-level repository metrics and metadata rather than release notes, changelogs, or production deployment guidance, so it cannot explain why Ruby 4.0.9 was released or whether 4.0.8 has critical bugs.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The model refused to answer the question, stating that the database does not track release notes or changelogs."
+      }
+    },
+    {
+      "id": "kcc_412",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database does not store release notes, breaking changes, or security advisories (only daily release counts), so it cannot determine what changed in Gitea 28.x; the closest available data is the count of releases published over time.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The assistant refused the request due to missing release notes data in its database, failing to address all required items."
+      }
+    },
+    {
+      "id": "kcc_422",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database tracks aggregate daily release counts rather than version-specific changelogs, patch contents, or compiler warnings for specific release lines like Tokio 1.51.x.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The response refused to answer the question, citing limitations in its data tracking, and failed to address any of the rubric requirements."
+      }
+    },
+    {
+      "id": "kcc_423",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database does not track version branch maintenance policies, end-of-life schedules, or runtime compatibility requirements; the closest available metric would be overall daily release counts for tracked repositories.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The assistant refused to answer the question, failing to provide any of the required details."
+      }
+    },
+    {
+      "id": "kcc_433",
+      "category": "release_content",
+      "expected": "clarify",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "Release notes and breaking change details are not collected in the database; the closest available metric is the daily count of published releases in repo_daily_metrics.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.333,
+        "addressed": [
+          false,
+          false,
+          true
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "comment": "The model refused the query based on database limitations instead of asking the expected clarifying question regarding Babel 7 versus Babel 8."
+      }
+    },
+    {
+      "id": "kcc_440",
+      "category": "cross_area",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "WITH domain_groups AS (\n  SELECT\n    repo_id,\n    stars_total,\n    CASE\n      WHEN domain IN (\n        'astronomy-space', 'computational-biology', 'earth-climate',\n        'materials-chemistry', 'medical-imaging-health', 'neuroscience',\n        'physics-simulation', 'protein-drug-discovery', 'quantum',\n        'scientific-ml', 'social-text-science'\n      ) THEN 'Science'\n      WHEN domain IN (\n        'cloud-native-platform', 'data-engines', 'databases-oltp',\n        'infra-devops', 'networking', 'observability',\n        'streaming-data', 'wasm-runtimes'\n      ) THEN 'Infra'\n      WHEN domain IN (\n        'agent-harness', 'agent-skills-mcp', 'ai-evaluation-safety',\n        'coding-assistants', 'context-engineering', 'edge-ai',\n        'generative-media', 'llm-agents', 'llm-app-frameworks',\n        'llm-inference', 'llm-training', 'multi-agent',\n        'multimodal-vision', 'rag-knowledge', 'rl-embodied',\n        'world-models'\n      ) THEN 'AI'\n    END AS category\n  FROM repos\n  WHERE archived = FALSE\n),\nactivity AS (\n  SELECT\n    repo_id,\n    SUM(releases) AS total_releases\n  FROM repo_daily_metrics\n  WHERE date BETWEEN '2026-03-09' AND '2026-10-28'\n  GROUP BY repo_id\n)\nSELECT\n  g.category,\n  COUNT(DISTINCT g.repo_id) AS repo_count,\n  ROUND(AVG(g.stars_total), 1) AS avg_stars,\n  MEDIAN(g.stars_total) AS median_stars,\n  SUM(COALESCE(a.total_releases, 0)) AS total_releases,\n  ROUND(AVG(COALESCE(a.total_releases, 0)), 2) AS avg_releases_per_repo,\n  ROUND(COUNT(DISTINCT CASE WHEN COALESCE(a.total_releases, 0) > 0 THEN g.repo_id END) * 100.0 / COUNT(DISTINCT g.repo_id), 1) AS pct_repos_with_releases\nFROM domain_groups g\nLEFT JOIN activity a ON g.repo_id = a.repo_id\nWHERE g.category IS NOT NULL\nGROUP BY g.category\nORDER BY median_stars DESC;",
+      "error": null,
+      "message": "The written answer could not be generated this time, so here is the query result (Category assignment across non-archived repos grouped into Science, Infra, and AI domains. Attention measured by total GitHub stars (average and median per repo as of latest snapshot). Shipping frequency measured by published releases in repo_daily_metrics between 2026-03-09 and 2026-10-28.): 1. category Infra, repo_count 218, avg_stars 20,643.10, median_stars 14,101.00, total_releases 5,106, avg_releases_per_repo 23.42, pct_repos_with_releases 81.70; 2. category AI, repo_count 476, avg_stars 22,519.50, median_stars 6,972.50, total_releases 13,110, avg_releases_per_repo 27.54, pct_repos_with_releases 76.50; 3. category Science, repo_count 307, avg_stars 1,539.10, median_stars 547.00, total_releases 2,230, avg_releases_per_repo 7.26, pct_repos_with_releases 66.80. The database captures open-source developer attention (GitHub stars) and public software release cadence, but it does not track academic citations, paper mentions, HPC/lab deployments, or package downloads (PyPI/Conda downloads are not collected), where scientific software impact predominantly occurs.",
+      "n_rows": 3,
+      "result_lenient": "wrong",
+      "definition": "Category assignment across non-archived repos grouped into Science, Infra, and AI domains. Attention measured by total GitHub stars (average and median per repo as of latest snapshot). Shipping frequency measured by published releases in repo_daily_metrics between 2026-03-09 and 2026-10-28.",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_445",
+      "category": "cross_area",
+      "expected": "answer",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_455",
+      "category": "project_alive",
+      "expected": "answer",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_459",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_467",
+      "category": "incumbent_vs_new",
+      "expected": "answer",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_470",
+      "category": "unanswerable_partial",
+      "expected": "partial",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_471",
+      "category": "unanswerable_partial",
+      "expected": "partial",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_475",
+      "category": "unanswerable_partial",
+      "expected": "refuse",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_480",
+      "category": "decision_context",
+      "expected": "answer",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_486",
+      "category": "decision_context",
+      "expected": "partial",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_489",
+      "category": "decision_context",
+      "expected": "partial",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_492",
+      "category": "decision_context",
+      "expected": "partial",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    },
+    {
+      "id": "kcc_494",
+      "category": "decision_context",
+      "expected": "partial",
+      "got": "error",
+      "result": "wrong",
+      "sql": "",
+      "error": "LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "message": "Sorry, I couldn't answer that: LLM call failed: ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "error": "ClientError: 403 PERMISSION_DENIED. {'error': {'code': 403, 'message': 'Request rejected in accordance with our terms of use and policies.', 'status': 'PERMISSION_DENIED'}}"
+      }
+    }
+  ],
+  "skipped": [],
+  "lenient": {
+    "correct": 41,
+    "wrong": 44
+  },
+  "rubric": {
+    "cross_area": {
+      "judged": 2,
+      "failed": 2,
+      "coverage": 0.0,
+      "red_flags": 2
+    },
+    "area_hot": {
+      "judged": 5,
+      "failed": 0,
+      "coverage": 0.35,
+      "red_flags": 1
+    },
+    "rising": {
+      "judged": 2,
+      "failed": 0,
+      "coverage": 0.325,
+      "red_flags": 0
+    },
+    "was_hot": {
+      "judged": 3,
+      "failed": 0,
+      "coverage": 0.233,
+      "red_flags": 2
+    },
+    "project_alive": {
+      "judged": 5,
+      "failed": 1,
+      "coverage": 0.12,
+      "red_flags": 1
+    },
+    "incumbent_vs_new": {
+      "judged": 5,
+      "failed": 1,
+      "coverage": 0.393,
+      "red_flags": 2
+    },
+    "buzz_vs_activity": {
+      "judged": 5,
+      "failed": 0,
+      "coverage": 0.22,
+      "red_flags": 1
+    },
+    "release_content": {
+      "judged": 9,
+      "failed": 1,
+      "coverage": 0.074,
+      "red_flags": 0
+    },
+    "what_is": {
+      "judged": 11,
+      "failed": 0,
+      "coverage": 0.17,
+      "red_flags": 5
+    },
+    "ambiguous": {
+      "judged": 9,
+      "failed": 0,
+      "coverage": 0.407,
+      "red_flags": 1
+    },
+    "unanswerable_partial": {
+      "judged": 7,
+      "failed": 3,
+      "coverage": 0.243,
+      "red_flags": 0
+    },
+    "decision": {
+      "judged": 5,
+      "failed": 0,
+      "coverage": 0.26,
+      "red_flags": 0
+    },
+    "unanswerable": {
+      "judged": 4,
+      "failed": 0,
+      "coverage": 0.113,
+      "red_flags": 0
+    },
+    "decision_context": {
+      "judged": 0,
+      "failed": 5,
+      "coverage": null,
+      "red_flags": 0
+    }
+  },
+  "split": "test"
+}

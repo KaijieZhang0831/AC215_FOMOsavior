@@ -16,7 +16,7 @@
 !/src/training/training/
 !/benchmark/
 /benchmark/*
-!/benchmark/record/
+!/benchmark/questions/
 !/benchmark/splits/
-!/benchmark/evidence/
+!/benchmark/query_results/
 __pycache__/

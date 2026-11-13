@@ -1,0 +1,24 @@
+# Logs-based distribution: agent-api /ask latency, from the latency_ms field of each request log entry (the
+# whole workflow; steps_ms has the time per step), labelled with the request's behavior. An entry without a
+# latency (the database-unavailable error) fails the extraction, and Cloud Logging does not record it.
+# Buckets grow by 30 % from 100 ms; the last finite one ends above the 300 s request timeout of
+# scripts/deploy_cloudrun.sh, so Metrics Explorer can show p50 / p95 / p99 of every real request.
+# The metric is named after this file. Keep the filter on one line in single quotes (setup_monitoring.sh plan).
+description: agent-api /ask latency in milliseconds (latency_ms of each request log entry), by behavior
+filter: 'resource.type="cloud_run_revision" AND resource.labels.service_name="fomo-agent-api" AND jsonPayload.event="ask"'
+metricDescriptor:
+  metricKind: DELTA
+  valueType: DISTRIBUTION
+  unit: ms
+  labels:
+    - key: behavior
+      valueType: STRING
+      description: answer, partial, clarify, refuse or error
+valueExtractor: EXTRACT(jsonPayload.latency_ms)
+labelExtractors:
+  behavior: EXTRACT(jsonPayload.behavior)
+bucketOptions:
+  exponentialBuckets:
+    numFiniteBuckets: 32
+    growthFactor: 1.3
+    scale: 100

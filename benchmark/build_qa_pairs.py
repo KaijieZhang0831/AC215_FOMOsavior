@@ -1,6 +1,6 @@
-"""Build benchmark/record/qa_pairs.jsonl: every question of every benchmark set, one JSON object per line.
+"""Build benchmark/questions/qa_pairs.jsonl: every question of every benchmark set, one JSON object per line.
 
-The question files (benchmark/record/questions_*.json, moved there on 2026-10-23) are the source of truth and
+The question files (benchmark/questions/questions_*.json, moved there on 2026-10-23) are the source of truth and
 qa_pairs.jsonl is generated from them, so edit the question files and rerun this instead of editing
 qa_pairs.jsonl by hand. Standard library only:
 
@@ -21,7 +21,7 @@ scored with, so nothing a scorer needs is lost in the merge:
   snapshot_date the source file's snapshot_date
   metric_definition, must_address, red_flags, window, evidence_sql, expected_evidence, verified_by
                 copied from the source item (null when the item has none)
-  follow_up_of, interpretations, compare, expected_result
+  follow_up_of, interpretations, compare, expected_result, history, mt_pattern
                 appended only when the source item has them, with the value copied as is (an
                 expected_result of "TODO" stays "TODO"); scoring is unchanged
 """
@@ -32,18 +32,20 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RECORD = HERE / "record"
+RECORD = HERE / "questions"
 OUT = RECORD / "qa_pairs.jsonl"
-SOURCES = [  # (file in benchmark/record/, contributor), in output order
+SOURCES = [  # (file in benchmark/questions/, contributor), in output order
     ("questions_ms2.json", "Zihan (Nick) Su"),
     ("questions_ms2_zun.json", "Zun Cao"),
     ("questions_ms2_kaijie.json", "Kaijie Zhang"),
     ("questions_ms2_ivy.json", "Yixuan (Ivy) Xin"),
     ("questions_monica_rag.json", "Monica Liu"),
-    ("questions_ms3_kaijie_cc.json", "Kaijie Zhang (kaijie-cc)"),   # agent-written, reviewed; see the file's status
+    ("questions_ms3.json", "Kaijie Zhang (kaijie-cc)"),   # agent-written, reviewed; see the file's status
+    ("questions_ms3_multiturn.json", "Kaijie Zhang (kaijie-cc)"),   # follow-ups; each row carries its history
 ]
 COPIED = ["metric_definition", "must_address", "red_flags", "window", "evidence_sql", "expected_evidence"]
-OPTIONAL = ["follow_up_of", "interpretations", "compare", "expected_result"]  # only when the item has them
+OPTIONAL = ["follow_up_of", "interpretations", "compare", "expected_result",
+            "history", "mt_pattern"]  # only when the item has them
 
 
 def scoring(q: dict) -> str:
@@ -73,10 +75,12 @@ def answer_note(q: dict) -> str | None:
 def rows() -> list[dict]:
     out = []
     for name, contributor in SOURCES:
+        if not (RECORD / name).exists():   # e.g. the multi-turn set before it is merged
+            continue
         bench = json.loads((RECORD / name).read_text(encoding="utf-8"))
         for q in bench["questions"]:
             verified_by = q.get("verified_by") or []
-            row = {"id": q["id"], "contributor": contributor, "source_file": f"benchmark/record/{name}",
+            row = {"id": q["id"], "contributor": contributor, "source_file": f"benchmark/questions/{name}",
                    "category": q["category"], "question": q["question"],
                    "expected_behavior": q["expected_behavior"], "answer": answer(q),
                    "answer_sql": q.get("gold_sql"), "answer_note": answer_note(q),

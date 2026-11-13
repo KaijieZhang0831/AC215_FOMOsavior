@@ -19,9 +19,9 @@ COPY src/training/training ./training
 RUN uv sync --locked --no-dev
 
 # the questions, the frozen split and the frozen evidence results; compose mounts the live folder over this
-COPY benchmark/record /app/benchmark/record
+COPY benchmark/questions /app/benchmark/questions
 COPY benchmark/splits /app/benchmark/splits
-COPY benchmark/evidence /app/benchmark/evidence
+COPY benchmark/query_results /app/benchmark/query_results
 
 WORKDIR /app
 ENTRYPOINT ["python", "-m", "training"]

@@ -6,7 +6,7 @@ project as the fine-tuning runs of src/training, so a tuned model's scores sit n
   config   benchmark file and version, agent (workflow / baseline / gold), LLM provider and model,
            split (e.g. test of split_v1), the data version of the database it ran on
   summary  accuracy overall, per expected behaviour (answer / partial / clarify / refuse) and per category;
-           for rubric benchmarks graded with --judge, coverage of must_address and red flags hit
+           for rubric benchmarks graded with --judge, coverage of must_address, pass rate and red flags hit
   table    one row per question: expected vs got, result, error
 
 Needs the optional dependency group: `uv run --group tracking python -m agent evaluate ... --wandb`.
@@ -30,14 +30,19 @@ def summarize(report: dict) -> dict:
         by_behaviour[it["expected"]][it["result"]] += 1
         by_category[it["category"]][it["result"]] += 1
     out = {"accuracy": acc(total), "n_items": len(report["items"]), "n_correct": total["correct"],
+           "n_agent_errors": sum(it.get("got") == "error" for it in report["items"]),
            "n_wrong": total["wrong"], "n_unlabeled": total["unlabeled"], "n_skipped": len(report.get("skipped") or [])}
     out.update({f"accuracy/behaviour/{b}": acc(c) for b, c in by_behaviour.items()})
     out.update({f"accuracy/category/{k}": acc(c) for k, c in by_category.items()})
     if report.get("rubric"):
         judged = sum(v["judged"] for v in report["rubric"].values())
+        out["rubric/judge_failed"] = sum(v.get("failed", 0) for v in report["rubric"].values())
         if judged:
-            out["rubric/coverage"] = round(sum(v["coverage"] * v["judged"] for v in report["rubric"].values()) / judged, 4)
+            out["rubric/coverage"] = round(sum(v["coverage"] * v["judged"] for v in report["rubric"].values()
+                                               if v["judged"]) / judged, 4)
             out["rubric/red_flags"] = sum(v["red_flags"] for v in report["rubric"].values())
+            # share of judged items with coverage >= rubric.PASS_COVERAGE and no red flag
+            out["rubric/pass_rate"] = round(sum(v.get("passed", 0) for v in report["rubric"].values()) / judged, 4)
     return {k: v for k, v in out.items() if v is not None}
 
 
