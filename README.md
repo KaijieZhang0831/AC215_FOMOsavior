@@ -254,6 +254,11 @@ The deployed service answering that request (`docs/ms3_evidence/curl_ask.png`; t
 
 ![curl to the deployed agent-api on Cloud Run](docs/ms3_evidence/curl_ask.png)
 
+The web app on Cloud Run (`fomo-frontend`) answering the same question in a browser, with the answer, the result
+table and how it was measured (definition, data window, latency and model):
+
+![the deployed web app answering a question](docs/ms3_evidence/app_answer.jpg)
+
 Tests: `src/agent/tests/test_api.py` (endpoints, sessions, error responses) and
 [`test_serving.py`](src/agent/tests/test_serving.py) (log entries, data download), offline with the fake LLM.
 
@@ -490,7 +495,7 @@ request; the training suite runs locally: `uv run --project src/training --group
 - [x] content filter on every prompt (serving, evaluation, tuning data)
 - [x] completed pipeline run (all five steps) and a successful Vertex tuning job tracked in W&B, with loss curves and screenshots in [`docs/ms3/`](docs/ms3/) ([Milestone 3 run](#milestone-3-run-evidence-and-results)); deployed vs base answer models compared on the test split ([`benchmark/evaluation/`](benchmark/evaluation/README.md))
 - [ ] the tuned model's scores: its evaluation returned `403` on every question (Gemini access on the run's project restricted, appeal filed); rerun `python -m training evaluate --answer-model <tuned endpoint>` once access is back
-- [ ] screenshot of the deployed app answering a question in `docs/ms3_evidence/`
+- [x] screenshot of the deployed app answering a question: [`docs/ms3_evidence/app_answer.jpg`](docs/ms3_evidence/app_answer.jpg)
 
 Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.
 
