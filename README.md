@@ -16,25 +16,10 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
   [`/health`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/health). It scales to zero when idle, so the first
   request after a while takes 10–30 s.
-- W&B project `fomosavior`; the training run below is
-  [`fomo-sft-split_v1-72c0da6c`](https://forge.coreweave.com/wandb/kaijie-zhang-harvard/fomosavior/runs/xqt2nqha)
-- Pipeline runs, tuning results and scores: [Milestone 3 runs](#milestone-3-runs-evidence-and-results); every
-  course deliverable and where it is: [Milestone 3 deliverables, item by item](#milestone-3-deliverables-item-by-item)
-
-**A training run tracked in W&B** (gemini-3.5-flash tuned on Vertex AI; training and validation loss from Vertex):
-
-![W&B training curves](docs/ms3_evidence/wandb_training_curves_20261112.png)
-![W&B run config and summary](docs/ms3_evidence/wandb_run_overview_20261112.png)
-
-**The deployed service responding to a request:**
-
-```bash
-curl -s -X POST https://fomo-agent-api-ob5msenqia-ue.a.run.app/ask -H 'Content-Type: application/json' \
-  -d '{"question": "Which rl-embodied projects gained the most stars in the last 30 days?"}'
-```
-
-![curl against the Cloud Run API](docs/ms3_evidence/curl_ask.png)
-![The deployed web app answering a question](docs/ms3_evidence/app_answer.jpg)
+- Training runs tracked in W&B (project `fomosavior`), pipeline runs, tuning results and scores:
+  [Milestone 3 runs](#milestone-3-runs-evidence-and-results)
+- The deployed service answering a request (curl and the web app): [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3)
+- Every course deliverable and where it is: [Milestone 3 deliverables, item by item](#milestone-3-deliverables-item-by-item)
 
 ## What changed since Milestone 2
 
@@ -271,15 +256,20 @@ curl -s -X POST "$API/ask" -H 'Content-Type: application/json' \
   -d '{"question": "Which rl-embodied projects gained the most stars in the last 30 days?"}'
 ```
 
-The deployed service answering that request (`docs/ms3_evidence/curl_ask.png`; the full response is in
-[`docs/ms3_evidence/curl_ask.json`](docs/ms3_evidence/curl_ask.json)):
+The deployed service answering that request, with curl (full response:
+[`docs/ms3_evidence/curl_ask.json`](docs/ms3_evidence/curl_ask.json)) and in the web app (`fomo-frontend`), which
+shows the answer, the result table and how it was measured (definition, data window, latency and model):
 
-![curl to the deployed agent-api on Cloud Run](docs/ms3_evidence/curl_ask.png)
-
-The web app on Cloud Run (`fomo-frontend`) answering the same question in a browser, with the answer, the result
-table and how it was measured (definition, data window, latency and model):
-
-![the deployed web app answering a question](docs/ms3_evidence/app_answer.jpg)
+<table>
+<tr>
+<td width="50%"><img src="docs/ms3_evidence/curl_ask.png" alt="curl to the agent-api on Cloud Run"></td>
+<td width="50%"><img src="docs/ms3_evidence/app_answer.jpg" alt="the web app on Cloud Run"></td>
+</tr>
+<tr>
+<td align="center">curl to the agent-api on Cloud Run</td>
+<td align="center">the web app on Cloud Run</td>
+</tr>
+</table>
 
 Tests: `src/agent/tests/test_api.py` (endpoints, sessions, error responses) and
 [`test_serving.py`](src/agent/tests/test_serving.py) (log entries, data download), offline with the fake LLM.
@@ -473,8 +463,7 @@ uv run --project src/training --group pipeline python -m training pipeline compi
 
 ### Milestone 3 runs: evidence and results
 
-Two full pipeline runs. The screenshots of the deployed service answering a request are at the top of this README
-and in [`docs/ms3_evidence/`](docs/ms3_evidence/).
+Two pipeline runs on Vertex AI, in order; each tuning run is tracked in W&B (project `fomosavior`).
 
 #### Run 1 (2026-11-11, project `fomo-ivy`)
 
@@ -482,24 +471,37 @@ One full pipeline run, `fomosavior-finetune-20261111211816`, on Vertex AI Pipeli
 `training:9ed652f`). The team project's billing had stopped, so the run used a separate project; the bucket paths
 are no longer hard-coded (`FOMO_BUCKET`, `TUNING_GCS_PREFIX`, `FOMO_SERVING` in
 [`scripts/run_pipeline.sh`](scripts/run_pipeline.sh)). All five steps ran to the end (the tuned model's evaluation
-scored no question, see below):
-
-![Vertex AI pipeline run](docs/ms3/vertex_pipeline_run.png)
+scored no question, see below).
 
 **Training run tracked in W&B.** Tuning job `7498318557223059456` (gemini-3.5-flash, adapter size 4, 3 epochs,
 272 train / 38 validation examples, 573,919 billable tokens) succeeded. W&B run `fomo-sft-split_v1-2b3c8e93`
-records the config (data hashes, image and code version), the job state, the tuned model and endpoint:
-
-![W&B run overview](docs/ms3/wandb_run_overview.png)
-
+records the config (data hashes, image and code version), the job state, the tuned model and endpoint.
 Vertex wrote this job's loss curves to the job's `gcsMetricsUri` file rather than to an Experiment, so the console
 shows no metrics and the tune step logged none during the run (`curve_values: 0` in the summary). `tune.py` now
 reads that file as well, and `python -m training curves --job <job> --wandb-run <run>` copied the 28 steps into
 the same run (raw file: [`docs/ms3/tuning_metrics.jsonl`](docs/ms3/tuning_metrics.jsonl)). Validation loss fell
-from 1.56 to 1.03 and validation next-token accuracy rose from 67.1% to 72.5%, with no sign of overfitting:
+from 1.56 to 1.03 and validation next-token accuracy rose from 67.1% to 72.5%, with no sign of overfitting.
 
-![W&B training curves](docs/ms3/wandb_training_curves.png)
-![Vertex tuning job succeeded](docs/ms3/vertex_tuning_succeeded.png)
+<table>
+<tr>
+<td width="50%"><img src="docs/ms3/vertex_pipeline_run.png" alt="Run 1: Vertex AI pipeline run"></td>
+<td width="50%"><img src="docs/ms3/vertex_tuning_succeeded.png" alt="Run 1: Vertex tuning job succeeded"></td>
+</tr>
+<tr>
+<td align="center">Run 1: Vertex AI pipeline run</td>
+<td align="center">Run 1: Vertex tuning job succeeded</td>
+</tr>
+</table>
+<table>
+<tr>
+<td width="50%"><img src="docs/ms3/wandb_training_curves.png" alt="Run 1: W&B training curves"></td>
+<td width="50%"><img src="docs/ms3/wandb_run_overview.png" alt="Run 1: W&B run overview"></td>
+</tr>
+<tr>
+<td align="center">Run 1: W&B training curves</td>
+<td align="center">Run 1: W&B run overview</td>
+</tr>
+</table>
 
 **Evaluation.** Results, method and limits: [`benchmark/evaluation/README.md`](benchmark/evaluation/README.md).
 Before scoring, 30 of the 85 test questions were audited against the data ([`benchmark/audit/`](benchmark/audit/README.md)):
@@ -531,8 +533,16 @@ from the job's `metrics.json`, kept in [`docs/ms3/tuning_metrics_20261112.jsonl`
 
 Training and validation loss fall together, so 2 epochs did not overfit.
 
-Screenshots (also at the top of this README): [training curves](docs/ms3_evidence/wandb_training_curves_20261112.png),
-[run config and summary](docs/ms3_evidence/wandb_run_overview_20261112.png).
+<table>
+<tr>
+<td width="50%"><img src="docs/ms3_evidence/wandb_training_curves_20261112.png" alt="Run 2: W&B training curves"></td>
+<td width="50%"><img src="docs/ms3_evidence/wandb_run_overview_20261112.png" alt="Run 2: W&B run config and summary"></td>
+</tr>
+<tr>
+<td align="center">Run 2: W&B training curves</td>
+<td align="center">Run 2: W&B run config and summary</td>
+</tr>
+</table>
 
 The two baseline evaluations finished with no `403` (85 test questions, rubric judge `gemini-3.8-flash`; 2 and 1
 questions timed out with `504`):
