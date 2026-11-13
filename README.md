@@ -42,6 +42,10 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
   (`--split test`) and log the scores to W&B (`--wandb`, [`src/agent/agent/tracking.py`](src/agent/agent/tracking.py)).
   New tests cover the deployment path and the tracking ([`test_serving.py`](src/agent/tests/test_serving.py),
   [`test_tracking.py`](src/agent/tests/test_tracking.py)).
+- **Evaluation design.** An audit of the test questions' answer key ([`benchmark/audit/`](benchmark/audit/README.md)),
+  a lenient behaviour score for clarify items, and a paired comparison of answer models with confidence intervals
+  ([`benchmark/evaluation/`](benchmark/evaluation/README.md)). See
+  [Milestone 3 run: evidence and results](#milestone-3-run-evidence-and-results).
 - **Benchmark.** A 500-question set written from the frozen data version `fa1124059b1db141`
   ([`benchmark/questions/questions_ms3.json`](benchmark/questions/questions_ms3.json)) was added,
   with the results of its evidence queries in [`benchmark/query_results/`](benchmark/query_results/). A fixed
@@ -245,6 +249,11 @@ curl -s -X POST "$API/ask" -H 'Content-Type: application/json' \
   -d '{"question": "Which rl-embodied projects gained the most stars in the last 30 days?"}'
 ```
 
+The deployed service answering that request (`docs/ms3_evidence/curl_ask.png`; the full response is in
+[`docs/ms3_evidence/curl_ask.json`](docs/ms3_evidence/curl_ask.json)):
+
+![curl to the deployed agent-api on Cloud Run](docs/ms3_evidence/curl_ask.png)
+
 Tests: `src/agent/tests/test_api.py` (endpoints, sessions, error responses) and
 [`test_serving.py`](src/agent/tests/test_serving.py) (log entries, data download), offline with the fake LLM.
 
@@ -429,6 +438,42 @@ scripts/run_pipeline.sh run      # compile + submit; prints the Vertex AI consol
 uv run --project src/training --group pipeline python -m training pipeline compile   # pipeline.yaml only, offline
 ```
 
+
+### Milestone 3 run: evidence and results
+
+One full pipeline run, `fomosavior-finetune-20261111211816`, on Vertex AI Pipelines (project `fomo-ivy`, image
+`training:9ed652f`). The team project's billing had stopped, so the run used a separate project; the bucket paths
+are no longer hard-coded (`FOMO_BUCKET`, `TUNING_GCS_PREFIX`, `FOMO_SERVING` in
+[`scripts/run_pipeline.sh`](scripts/run_pipeline.sh)). All five steps completed:
+
+![Vertex AI pipeline run](docs/ms3/vertex_pipeline_run.png)
+
+**Training run tracked in W&B.** Tuning job `7498318557223059456` (gemini-3.5-flash, adapter size 4, 3 epochs,
+272 train / 38 validation examples, 573,919 billable tokens) succeeded. W&B run `fomo-sft-split_v1-2b3c8e93`
+records the config (data hashes, image and code version), the job state, the tuned model and endpoint:
+
+![W&B run overview](docs/ms3/wandb_run_overview.png)
+
+Vertex wrote this job's loss curves to the job's `gcsMetricsUri` file rather than to an Experiment, so the console
+shows no metrics and the tune step logged none during the run (`curve_values: 0` in the summary). `tune.py` now
+reads that file as well, and `python -m training curves --job <job> --wandb-run <run>` copied the 28 steps into
+the same run (raw file: [`docs/ms3/tuning_metrics.jsonl`](docs/ms3/tuning_metrics.jsonl)). Validation loss fell
+from 1.56 to 1.03 and validation next-token accuracy rose from 67.1% to 72.5%, with no sign of overfitting:
+
+![W&B training curves](docs/ms3/wandb_training_curves.png)
+![Vertex tuning job succeeded](docs/ms3/vertex_tuning_succeeded.png)
+
+**Evaluation.** Results, method and limits: [`benchmark/evaluation/README.md`](benchmark/evaluation/README.md).
+Before scoring, 30 of the 85 test questions were audited against the data ([`benchmark/audit/`](benchmark/audit/README.md)):
+0/30 factual errors, 8/30 need a fix, and the behaviour score contradicted the agent's prompt on clarify items,
+so `agent evaluate` now also reports a lenient score (`result_lenient`). On the 65 test questions that ran cleanly
+in both runs, the untuned base model writes worse answers than the deployed answer model (rubric coverage
+0.18 vs 0.24, paired difference -0.063, 95% CI [-0.115, -0.012]); behaviour accuracy is the same for both
+(54% vs 55%) because the planner, not the answer model, chooses it, and the largest error is the planner refusing
+29% of answerable questions. During the run Google Cloud restricted Gemini access on the project (automated
+policy flag, appeal filed): 20 test questions failed with `403` and are excluded from the paired comparison, and
+the tuned model's evaluation returned `403` on every question, so it is not scored yet.
+
 ## Tests
 
 `cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`); every service has its own offline suite.
@@ -443,7 +488,8 @@ request; the training suite runs locally: `uv run --project src/training --group
 - [x] monitoring in three layers ([Monitoring](#monitoring)); Cloud Logging sample, health and `/ask` responses from the deployed service in [`docs/ms3_evidence/`](docs/ms3_evidence/)
 - [x] benchmark: 500 single-turn questions + 150 multi-turn conversations on a frozen data version, fixed split `split_v1`
 - [x] content filter on every prompt (serving, evaluation, tuning data)
-- [ ] completed pipeline run with the tuned model's scores; W&B run link and screenshot in `docs/ms3_evidence/`
+- [x] completed pipeline run (all five steps) and a successful Vertex tuning job tracked in W&B, with loss curves and screenshots in [`docs/ms3/`](docs/ms3/) ([Milestone 3 run](#milestone-3-run-evidence-and-results)); deployed vs base answer models compared on the test split ([`benchmark/evaluation/`](benchmark/evaluation/README.md))
+- [ ] the tuned model's scores: its evaluation returned `403` on every question (Gemini access on the run's project restricted, appeal filed); rerun `python -m training evaluate --answer-model <tuned endpoint>` once access is back
 - [ ] screenshot of the deployed app answering a question in `docs/ms3_evidence/`
 
 Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.

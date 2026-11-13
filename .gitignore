@@ -33,3 +33,5 @@ src/rag/.venv/
 #frontend
 node_modules/
 dist/
+.DS_Store
+benchmark/evaluation/.Rhistory

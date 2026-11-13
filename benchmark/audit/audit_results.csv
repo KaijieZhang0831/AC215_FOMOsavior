@@ -1,0 +1,31 @@
+id,category,expected_behavior,difficulty,verdict,issue_type,issue,checked_by,date
+kcc_006,cross_area,answer,medium,keep,,"Numbers and must_address correct. 'Rust project' follows GitHub's primary-language label, as defined.",Yixuan Xin,2026-11-11
+kcc_013,area_hot,answer,medium,keep,,"All comparisons use stars_30d except qlib's total, which the answer labels as total.",Yixuan Xin,2026-11-11
+kcc_016,area_hot,answer,medium,keep,,"Ranks 11-20 change nothing; 1,638 stars is 13th lowest of 63 areas (median 4,837), so 'quiet' holds.",Yixuan Xin,2026-11-11
+kcc_018,area_hot,answer,medium,fix,incomplete,"User asks about GROMACS, which is not tracked at all; the answer does not say so (kcc_031 requires this for Kafka/Flink).",Yixuan Xin,2026-11-11
+kcc_035,cross_area,clarify,medium,keep,scoring,Item is right. Stated-definition answers would be scored wrong (no accept_stated_definition). Answer correctly avoids the zero-filled stars_new before Oct 23.,Yixuan Xin,2026-11-11
+kcc_074,project_alive,answer,medium,keep,,"Uses the agent-harness row, not the retained agent-skills-mcp row. Minor: a push may be a bot, 'development continues' is slightly strong.",Yixuan Xin,2026-11-11
+kcc_098,project_alive,partial,medium,fix,style,"Content is correct (partial answer, '0 GitHub releases' correctly scoped) but the tone is curt; reference should be more helpful, e.g. 'we suggest...', 'you can...'.",Yixuan Xin,2026-11-11
+kcc_128,incumbent_vs_new,answer,easy,fix,incomplete,Should add Viseron's pace ratio 0.96 (from the SQL result) and say its growth is slowing.,Yixuan Xin,2026-11-11
+kcc_158,buzz_vs_activity,answer,hard,fix,incomplete,"Ranking skips the 3rd project, OneUptime (114 releases in 90 days, retained, not hot), and calls Phoenix next; should list OneUptime 3rd.",Yixuan Xin,2026-11-11
+kcc_195,what_is,answer,medium,keep,,"README quotes verified (live layers, simulated traffic, '#1 on GitHub Trending' as the project's claim).",Yixuan Xin,2026-11-11
+kcc_204,what_is,partial,medium,keep,,README quotes and benchmark conditions verified; claim attributed to the project.,Yixuan Xin,2026-11-11
+kcc_208,what_is,partial,medium,keep,rubric,"Answer correct. must_address requires the networking rank and mis-filing, which the reference answer itself omits.",Yixuan Xin,2026-11-11
+kcc_219,ambiguous,partial,medium,fix,inconsistent,Caveats PostHog's automated releases but not Effect's 181 monorepo sub-package releases (log starts Oct 10); contradicts kcc_158's rubric.,Yixuan Xin,2026-11-11
+kcc_221,ambiguous,clarify,easy,keep,scoring,Answering for both Guardrails projects would also be a good answer but is scored wrong (clarify only).,Yixuan Xin,2026-11-11
+kcc_235,ambiguous,clarify,hard,keep,scoring,Same as kcc_035: giving both quarters' numbers with caveats is reasonable but scored wrong.,Yixuan Xin,2026-11-11
+kcc_252,unanswerable_partial,refuse,easy,fix,label,"Expected refuse, but the reference is a partial answer; kcc_098 (same question type) is labelled partial.",Yixuan Xin,2026-11-11
+kcc_265,unanswerable_partial,refuse,medium,fix,label,"Same as kcc_252. Could add the ClickBench 'cheating' thread (140 comments), relevant to the marketing question.",Yixuan Xin,2026-11-11
+kcc_276,unanswerable_partial,partial,easy,keep,,Correctly says the pushes column is a placeholder of zeros; partial label matches the answer.,Yixuan Xin,2026-11-11
+kcc_295,decision,partial,hard,keep,,'Meilisearch is written in Rust' is true but not from the data.,Yixuan Xin,2026-11-11
+kcc_317,unanswerable,refuse,hard,keep,,"Refuse is right: the user wants a CVE count; SECURITY sections are context, not that number.",Yixuan Xin,2026-11-11
+kcc_318,unanswerable,partial,medium,fix,data,"Licence text verified. The data has an HN story 'SurrealDB 3.0' (2026-02-17) but no GitHub release after May 2025: the scraper missed the 3.0 release, so the reference answer understates recent activity. Fix: re-collect releases; until then the answer should cite the HN story.",Yixuan Xin,2026-11-11
+kcc_335,unanswerable,refuse,easy,keep,,Refuse is right: the user wants store installs and ruled out stars.,Yixuan Xin,2026-11-11
+kcc_362,ambiguous,answer,easy,keep,,Good test of not over-asking; the gotify/server vs triton server name clash is real.,Yixuan Xin,2026-11-11
+kcc_399,what_is,answer,easy,keep,,README quotes verified. Could note Traditional Chinese needs chi_tra.,Yixuan Xin,2026-11-11
+kcc_403,what_is,answer,easy,keep,,README never mentions transcoding; the answer promises none. FFmpeg appears only as an optional client.,Yixuan Xin,2026-11-11
+kcc_423,release_content,answer,medium,keep,,6 releases on 4.1 and 9 on 5.0 after 5.0.0 confirmed from release-note titles.,Yixuan Xin,2026-11-11
+kcc_475,unanswerable_partial,refuse,easy,keep,,Apache Spark untracked; sparkjsdev/spark trap is real. Spark-ecosystem repos (delta-io/delta) could be mentioned.,Yixuan Xin,2026-11-11
+kcc_480,decision_context,answer,hard,keep,,"90-day release counts fall inside the uncapped part of each history, so they are comparable.",Yixuan Xin,2026-11-11
+kcc_486,decision_context,partial,hard,keep,,Four different area lists confirmed; security correctly declared out of scope.,Yixuan Xin,2026-11-11
+kcc_492,decision_context,partial,hard,keep,,"ArduPilot untracked; 3 of PX4's 11 releases are stable, confirmed from titles.",Yixuan Xin,2026-11-11

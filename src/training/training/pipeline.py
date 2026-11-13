@@ -39,6 +39,9 @@ def make_pipeline(image: str = IMAGE, project: str = PROJECT, secret: str = SECR
 
     env = {"GCP_PROJECT": project, "WANDB_API_KEY_SECRET": secret, "WANDB_PROJECT": "fomosavior",
            "PYTHONUNBUFFERED": "1", "TRAINING_IMAGE": image}   # the tune step records which image (code) ran
+    # another project's bucket (set when compiling; the defaults are the team bucket)
+    env.update({k: os.environ[k] for k in ("TUNING_GCS_PREFIX", "FOMO_SERVING", "LLM_MODEL", "GCP_LOCATION")
+                if os.environ.get(k)})
 
     def with_env(task, display_name: str):
         for k, v in env.items():

@@ -115,7 +115,7 @@ def main(argv=None) -> int:
     e.add_argument("--answer-location", default="", help="its location, e.g. us for a tuned endpoint")
     e.add_argument("--bench", default=str(ROOT / "benchmark/questions/questions_ms3.json"))
     e.add_argument("--split", choices=["train", "validation", "test"], default="test")
-    e.add_argument("--serving", default="gs://fomosavior-dvc-508704/serving", help="published data versions")
+    e.add_argument("--serving", default=os.environ.get("FOMO_SERVING", "gs://fomosavior-dvc-508704/serving"), help="published data versions")
     e.add_argument("--data-dir", default=str(ROOT / "data/eval_snapshot"), help="where the snapshot is copied")
     e.add_argument("--no-fetch", action="store_true", help="the snapshot is already in --data-dir")
     e.add_argument("--no-wandb", action="store_true")
