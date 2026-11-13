@@ -11,8 +11,30 @@ cannot answer, it says so.
 Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 3 branch: `milestone3`
 (Milestone 2: `milestone2`)
 
-Live on Cloud Run: app https://fomo-frontend-ob5msenqia-ue.a.run.app · API
-https://fomo-agent-api-ob5msenqia-ue.a.run.app (schemas at `/docs`)
+- Web app (Cloud Run, public): https://fomo-frontend-ob5msenqia-ue.a.run.app
+- API (Cloud Run, public): https://fomo-agent-api-ob5msenqia-ue.a.run.app, interactive docs at
+  [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
+  [`/health`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/health). It scales to zero when idle, so the first
+  request after a while takes 10–30 s.
+- W&B project `fomosavior`; the training run below is
+  [`fomo-sft-split_v1-72c0da6c`](https://forge.coreweave.com/wandb/kaijie-zhang-harvard/fomosavior/runs/xqt2nqha)
+- Pipeline runs, tuning results and scores: [Milestone 3 runs](#milestone-3-runs-evidence-and-results); every
+  course deliverable and where it is: [Milestone 3 deliverables, item by item](#milestone-3-deliverables-item-by-item)
+
+**A training run tracked in W&B** (gemini-3.5-flash tuned on Vertex AI; training and validation loss from Vertex):
+
+![W&B training curves](docs/ms3_evidence/wandb_training_curves_20261112.png)
+![W&B run config and summary](docs/ms3_evidence/wandb_run_overview_20261112.png)
+
+**The deployed service responding to a request:**
+
+```bash
+curl -s -X POST https://fomo-agent-api-ob5msenqia-ue.a.run.app/ask -H 'Content-Type: application/json' \
+  -d '{"question": "Which rl-embodied projects gained the most stars in the last 30 days?"}'
+```
+
+![curl against the Cloud Run API](docs/ms3_evidence/curl_ask.png)
+![The deployed web app answering a question](docs/ms3_evidence/app_answer.jpg)
 
 ## What changed since Milestone 2
 
@@ -45,7 +67,7 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
 - **Evaluation design.** An audit of the test questions' answer key ([`benchmark/audit/`](benchmark/audit/README.md)),
   a lenient behaviour score for clarify items, and a paired comparison of answer models with confidence intervals
   ([`benchmark/evaluation/`](benchmark/evaluation/README.md)). See
-  [Milestone 3 run: evidence and results](#milestone-3-runs-evidence-and-results).
+  [Milestone 3 runs: evidence and results](#milestone-3-runs-evidence-and-results).
 - **Benchmark.** A 500-question set written from the frozen data version `fa1124059b1db141`
   ([`benchmark/questions/questions_ms3.json`](benchmark/questions/questions_ms3.json)) was added,
   with the results of its evidence queries in [`benchmark/query_results/`](benchmark/query_results/). A fixed
@@ -384,7 +406,8 @@ day, a three-table join with a ratio, a window-function share change). `evaluate
 filled and scored on its own with `--bench` and nothing is counted twice. Questions that need forks, pushes, merged
 PRs or PyPI downloads, which the corpus's metrics export does not collect yet, carry a `disabled` reason and are
 skipped (the report lists them). The gold SQL has only been run on the synthetic test
-snapshot, and `expected_result` is still `TODO` in both: nothing is verified on real data yet.
+snapshot, and `expected_result` is still `TODO` in both (these Milestone 2 gold-SQL sets; the Milestone 3 sets below
+are scored by the rubric judge on the frozen data version).
 
 ```bash
 # on the frozen snapshot: fill expected_result once per gold-SQL file, then two members verify and sign verified_by
@@ -450,16 +473,16 @@ uv run --project src/training --group pipeline python -m training pipeline compi
 
 ### Milestone 3 runs: evidence and results
 
-Two full pipeline runs. Screenshots of the deployed service answering a request (curl and the app) are in
-[`docs/ms3_evidence/`](docs/ms3_evidence/): [`curl_ask.png`](docs/ms3_evidence/curl_ask.png),
-[`app_answer.jpg`](docs/ms3_evidence/app_answer.jpg).
+Two full pipeline runs. The screenshots of the deployed service answering a request are at the top of this README
+and in [`docs/ms3_evidence/`](docs/ms3_evidence/).
 
 #### Run 1 (2026-11-11, project `fomo-ivy`)
 
 One full pipeline run, `fomosavior-finetune-20261111211816`, on Vertex AI Pipelines (project `fomo-ivy`, image
 `training:9ed652f`). The team project's billing had stopped, so the run used a separate project; the bucket paths
 are no longer hard-coded (`FOMO_BUCKET`, `TUNING_GCS_PREFIX`, `FOMO_SERVING` in
-[`scripts/run_pipeline.sh`](scripts/run_pipeline.sh)). All five steps completed:
+[`scripts/run_pipeline.sh`](scripts/run_pipeline.sh)). All five steps ran to the end (the tuned model's evaluation
+scored no question, see below):
 
 ![Vertex AI pipeline run](docs/ms3/vertex_pipeline_run.png)
 
@@ -508,8 +531,8 @@ from the job's `metrics.json`, kept in [`docs/ms3/tuning_metrics_20261112.jsonl`
 
 Training and validation loss fall together, so 2 epochs did not overfit.
 
-![W&B training curves, run 2](docs/ms3_evidence/wandb_training_curves_20261112.png)
-![W&B run overview, run 2](docs/ms3_evidence/wandb_run_overview_20261112.png)
+Screenshots (also at the top of this README): [training curves](docs/ms3_evidence/wandb_training_curves_20261112.png),
+[run config and summary](docs/ms3_evidence/wandb_run_overview_20261112.png).
 
 The two baseline evaluations finished with no `403` (85 test questions, rubric judge `gemini-3.8-flash`; 2 and 1
 questions timed out with `504`):
@@ -532,10 +555,11 @@ request; the training suite runs locally: `uv run --project src/training --group
 |---|---|
 | 1. Experiment tracking with W&B | project `fomosavior`: train runs log config, data hashes, job state and Vertex's loss and accuracy curves; eval runs log accuracy, rubric scores and one row per question ([Fine-tuning and experiment tracking](#fine-tuning-and-experiment-tracking-milestone-3), [`tune.py`](src/training/training/tune.py), [`tracking.py`](src/agent/agent/tracking.py)); screenshots: [curves](docs/ms3_evidence/wandb_training_curves_20261112.png), [overview](docs/ms3_evidence/wandb_run_overview_20261112.png) |
 | 1. Serverless training on Vertex AI, one reproducible run | LoRA supervised tuning of `gemini-3.5-flash` on Vertex AI; two successful runs, each pinned by its image tag, split version and data sha256 ([Milestone 3 runs](#milestone-3-runs-evidence-and-results)); reproduce with `scripts/run_pipeline.sh build && scripts/run_pipeline.sh run` or `python -m training build && python -m training tune` |
-| 2. Serverless deployment (Cloud Run), how to redeploy | `agent-api` and `frontend` on Cloud Run, public: https://fomo-frontend-ob5msenqia-ue.a.run.app, https://fomo-agent-api-ob5msenqia-ue.a.run.app ([Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3), [`scripts/deploy_cloudrun.sh`](scripts/deploy_cloudrun.sh)) |
+| 2. Serverless deployment (Cloud Run), how to redeploy | `agent-api` and `frontend` on Cloud Run, public: https://fomo-frontend-ob5msenqia-ue.a.run.app, https://fomo-agent-api-ob5msenqia-ue.a.run.app ([Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3), [`scripts/deploy_cloudrun.sh`](scripts/deploy_cloudrun.sh)); service status: [`cloudrun_status.txt`](docs/ms3_evidence/cloudrun_status.txt), [`curl_health.json`](docs/ms3_evidence/curl_health.json) |
 | 3. ML workflow on Vertex AI Pipelines | build tuning data -> tune -> evaluate tuned model, with the deployed setup and the base model as baselines ([`pipeline.py`](src/training/training/pipeline.py), [`scripts/run_pipeline.sh`](scripts/run_pipeline.sh)); run screenshot: [`docs/ms3/vertex_pipeline_run.png`](docs/ms3/vertex_pipeline_run.png) |
-| 4. Production monitoring, how to access logs | one structured Cloud Logging entry per request, log-based metrics and alert policies, data checks, model scores per run ([Monitoring](#monitoring): `gcloud logging read` commands; [`logs.py`](src/agent/agent/logs.py), [`scripts/setup_monitoring.sh`](scripts/setup_monitoring.sh)); sample: [`cloud_logging.txt`](docs/ms3_evidence/cloud_logging.txt) |
+| 4. Production monitoring, how to access logs | one structured Cloud Logging entry per request, log-based metrics and alert policies, data checks, model scores per run ([Monitoring](#monitoring): `gcloud logging read` commands; [`logs.py`](src/agent/agent/logs.py), [`scripts/setup_monitoring.sh`](scripts/setup_monitoring.sh)); sample: [`cloud_logging.txt`](docs/ms3_evidence/cloud_logging.txt); alerting setup: [`monitoring_setup.txt`](docs/ms3_evidence/monitoring_setup.txt) |
 | 5. Working API: documented and tested | `POST /ask`, `GET /health`, `DELETE /sessions/{id}`, schemas at `<API URL>/docs` ([Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3), [`api.py`](src/agent/agent/api.py)); tests: [`test_api.py`](src/agent/tests/test_api.py), [`test_serving.py`](src/agent/tests/test_serving.py), [`test_monitoring.py`](src/agent/tests/test_monitoring.py) |
+| Evaluation scores | run 2 (2026-11-12, 85 test questions): deployed setup 0.494 behaviour accuracy / 0.306 rubric coverage, untuned base 0.494 / 0.320 ([table](#run-2-2026-11-12-team-project-ac215-508704)); run 1 with paired comparison and confidence intervals: [`benchmark/evaluation/README.md`](benchmark/evaluation/README.md); per-question results in the W&B eval runs |
 | Changes since Milestone 2 | [What changed since Milestone 2](#what-changed-since-milestone-2) |
 | Evidence of a running system | a training run in W&B and the deployed service answering a request: [Milestone 3 runs](#milestone-3-runs-evidence-and-results), [`docs/ms3_evidence/`](docs/ms3_evidence/) ([`curl_ask.png`](docs/ms3_evidence/curl_ask.png), [`app_answer.jpg`](docs/ms3_evidence/app_answer.jpg)) |
 
@@ -548,7 +572,7 @@ request; the training suite runs locally: `uv run --project src/training --group
 - [x] benchmark: 500 single-turn questions + 150 multi-turn conversations on a frozen data version, fixed split `split_v1`
 - [x] content filter on every prompt (serving, evaluation, tuning data)
 - [x] two pipeline runs with successful Vertex tuning jobs tracked in W&B (run 1: all five steps; run 2: tuning and both baselines done), loss curves and screenshots in [`docs/ms3/`](docs/ms3/) and [`docs/ms3_evidence/`](docs/ms3_evidence/) ([Milestone 3 runs](#milestone-3-runs-evidence-and-results)); deployed vs base answer models compared on the test split ([`benchmark/evaluation/`](benchmark/evaluation/README.md))
-- [x] the tuned model's scores: run 1's evaluation returned `403` (Gemini access on that project restricted); run 2's was still running at submission time (`python -m training evaluate --answer-model <tuned endpoint>` reruns it)
+- [ ] the tuned model's scores: run 1's evaluation returned `403` (Gemini access on that project restricted); run 2's was still running at submission time (`python -m training evaluate --answer-model <tuned endpoint>` reruns it)
 - [x] screenshots of the deployed service answering a request: [`docs/ms3_evidence/curl_ask.png`](docs/ms3_evidence/curl_ask.png), [`docs/ms3_evidence/app_answer.jpg`](docs/ms3_evidence/app_answer.jpg)
 
 Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.

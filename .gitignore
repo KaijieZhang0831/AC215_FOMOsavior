@@ -35,3 +35,6 @@ node_modules/
 dist/
 .DS_Store
 benchmark/evaluation/.Rhistory
+
+# local run notes (each member keeps their own)
+run_logs/
