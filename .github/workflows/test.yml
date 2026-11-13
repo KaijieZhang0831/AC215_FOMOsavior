@@ -2,7 +2,7 @@ name: tests
 
 on:
   push:
-    branches: [main, milestone2]
+    branches: [main, milestone2, milestone3]
   pull_request:
 
 jobs:
@@ -10,13 +10,16 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        service: [corpus, rag, agent]
+        service: [corpus, rag, agent, training]
+        include:
+          - service: training
+            groups: --group pipeline   # also compiles the Vertex AI pipeline (training/pipeline.py, needs kfp)
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Run tests
         working-directory: src/${{ matrix.service }}
-        run: uv run --locked pytest -q tests
+        run: uv run --locked ${{ matrix.groups }} pytest -q tests
 
   compose:
     runs-on: ubuntu-latest

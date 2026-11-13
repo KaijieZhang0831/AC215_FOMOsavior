@@ -28,6 +28,14 @@ def test_select_split_keeps_only_that_split(tmp_path):
     assert select_split(bench, f, "test")["version"] == "v"
 
 
+def test_run_names_tell_the_answer_models_apart():
+    from agent.tracking import answer_tag
+    assert answer_tag(None) == "" and answer_tag("") == ""
+    assert answer_tag("gemini-3.8-flash") == "-answer-gemini-3.8-flash"     # as deployed
+    assert answer_tag("gemini-2.5-flash") == "-answer-gemini-2.5-flash"     # untuned base
+    assert answer_tag("projects/1/locations/us-central1/endpoints/456") == "-answer-endpoint-456"   # tuned
+
+
 def test_failed_judgments_and_agent_errors_are_counted_not_dropped():
     from agent.rubric import summarize as rubric_summary
     items = [{"category": "hot", "got": "answer", "judge": {"coverage": 0.5, "red_flags_hit": 0}},
