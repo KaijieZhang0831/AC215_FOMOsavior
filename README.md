@@ -249,6 +249,11 @@ curl -s -X POST "$API/ask" -H 'Content-Type: application/json' \
   -d '{"question": "Which rl-embodied projects gained the most stars in the last 30 days?"}'
 ```
 
+The deployed service answering that request (`docs/ms3_evidence/curl_ask.png`; the full response is in
+[`docs/ms3_evidence/curl_ask.json`](docs/ms3_evidence/curl_ask.json)):
+
+![curl to the deployed agent-api on Cloud Run](docs/ms3_evidence/curl_ask.png)
+
 Tests: `src/agent/tests/test_api.py` (endpoints, sessions, error responses) and
 [`test_serving.py`](src/agent/tests/test_serving.py) (log entries, data download), offline with the fake LLM.
 
@@ -483,7 +488,8 @@ request; the training suite runs locally: `uv run --project src/training --group
 - [x] monitoring in three layers ([Monitoring](#monitoring)); Cloud Logging sample, health and `/ask` responses from the deployed service in [`docs/ms3_evidence/`](docs/ms3_evidence/)
 - [x] benchmark: 500 single-turn questions + 150 multi-turn conversations on a frozen data version, fixed split `split_v1`
 - [x] content filter on every prompt (serving, evaluation, tuning data)
-- [ ] completed pipeline run with the tuned model's scores; W&B run link and screenshot in `docs/ms3_evidence/`
+- [x] completed pipeline run (all five steps) and a successful Vertex tuning job tracked in W&B, with loss curves and screenshots in [`docs/ms3/`](docs/ms3/) ([Milestone 3 run](#milestone-3-run-evidence-and-results)); deployed vs base answer models compared on the test split ([`benchmark/evaluation/`](benchmark/evaluation/README.md))
+- [ ] the tuned model's scores: its evaluation returned `403` on every question (Gemini access on the run's project restricted, appeal filed); rerun `python -m training evaluate --answer-model <tuned endpoint>` once access is back
 - [ ] screenshot of the deployed app answering a question in `docs/ms3_evidence/`
 
 Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.
