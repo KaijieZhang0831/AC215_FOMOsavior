@@ -612,3 +612,28 @@ Next (MS4): learned refresh scheduler, Cloud Run jobs for the daily pipeline, a 
 The agent has two inputs from the same corpus: **text** (docs.jsonl via retrieval, the vector store via rag) for
 "what is X", and **numbers** (fomo.duckdb, via SQL it writes itself) for "what is hot / how many stars / releases /
 since when"; the hot ranking is `repo_trends` there, not hot.json. Both are produced ahead of time by the daily pipeline; the agent never calls GitHub itself.
+
+The two diagrams above show the Milestone 2 system: the data pipeline and the services on the VM. Milestone 3 adds
+the serving path on Cloud Run and the training path on Vertex AI, around the same bucket:
+
+```mermaid
+flowchart LR
+  user([User or TF]) --> fe["Cloud Run: fomo-frontend"]
+  user --> api
+  fe -->|POST /ask| api["Cloud Run: fomo-agent-api"]
+  api -->|"plan, SQL, answer"| gem["Vertex AI: gemini-3.8-flash"]
+  api -->|"one JSON log entry per request"| log["Cloud Logging, log-based metrics, alerts"]
+  vm["VM: corpus daemon"] -->|"daily data version"| bucket[("GCS bucket: serving/, training/, pipeline-root/")]
+  bucket -->|"newest data at startup"| api
+  subgraph pipe ["Vertex AI Pipelines: training image"]
+    build[build tuning data] --> tune["tune: LoRA SFT of gemini-3.5-flash"] --> evt[evaluate tuned]
+    evd[evaluate deployed]
+    evb[evaluate base]
+  end
+  bucket --> pipe
+  tune --> wandb["W&B: train run, loss curves"]
+  evt --> wandb2["W&B: eval runs"]
+  evd --> wandb2
+  evb --> wandb2
+  tune -.->|"tuned endpoint, if it scores better (LLM_ANSWER_MODEL)"| api
+```
