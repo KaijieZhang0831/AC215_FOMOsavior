@@ -4,7 +4,8 @@
   python -m training evidence --snapshot DIR      re-run the benchmark's evidence SQL: benchmark/query_results/
   python -m training build [--trajectories PATH] Vertex tuning files from the train/validation splits: data/training/
   python -m training tune [--dry-run] [...]      Vertex AI supervised tuning job, tracked in W&B
-  python -m training curves --job J --wandb-run R   copy a tuning job's loss curves into a W&B run
+  python -m training curves --job J --wandb-run R   copy a finished tuning job's loss curves into a W&B run
+  python -m training curves --job J --watch          follow a running job's curves live in a new W&B run
   python -m training evaluate [--answer-model M]  test split on the frozen snapshot, M writes the answers
   python -m training pipeline compile | run       the Vertex AI pipeline of all of the above (pipeline.py)
 """
@@ -103,9 +104,11 @@ def main(argv=None) -> int:
     t.set_defaults(fn=cmd_tune)
     c = sub.add_parser("curves", help="a tuning job's loss curves into W&B: into an existing run, or live (--watch)")
     c.add_argument("--job", required=True, help="tuning job id or full name")
-    c.add_argument("--wandb-run", help="W&B run id (the last part of the run's URL) to copy the curves into")
+    c.add_argument("--wandb-run", help="without --watch: the W&B run id (last part of its URL) to copy every curve "
+                                       "value into (values already there are logged again); with --watch: only noted "
+                                       "in the new run's config as the train run it belongs to")
     c.add_argument("--watch", action="store_true",
-                   help="follow the running job: log new points every minute to a W&B run <tuned name>-loss")
+                   help="follow a running job: log new points every minute to a new W&B run <tuned name>-loss")
     c.add_argument("--epochs", type=int, default=0, help="for vertex/epoch if the job does not report it")
     c.add_argument("--log-dir", default=str(ROOT / "data/training_runs"))
     c.add_argument("--location", default="us")

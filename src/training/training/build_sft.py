@@ -217,8 +217,19 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = None) -> dict:
+def example_flagged(ex: dict) -> bool:
+    """True if any part of the example still matches the content filter, checked on the raw text of each part
+    (on JSON text a line break would be "\\n" and split a match such as "sexually\\nexplicit")."""
     from agent.content_filter import flagged
+    for c in ex["contents"]:
+        for p in c["parts"]:
+            texts = [p["text"]] if "text" in p else [json.dumps(p, ensure_ascii=False)]
+            if any(flagged(t) for t in texts):
+                return True
+    return False
+
+
+def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = None) -> dict:
     record = root / "benchmark/questions"
     evidence = json.loads((root / EVIDENCE).read_text(encoding="utf-8"))
     test_texts = set()
@@ -245,7 +256,7 @@ def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = No
                 left_out.append({"source": name, "id": item_id, "reason": where})
                 continue
             check(ex)
-            if flagged(json.dumps(ex, ensure_ascii=False)):   # the prompt filter missed something: never tune on it
+            if example_flagged(ex):   # the prompt filter missed something: never tune on it
                 left_out.append({"source": name, "id": item_id, "reason": "sensitive text left after the content filter"})
                 continue
             files["sft"][where].append(ex)
@@ -259,7 +270,7 @@ def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = No
                 left_out.append({"source": "trajectories_v1", "id": item_id, "reason": where})
                 continue
             check(ex)
-            if flagged(json.dumps(ex, ensure_ascii=False)):
+            if example_flagged(ex):
                 left_out.append({"source": "trajectories_v1", "id": item_id,
                                  "reason": "sensitive text left after the content filter"})
                 continue

@@ -111,14 +111,19 @@ serves 3.5 Flash).
 W&B project `$WANDB_PROJECT` (default `fomosavior`), `job_type` train. The config holds the hyperparameters,
 the split version, the data file hashes, and the training image with its tag, so every run names the code
 that produced it. The data files are logged as a dataset artifact. While the job runs, the step records the
-job state every minute and reads the training and validation loss from the Vertex TensorBoard behind the
-job's experiment (Vertex records them there, not in the bucket), so the loss curves appear in W&B as they are
-written; the two series use their own x-axes (`job/minute` and
-`vertex/step`), so neither drops the other's points. At the end it logs the tuned model and endpoint and
-Vertex's `tuning_data_stats`. The full run record, which is the config, the job as Vertex returned it at the
-start and at the end, and every state change with its time, is saved both as a W&B artifact (type `job`) and
-as `tuning_record.json` next to the tuning files in `gs://fomosavior-dvc-508704/training/<run>/`. The record
-in the bucket stays even without W&B. The evaluation runs (`agent evaluate --wandb`,
+job state every minute and reads Vertex's curves (training and validation loss, token accuracy, number of
+predictions) where Vertex keeps them: the TensorBoard behind the job's `experiment` for Gemini 2.5 and earlier,
+or, for `gemini-3.5-flash`, the `metrics.json` file at the job's `gcs_metrics_uri`, which Vertex writes when the
+job ends (one JSON line per step and metric). After the job ends the step keeps reading once a minute for up to
+10 minutes so late values are not lost. The two series use their own x-axes (`job/minute` and `vertex/step`),
+so neither drops the other's points. It also logs perplexity, epoch and the best validation loss, and at the end
+the tuned model and endpoint and Vertex's `tuning_data_stats`. The endpoint (`--endpoint-out`, which the next
+pipeline step evaluates) and the full run record are written before anything that talks to W&B, so a W&B error
+cannot lose them. The record (the config, the job as Vertex returned it at the start and at the end, every
+state change with its time, and a summary of the curves) is saved as `tuning_record.json` in the run's log
+folder, next to the tuning files in `gs://fomosavior-dvc-508704/training/<run>/`, and as a W&B artifact (type
+`tuning-record`); the raw `metrics.json` is kept there too. The record in the bucket stays even without W&B.
+`python -m training curves --job <id> --wandb-run <run>` copies a finished job's curves into an existing run. The evaluation runs (`agent evaluate --wandb`,
 `job_type` eval) go to the same project, so base and tuned models can be compared on the test split.
 
 ## Evaluation (`training/evaluate.py`)

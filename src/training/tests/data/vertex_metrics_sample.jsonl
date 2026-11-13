@@ -1,0 +1,12 @@
+{"step":1,"wall_time_seconds":1794533604,"metric_name":"/train_fraction_of_correct_next_step_preds","value":0.6686157584190369}
+{"step":1,"wall_time_seconds":1794533604,"metric_name":"/train_num_predictions","value":7867.0}
+{"step":1,"wall_time_seconds":1794533604,"metric_name":"/train_total_loss","value":1.5704975128173828}
+{"step":1,"wall_time_seconds":1794533637,"metric_name":"/eval_fraction_of_correct_next_step_preds","value":0.6734331846237183}
+{"step":1,"wall_time_seconds":1794533637,"metric_name":"/eval_num_predictions","value":7839.5}
+{"step":1,"wall_time_seconds":1794533637,"metric_name":"/eval_total_loss","value":1.5554006099700928}
+{"step":2,"wall_time_seconds":1794533645,"metric_name":"/train_fraction_of_correct_next_step_preds","value":0.6682707071304321}
+{"step":2,"wall_time_seconds":1794533645,"metric_name":"/train_num_predictions","value":6650.0}
+{"step":2,"wall_time_seconds":1794533645,"metric_name":"/train_total_loss","value":1.6175488233566284}
+{"step":3,"wall_time_seconds":1794533650,"metric_name":"/train_fraction_of_correct_next_step_preds","value":0.6703855395317078}
+{"step":3,"wall_time_seconds":1794533650,"metric_name":"/train_num_predictions","value":7081.0}
+{"step":3,"wall_time_seconds":1794533650,"metric_name":"/train_total_loss","value":1.6048760414123535}

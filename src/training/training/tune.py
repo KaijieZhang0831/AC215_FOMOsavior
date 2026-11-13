@@ -8,13 +8,13 @@
 What goes to W&B (project $WANDB_PROJECT, default "fomosavior", job_type "train"):
   config    base model, hyperparameters, split version, example counts, sha256 of each data file,
             the training image and the code version (its tag) the run used
-  artifact  the training and validation files themselves (type "dataset"); the full Vertex job record
-            (type "tuning-record"); the loss curves as Vertex recorded them (type "metrics")
+  artifact  the training and validation files themselves (type "dataset"); the log folder below with the full
+            Vertex job record (type "tuning-record"); the loss curves (type "metrics")
   history   two x-axes, so neither series is dropped: `job/minute` (job state every minute while it runs)
             and `vertex/step` (training and validation loss per step, each value logged once; CurveTracker).
             Vertex keeps the curves in one of two places: the TensorBoard behind the job's `experiment`
             (older models) or the `gcs_metrics_uri` file metrics.json (gemini-3.5-flash); both are read every
-            minute and, after the job ends, for up to 10 more minutes until nothing new arrives
+            minute and, after the job ends, once a minute for up to 10 more minutes until nothing new arrives
   summary   tuned model and endpoint, Vertex's tuning_data_stats, final state, wall time, console link
 
   derived   vertex/<curve>_perplexity = exp(loss) for every loss curve, vertex/epoch from the step count,
@@ -24,8 +24,10 @@ Everything is also written to disk while the job runs, independent of W&B (RunLo
   train.log          every line the step prints, with UTC time (state changes, curve values, errors)
   events.jsonl       one JSON object per event: config, upload, job start, each state change, each curve
                      point with its derived values, the end
-  curves.json        the full curves as Vertex recorded them (at the end)
-  tuning_record.json the config, the job as Vertex returned it at the start and at the end, the timeline
+  curves.json        the curves as read (at the end), names as logged to W&B without the vertex/ prefix
+  vertex_metrics.json the raw metrics.json from Vertex (gemini-3.5-flash), copied whenever it changes
+  tuning_record.json the config, the job as Vertex returned it at the start and at the end, the timeline;
+                     written before anything that talks to W&B, right after --endpoint-out
 After every minute the folder is copied to <gcs-prefix>/<run>/logs/ in the bucket, so a pipeline container
 that stops loses at most a minute; at the end the folder also goes to W&B (artifact type "tuning-record").
 
@@ -193,66 +195,6 @@ def read_tuning_curves(experiment: str) -> dict[str, list[tuple[int, float]]]:
     return curves
 
 
-def curves_from_metrics(obj) -> dict[str, list[tuple[int, float]]]:
-    """Curves from the job's metrics.json (gcs_metrics_uri), whose layout Vertex does not document: any list of
-    records that carry a step and numbers ({"step": 3, "train_total_loss": 0.9, ...}), or a curve name mapped to
-    [(step, value)] pairs or to {"step", "value"} records, found anywhere in the JSON."""
-    curves: dict[str, dict[int, float]] = {}
-
-    def num(v):
-        if isinstance(v, bool):
-            return None
-        if isinstance(v, (int, float)):
-            return float(v)
-        if isinstance(v, str):
-            try:
-                return float(v)
-            except ValueError:
-                return None
-        if isinstance(v, dict):   # {"value": x} / {"scalar": {"value": x}}
-            return num(v.get("value", v.get("scalar")))
-        return None
-
-    def step_of(r: dict):
-        for k in ("step", "steps", "global_step", "iteration"):
-            if k in r and num(r[k]) is not None:
-                return int(num(r[k]))
-        return None
-
-    def walk(o, name: str = ""):
-        if isinstance(o, list) and o and all(isinstance(r, dict) for r in o) and step_of(o[0]) is not None:
-            for r in o:
-                st = step_of(r)
-                if st is None:
-                    continue
-                if name and num(r.get("value")) is not None:
-                    curves.setdefault(name, {})[st] = num(r["value"])
-                    continue
-                for k, v in r.items():
-                    if k in ("step", "steps", "global_step", "iteration", "timestamp", "time", "wall_time"):
-                        continue
-                    if num(v) is not None:
-                        curves.setdefault(f"{name}/{k}".strip("/"), {})[st] = num(v)
-            return
-        if isinstance(o, list) and name and o and all(isinstance(r, (list, tuple)) and len(r) == 2 for r in o):
-            for st, v in o:
-                if num(st) is not None and num(v) is not None:
-                    curves.setdefault(name, {})[int(num(st))] = num(v)
-            return
-        if isinstance(o, dict):
-            for k, v in o.items():
-                walk(v, f"{name}/{k}".strip("/") if name else str(k))
-        elif isinstance(o, list):
-            for v in o:
-                walk(v, name)
-
-    walk(obj)
-    out = {k: sorted(v.items()) for k, v in curves.items() if v}
-    leaves = [k.rsplit("/", 1)[-1] for k in out]
-    return {(k.rsplit("/", 1)[-1] if leaves.count(k.rsplit("/", 1)[-1]) == 1 else k.replace("/", "_")): v
-            for k, v in out.items()}
-
-
 def read_metrics_text(uri: str, project: str | None) -> str | None:
     """The job's metrics.json as text; None while Vertex has not written it."""
     from google.cloud import storage
@@ -264,17 +206,18 @@ def read_metrics_text(uri: str, project: str | None) -> str | None:
 
 
 def parse_metrics_text(text: str) -> dict[str, list[tuple[int, float]]]:
-    """Curves from metrics.json text: one JSON document, or one JSON object per line."""
-    try:
-        return curves_from_metrics(json.loads(text))
-    except json.JSONDecodeError:
-        rows = []
-        for line in text.splitlines():
-            try:
-                rows.append(json.loads(line))
-            except json.JSONDecodeError:
-                continue
-        return curves_from_metrics(rows)
+    """Curves from the metrics.json of a gemini-3.5-flash tuning job, which Vertex writes when the job ends: one
+    JSON object per line, {"step": 1, "wall_time_seconds": ..., "metric_name": "/train_total_loss", "value": 1.57}.
+    Curve names drop the leading "/": train_total_loss, eval_total_loss, train_fraction_of_correct_next_step_preds,
+    ... A line without those fields is skipped (the raw file is kept, see CurveTracker)."""
+    curves: dict[str, dict[int, float]] = {}
+    for line in text.splitlines():
+        try:
+            r = json.loads(line)
+            curves.setdefault(r["metric_name"].strip("/"), {})[int(r["step"])] = float(r["value"])
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return {name: sorted(points.items()) for name, points in curves.items()}
 
 
 def read_metrics_file(uri: str, project: str | None) -> dict[str, list[tuple[int, float]]]:
@@ -299,8 +242,8 @@ class CurveTracker:
 
     Where the curves are: job.experiment (older models: a Vertex AI Experiment) or job.gcs_metrics_uri
     (gemini-3.5-flash: a metrics.json file). The raw metrics.json is copied into the RunLog folder whenever it
-    changes, so the numbers are kept even if its layout ever stops matching curves_from_metrics. Every problem
-    (no source yet, file not written yet, unreadable, nothing parsed) is written to train.log once."""
+    changes, so the numbers are kept even if its layout ever stops matching parse_metrics_text. "No source yet",
+    "file not written yet" and "nothing parsed" go to train.log once; a failed read is logged each time."""
 
     def __init__(self, run, log: RunLog, project: str | None, epochs: int | None):
         self.run, self.log, self.project, self.epochs = run, log, project, epochs
@@ -334,8 +277,8 @@ class CurveTracker:
                     (self.log.folder / "vertex_metrics.json").write_text(text, encoding="utf-8")
                 curves = parse_metrics_text(text)
                 if not curves:
-                    self._note("unparsed", "WARNING curves: metrics.json has no step/value series this code knows; "
-                                           "the raw file is kept as vertex_metrics.json in the run's log folder")
+                    self._note("unparsed", "WARNING curves: metrics.json has no lines with step, metric_name and "
+                                           "value; the raw file is kept as vertex_metrics.json in the log folder")
             else:
                 self._note("no-source", "curves: the job has no experiment or metrics file yet")
                 return 0
@@ -347,29 +290,32 @@ class CurveTracker:
                 self.log.line(f"curves found in {self.source}: {', '.join(sorted(curves))}")
             self.curves = curves
         spe = steps_per_epoch(job, self.epochs)
+        ended = getattr(getattr(job, "state", None), "name", "") == "JOB_STATE_SUCCEEDED"
+        if spe is None and ended and self.epochs and self.curves:   # a finished job's file holds every step
+            spe = max(st for pts in self.curves.values() for st, _ in pts) / self.epochs
         points = new_series_points(self.curves, self.seen)
         for point in points:
             point = with_derived(point, spe, self.best)
             self.run.log(point)
             self.log.event("curve_point", **point)
-            self.last.update(point)
+            if point["vertex/step"] >= self.last.get("vertex/step", point["vertex/step"]):   # final = latest step
+                self.last.update(point)
             self.log.line(f"  step {point['vertex/step']:>5}  " + "  ".join(
                 f"{k[len('vertex/'):]}={v:.4f}" for k, v in point.items() if k != "vertex/step" and isinstance(v, float)))
         return len(points)
 
     def drain(self, client, job, wait_minutes: int = 10, sleep=time.sleep):
-        """After the job has ended: Vertex can write the last values (or the whole metrics.json) a little later, so
-        keep polling once a minute until a poll after the first curves brings nothing new, at most wait_minutes."""
+        """After the job has ended (the caller has just polled): Vertex can write the last values, or the whole
+        metrics.json, a little later. Wait a minute and poll again, until a poll after the first curves brings
+        nothing new, for at most wait_minutes."""
         for _ in range(wait_minutes):
-            new = self.poll(job)
-            if self.curves and new == 0:
-                return job
             sleep(60)
             try:
                 job = client.tunings.get(name=job.name)
             except Exception as e:
                 self.log.line(f"could not refresh the job: {type(e).__name__}: {e}")
-        self.poll(job)
+            if self.poll(job) == 0 and self.curves:
+                break
         return job
 
     def summary(self) -> dict:
@@ -477,7 +423,7 @@ def main(args) -> int:
     log.line(f"  console: {run.summary['vertex_console']}")
     log.event("job_started", job=_dump(job))
     record = {"config": config, "data_uris": uris, "job_at_start": _dump(job), "timeline": []}
-    tracker, last_state = CurveTracker(run, log, project, args.epochs), None
+    tracker, last_state, failed_refreshes = CurveTracker(run, log, project, args.epochs), None, 0
     while True:
         state = getattr(job.state, "name", str(job.state))
         minute = round((time.time() - t0) / 60, 2)
@@ -495,12 +441,43 @@ def main(args) -> int:
         time.sleep(60)
         try:
             job = client.tunings.get(name=job.name)
+            failed_refreshes = 0
         except Exception as e:   # one failed status call must not end the step while the job runs on
-            log.line(f"could not refresh the job: {type(e).__name__}: {e}")
+            failed_refreshes += 1
+            log.line(f"could not refresh the job ({failed_refreshes} in a row): {type(e).__name__}: {e}")
+            if failed_refreshes >= 30:
+                state = "STATUS_UNAVAILABLE"
+                log.line("no job status for 30 minutes: stopping the step; the job may still finish on Vertex")
+                break
 
     job = tracker.drain(client, job)
+    # the next pipeline step needs the endpoint and the record matters most: write both before anything that
+    # talks to W&B or the bucket can fail
+    endpoint = job.tuned_model.endpoint if job.tuned_model else ""
+    if getattr(args, "endpoint_out", None):   # pipeline step output: the next step evaluates this endpoint
+        Path(args.endpoint_out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.endpoint_out).write_text(endpoint)
+    record.update({"job_at_end": _dump(job), "final_state": state, "wall_minutes": round((time.time() - t0) / 60, 1),
+                   "curves": tracker.summary(), "wandb_run": getattr(run, "url", None),
+                   "wandb_run_id": getattr(run, "id", None)})
+    log.write("tuning_record.json", record)
     log.sync()
-    run.summary.update({"state": state, "wall_minutes": round((time.time() - t0) / 60, 1), **tracker.summary()})
+    try:
+        finish_run(run, log, tracker, job, record, state, name, config["gcs_prefix"], project)
+    except Exception as e:   # W&B or the bucket failed: the endpoint and the record on disk are already written
+        log.line(f"WARNING could not finish the W&B run: {type(e).__name__}: {e}")
+    log.sync()
+    log.line(f"{state}: {endpoint or 'no tuned model'}")
+    log.sync()
+    return 0 if state == "JOB_STATE_SUCCEEDED" else 1
+
+
+def finish_run(run, log: RunLog, tracker: CurveTracker, job, record: dict, state: str, name: str,
+               gcs_prefix: str, project: str | None) -> None:
+    """The end of the tune step's W&B run: summary, curves, the record in the bucket, the log folder as an
+    artifact."""
+    import wandb
+    run.summary.update({"state": state, "wall_minutes": record["wall_minutes"], **tracker.summary()})
     if job.tuned_model:
         run.summary.update({"tuned_model": job.tuned_model.model, "tuned_endpoint": job.tuned_model.endpoint})
     if job.tuning_data_stats:
@@ -508,30 +485,20 @@ def main(args) -> int:
     if job.error:
         run.summary["error"] = str(job.error)
     tracker.save()
-    record.update({"job_at_end": _dump(job), "final_state": state, "wall_minutes": run.summary["wall_minutes"],
-                   "curves": tracker.summary(), "wandb_run": getattr(run, "url", None),
-                   "wandb_run_id": getattr(run, "id", None)})
     try:
-        run.summary["record"] = write_record(record, config["gcs_prefix"], project)
-    except Exception as e:  # the W&B artifact below still holds the record
-        log.line(f"could not write tuning_record.json: {type(e).__name__}: {e}")
-    log.write("tuning_record.json", record)
-    log.line(f"{state} after {run.summary['wall_minutes']} min; {len(tracker.seen)} curve steps; "
+        run.summary["record"] = write_record(record, gcs_prefix, project)
+    except Exception as e:  # the copy on disk and the W&B artifact below still hold the record
+        log.line(f"could not write tuning_record.json to the bucket: {type(e).__name__}: {e}")
+    log.line(f"{state} after {record['wall_minutes']} min; {len(tracker.seen)} curve steps; "
              f"tuned endpoint: {job.tuned_model.endpoint if job.tuned_model else 'none'}")
     log.event("end", state=state, summary={k: v for k, v in dict(run.summary).items() if not k.startswith("_")})
     run.summary["logs"] = log.sync() or str(log.folder)
     job_art = wandb.Artifact(f"vertex-tuning-job-{name}", type="tuning-record")   # "job" is reserved by W&B
-    for p in sorted(log.folder.iterdir()):   # train.log, events.jsonl, curves.json, tuning_record.json
+    for p in sorted(log.folder.iterdir()):   # train.log, events.jsonl, curves.json, tuning_record.json, ...
         if p.is_file():
             job_art.add_file(str(p))
     run.log_artifact(job_art)
     run.finish()
-    endpoint = job.tuned_model.endpoint if job.tuned_model else ""
-    if getattr(args, "endpoint_out", None):   # pipeline step output: the next step evaluates this endpoint
-        Path(args.endpoint_out).parent.mkdir(parents=True, exist_ok=True)
-        Path(args.endpoint_out).write_text(endpoint)
-    log.line(f"{state}: {endpoint or 'no tuned model'}")
-    return 0 if state == "JOB_STATE_SUCCEEDED" else 1
 
 
 def log_curves_artifact(run, curves: dict) -> None:
@@ -605,10 +572,19 @@ def backfill(args) -> int:
     run.define_metric("vertex/step")
     run.define_metric("vertex/*", step_metric="vertex/step")
     hp = getattr(getattr(job, "supervised_tuning_spec", None), "hyper_parameters", None)
-    spe, best = steps_per_epoch(job, getattr(hp, "epoch_count", None) or getattr(args, "epochs", None)), {}
+    epochs = int(getattr(hp, "epoch_count", None) or getattr(args, "epochs", None) or 0)
+    spe = steps_per_epoch(job, epochs) or (max(st for pts in curves.values() for st, _ in pts) / epochs
+                                           if epochs else None)   # a finished job: every step is in the file
+    best = {}
     points = [with_derived(p, spe, best) for p in new_series_points(curves, set())]
+    last: dict = {}
     for point in points:
         run.log(point)
+        last.update(point)
+    run.summary.update({"curve_values": len(points), "curve_names": sorted(curves), "curves_status": "ok",
+                        "curve_source": getattr(job, "gcs_metrics_uri", None) or getattr(job, "experiment", None),
+                        **{f"final/{k[len('vertex/'):]}": v for k, v in last.items() if k != "vertex/step"},
+                        **{f"best/{k[len('vertex/'):]}": v for k, v in best.items()}})
     log_curves_artifact(run, curves)
     run.finish()
     print(f"logged {len(points)} steps of {', '.join(sorted(curves))} to run {args.wandb_run}")

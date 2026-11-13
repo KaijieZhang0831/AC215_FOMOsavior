@@ -199,15 +199,14 @@ def test_no_tuning_example_contains_text_the_content_filter_flags(tmp_path):
     assert not any("sensitive" in x["reason"] for x in manifest["left_out"])   # the prompt filter already caught all
 
 
-def test_curves_are_read_from_a_metrics_file_in_the_layouts_vertex_may_use():
-    from training.tune import curves_from_metrics
-    rows = [{"step": 1, "train_total_loss": "1.5", "time": 9}, {"step": 2, "train_total_loss": 1.2}]
-    assert curves_from_metrics(rows) == {"train_total_loss": [(1, 1.5), (2, 1.2)]}
-    nested = {"metrics": {"eval_total_loss": [{"step": 5, "value": 0.8}], "train_total_loss": [[5, 1.0]]}}
-    assert curves_from_metrics(nested) == {"eval_total_loss": [(5, 0.8)], "train_total_loss": [(5, 1.0)]}
-    clash = {"train": [{"step": 1, "loss": 1.0}], "eval": [{"step": 1, "loss": 2.0}]}
-    assert curves_from_metrics(clash) == {"train_loss": [(1, 1.0)], "eval_loss": [(1, 2.0)]}
-    assert curves_from_metrics({"note": "x", "n": 3}) == {}
+def test_curves_are_read_from_the_metrics_file_vertex_writes():
+    from training.tune import parse_metrics_text
+    raw = (ROOT / "src/training/tests/data/vertex_metrics_sample.jsonl").read_text(encoding="utf-8")
+    curves = parse_metrics_text(raw)
+    assert sorted(curves) == ["eval_fraction_of_correct_next_step_preds", "eval_num_predictions", "eval_total_loss",
+                              "train_fraction_of_correct_next_step_preds", "train_num_predictions", "train_total_loss"]
+    assert curves["eval_total_loss"][0] == (1, 1.5554006099700928)
+    assert parse_metrics_text("not json\n{}\n") == {}
 
 
 class _Run:
@@ -226,9 +225,10 @@ class _Job:
 
 def test_the_tracker_logs_each_value_once_keeps_the_raw_file_and_waits_for_late_values(tmp_path, monkeypatch):
     from training import tune
-    texts = iter([None, json.dumps([{"step": 1, "train_total_loss": 2.0}]),
-                  json.dumps([{"step": 1, "train_total_loss": 2.0}, {"step": 2, "train_total_loss": 1.0,
-                                                                     "eval_total_loss": 1.5}])])
+    line = '{{"step": {}, "metric_name": "/{}", "value": {}}}'.format
+    texts = iter([None, line(1, "train_total_loss", 2.0),
+                  "\n".join([line(1, "train_total_loss", 2.0), line(2, "train_total_loss", 1.0),
+                             line(2, "eval_total_loss", 1.5)])])
     current = {"t": None}
 
     def fake_read(uri, project):
@@ -246,6 +246,7 @@ def test_the_tracker_logs_each_value_once_keeps_the_raw_file_and_waits_for_late_
     assert tr.poll(job) == 1
     client = type("C", (), {"tunings": type("T", (), {"get": staticmethod(lambda name: job)})()})()
     tr.drain(client, job, wait_minutes=5, sleep=lambda s: None)   # the late step 2 arrives after the job ended
+    assert tr.summary()["final/train_total_loss"] == 1.0
     steps = [d["vertex/step"] for d in run.logged]
     assert steps == [1, 2] and run.logged[1]["vertex/best_eval_total_loss"] == 1.5
     assert "vertex/train_total_perplexity" in run.logged[0]
@@ -255,7 +256,7 @@ def test_the_tracker_logs_each_value_once_keeps_the_raw_file_and_waits_for_late_
 
 def test_the_tracker_says_loudly_when_a_job_has_no_curves(tmp_path, monkeypatch):
     from training import tune
-    monkeypatch.setattr(tune, "read_metrics_text", lambda uri, project: '{"unknown": "layout"}')
+    monkeypatch.setattr(tune, "read_metrics_text", lambda uri, project: '{"unknown": "layout"}\n')
     run, log = _Run(), RunLog(tmp_path / "r")
     tr = tune.CurveTracker(run, log, None, 2)
     assert tr.poll(_Job("gs://b/metrics.json")) == 0
@@ -263,3 +264,57 @@ def test_the_tracker_says_loudly_when_a_job_has_no_curves(tmp_path, monkeypatch)
     text = (tmp_path / "r/train.log").read_text(encoding="utf-8")
     assert "WARNING curves" in text and "WARNING no loss curves" in text
     assert tr.summary()["curves_status"] == "none" and (tmp_path / "r/vertex_metrics.json").exists()
+
+
+import pytest
+
+
+@pytest.mark.parametrize("wandb_fails", [False, True])
+def test_the_tune_step_writes_the_endpoint_and_record_even_if_wandb_fails_at_the_end(tmp_path, monkeypatch, wandb_fails):
+    """The whole tune step against a fake Vertex: a succeeded job whose metrics.json appears; W&B offline and its
+    final calls failing must not cost the pipeline the endpoint or the record."""
+    import types as pytypes
+    from google import genai
+    from training import tune
+    monkeypatch.setenv("WANDB_MODE", "offline")
+    monkeypatch.setenv("WANDB_DIR", str(tmp_path))
+    monkeypatch.delenv("WANDB_API_KEY_SECRET", raising=False)
+    data = tmp_path / "data"
+    s = json.loads((ROOT / "benchmark/splits/split_v1.json").read_text(encoding="utf-8"))
+    build(ROOT, s, data)
+    state = pytypes.SimpleNamespace(name="JOB_STATE_SUCCEEDED")
+    job = pytypes.SimpleNamespace(name="projects/1/locations/us/tuningJobs/9", state=state, experiment=None,
+                                  gcs_metrics_uri="gs://b/metrics.json", tuning_data_stats=None,
+                                  supervised_tuning_spec=None, error=None,
+                                  tuned_model=pytypes.SimpleNamespace(model="m", endpoint="projects/1/endpoints/7"))
+    tunings = pytypes.SimpleNamespace(tune=lambda **kw: job, get=lambda name: job)
+    monkeypatch.setattr(genai, "Client", lambda **kw: pytypes.SimpleNamespace(tunings=tunings))
+    monkeypatch.setattr(tune, "upload", lambda paths, prefix, project: {p.name: f"gs://b/{p.name}" for p in paths})
+    monkeypatch.setattr(tune, "read_metrics_text",
+                        lambda uri, project: '{"step": 1, "metric_name": "/train_total_loss", "value": 1.0}\n')
+    monkeypatch.setattr(tune.time, "sleep", lambda s: None)
+
+    def broken(*a, **kw):
+        raise RuntimeError("W&B is down")
+    if wandb_fails:
+        monkeypatch.setattr(tune, "finish_run", broken)
+    args = pytypes.SimpleNamespace(data_dir=str(data), base_model="gemini-3.5-flash", epochs=2, lr_multiplier=1.0,
+                                   adapter_size=4, location="us", gcs_prefix="gs://b/training", name="t1",
+                                   dry_run=False, endpoint_out=str(tmp_path / "out/endpoint"),
+                                   log_dir=str(tmp_path / "runs"))
+    assert tune.main(args) == 0
+    assert (tmp_path / "out/endpoint").read_text() == "projects/1/endpoints/7"
+    record = json.loads((tmp_path / "runs/t1/tuning_record.json").read_text(encoding="utf-8"))
+    assert record["final_state"] == "JOB_STATE_SUCCEEDED" and record["curves"]["curves_status"] == "ok"
+    log = (tmp_path / "runs/t1/train.log").read_text(encoding="utf-8")
+    assert "train_total_loss" in log and ("WARNING could not finish the W&B run" in log) == wandb_fails
+    if not wandb_fails:
+        assert "curves.json" in {p.name for p in (tmp_path / "runs/t1").iterdir()}
+
+
+def test_a_match_split_by_a_line_break_still_drops_a_tuning_example():
+    from training.build_sft import example_flagged
+    ex = {"contents": [{"role": "user", "parts": [{"text": "A tool for sexually\nexplicit images."}]},
+                       {"role": "model", "parts": [{"text": "ok"}]}]}
+    assert example_flagged(ex)
+    assert not example_flagged({"contents": [{"role": "user", "parts": [{"text": "A graph database."}]}]})

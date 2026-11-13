@@ -95,7 +95,7 @@ def format_rows(columns: list[str], rows: list[list], n_rows: int | None = None)
     n_rows: the full row count when `rows` holds only the first ones."""
     n_rows = len(rows) if n_rows is None else n_rows
     shown = rows[:MAX_PROMPT_ROWS]
-    out = "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(columns, clean_row(columns, r)))
+    out = "\n".join("- " + ", ".join(f"{clean_names(c)}={v}" for c, v in zip(columns, clean_row(columns, r)))
                     for r in shown) or "(no rows)"
     if n_rows > len(shown):
         out += f"\n... {n_rows - len(shown)} more rows"
@@ -105,12 +105,12 @@ def format_rows(columns: list[str], rows: list[list], n_rows: int | None = None)
 def format_history(turns: list[Turn]) -> str:
     if not turns:
         return "(this is the first question)"
-    lines = []
+    lines = []   # earlier answers can hold raw result rows (workflow.fallback_answer): filtered like everything else
     for t in turns:
-        lines.append(f"User: {t.question}")
-        lines.append(f"Assistant ({t.behavior}): {t.answer[:300]}")
+        lines.append(f"User: {clean_names(t.question)}")
+        lines.append(f"Assistant ({t.behavior}): {clean_names(t.answer[:300])}")
         if t.definition:
-            lines.append(f"  definition: {t.definition}")
+            lines.append(f"  definition: {clean_names(t.definition)}")
     return "\n".join(lines)
 
 
@@ -126,20 +126,23 @@ def history_block(turns: list[Turn] | None) -> str:
 
 def plan(question: str, schema: str, start, end, today, chunks: list[Chunk], history: list[Turn]) -> str:
     return PLAN.format(schema=schema, start=start or "unknown", end=end or "unknown", today=today,
-                       context=format_context(chunks), history=format_history(history), question=question)
+                       context=format_context(chunks), history=format_history(history),
+                       question=clean_names(question))
 
 
 def retry(plan_prompt: str, sql: str, error: str) -> str:
-    return plan_prompt + RETRY.format(sql=sql, error=error)
+    # a DuckDB error can quote a database value (e.g. "could not convert string '<repo name>'")
+    return plan_prompt + RETRY.format(sql=clean_names(sql), error=clean_names(error))
 
 
 def answer(question: str, definition: str, sql: str, columns: list[str], rows: list[list],
            truncated: bool, chunks: list[Chunk], limits: str = "", history: list[Turn] | None = None) -> str:
     """history: the session's earlier turns (memory.py); a follow-up is answered in their context."""
     rows_s = format_rows(columns, rows)
-    return ANSWER.format(history=history_block(history), question=question, definition=definition or "(none stated)",
-                         sql=sql or "(none)",
+    return ANSWER.format(history=history_block(history), question=clean_names(question),
+                         definition=clean_names(definition) or "(none stated)", sql=clean_names(sql) or "(none)",
                          n_rows=len(rows), truncated=", truncated" if truncated else "",
-                         columns=", ".join(columns) or "(none)", rows=rows_s, context=format_context(chunks),
+                         columns=", ".join(clean_names(c) for c in columns) or "(none)", rows=rows_s,
+                         context=format_context(chunks),
                          limits=f"This is a partial answer. Say clearly what the data cannot tell: {limits}\n"
                          if limits else "")

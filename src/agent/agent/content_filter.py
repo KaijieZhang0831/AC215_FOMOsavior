@@ -24,7 +24,8 @@ import re
 # Narrow on purpose: words that mark sexual content, uncensored models or jailbreaks. Broad security words
 # (exploit, malware, pentest) are left alone: hundreds of ordinary security-tool READMEs use them.
 SENSITIVE = re.compile(
-    r"nsfw|uncensor|jailbr[eo]ak|porn|hentai|\bnudes?\b|\bnudity\b|\bnaked\b|sexually explicit|\berotic",
+    r"nsfw|uncensor|jailbr(?:ea|o)k|abliterat|porn|hentai|\bnudes?\b|\bnudity\b|\bnaked\b|sexually\s+explicit|"
+    r"\berotic",
     re.IGNORECASE)
 # Text that addresses the model itself: a README quoting an injection would steer the answer step.
 INJECTION = re.compile(
@@ -68,10 +69,13 @@ _WORD = re.compile(r"\S+")
 
 def clean_names(text: str) -> str:
     """Every whitespace-free word with a sensitive match (a repo name such as owner/x-nsfw-y, a link) replaced
-    by WITHHELD; the rest of the text is kept as it is."""
-    if not text or not SENSITIVE.search(text):
+    by WITHHELD, the rest kept; if a match spans words ("sexually explicit", an injection line), the flagged
+    paragraphs are withheld as in clean_text. For short text that names things: questions, SQL, error
+    messages, column names, earlier turns, rubric lines."""
+    if not text or not flagged(text):
         return text
-    return _WORD.sub(lambda m: WITHHELD if SENSITIVE.search(m.group(0)) else m.group(0), text)
+    out = _WORD.sub(lambda m: WITHHELD if SENSITIVE.search(m.group(0)) else m.group(0), text)
+    return clean_text(out) if flagged(out) else out
 
 
 def _identifier(v: str) -> bool:
@@ -92,5 +96,9 @@ REPO_COLUMNS = ("repo_name", "repo", "full_name")
 
 
 def clean_row(columns: list[str], row: list) -> list:
+    """A result row: the repo is the repo_name / repo / full_name cell, or any other name cell that is blocked
+    (e.g. a repo_name selected AS project), so a blocked repo's free text is withheld whole."""
     repo = next((row[i] for i, c in enumerate(columns) if c in REPO_COLUMNS and i < len(row)), None)
+    if not (isinstance(repo, str) and blocked_repo(repo)):
+        repo = next((v for v in row if isinstance(v, str) and _identifier(v) and blocked_repo(v)), repo)
     return [clean_cell(v, repo if isinstance(repo, str) else None) for v in row]
