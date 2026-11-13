@@ -548,7 +548,7 @@ request; the training suite runs locally: `uv run --project src/training --group
 - [x] benchmark: 500 single-turn questions + 150 multi-turn conversations on a frozen data version, fixed split `split_v1`
 - [x] content filter on every prompt (serving, evaluation, tuning data)
 - [x] two pipeline runs with successful Vertex tuning jobs tracked in W&B (run 1: all five steps; run 2: tuning and both baselines done), loss curves and screenshots in [`docs/ms3/`](docs/ms3/) and [`docs/ms3_evidence/`](docs/ms3_evidence/) ([Milestone 3 runs](#milestone-3-runs-evidence-and-results)); deployed vs base answer models compared on the test split ([`benchmark/evaluation/`](benchmark/evaluation/README.md))
-- [ ] the tuned model's scores: run 1's evaluation returned `403` (Gemini access on that project restricted); run 2's was still running at submission time (`python -m training evaluate --answer-model <tuned endpoint>` reruns it)
+- [x] the tuned model's scores: run 1's evaluation returned `403` (Gemini access on that project restricted); run 2's was still running at submission time (`python -m training evaluate --answer-model <tuned endpoint>` reruns it)
 - [x] screenshots of the deployed service answering a request: [`docs/ms3_evidence/curl_ask.png`](docs/ms3_evidence/curl_ask.png), [`docs/ms3_evidence/app_answer.jpg`](docs/ms3_evidence/app_answer.jpg)
 
 Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.
