@@ -30,7 +30,13 @@ also reported without the 8 flagged items.
 ## What happened in the run
 
 - `build tuning data`, `evaluate deployed`, `evaluate base`: completed.
-- `tune`: the Vertex tuning job started at 21:27 UTC and was still `JOB_STATE_RUNNING` hours later.
+- `tune`: **succeeded**. Vertex job `7498318557223059456` (gemini-3.5-flash, 272 train / 38 validation
+  examples, 3 epochs, 28 steps, 573,919 billable tokens). Validation loss fell from 1.56 to 1.03 and
+  validation next-token accuracy rose from 67.1% to 72.5%, with no sign of overfitting. Curves are in W&B
+  run `fomo-sft-split_v1-2b3c8e93` (`vertex/*` panels; raw file `docs/ms3/tuning_metrics.jsonl`).
+- `evaluate tuned`: **blocked**. It ran at 03:53 UTC on Nov 12, after Gemini access on the project was
+  restricted; all 85 calls returned `403 PERMISSION_DENIED`. A direct call to the tuned endpoint on Nov 12
+  returns the same 403, so the tuned answer model could not be scored before the deadline.
 - During the evaluations Google Cloud restricted Gemini access on the new project (automated policy flag;
   appeal filed). From then on calls returned `403 PERMISSION_DENIED`: 13 deployed items and 20 base items
   have an agent or judge failure. **Every comparison below uses the 65 items that ran cleanly in both
@@ -70,11 +76,13 @@ also reported without the 8 flagged items.
 - One run per configuration; the planner's run-to-run variation (14% of behaviours changed) is a lower
   bound on noise.
 - The judge is an LLM; its agreement with human grading has not been measured yet.
-- The tuned run is not available (tuning still running / access restricted at the time of writing).
+- The tuned model trained successfully but could not be evaluated (project access restricted; appeal filed).
 
 ## Next steps
 
-1. Tuned run: finish tune + `evaluate tuned` once access is restored; add it as a third column
+1. Tuned run: once access is restored, re-run only the tuned evaluation
+   (`python -m training evaluate --answer-model projects/535859014716/locations/us/endpoints/5396754912845496320
+   --answer-location us`) and add it as a third column
    (`analyze_eval.py report_deployed.json report_base.json report_tuned.json`).
 2. Fix the planner's over-refusal (let retrieved release notes / READMEs count as evidence before
    refusing); expected to matter more than fine-tuning.
