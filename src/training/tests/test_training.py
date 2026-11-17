@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from training import split as sp
 from training.build_sft import answer_prompt, build, check, missing_facts, norm
 from training.tune import RunLog, console_url, job_config, new_series_points, with_derived
@@ -40,7 +42,7 @@ def test_built_files_are_valid_and_hold_no_test_question(tmp_path):
     test_texts = {norm(q["question"]) for p in RECORD.glob("questions_*.json")
                   for q in json.loads(p.read_text(encoding="utf-8"))["questions"] if s["assignments"][q["id"]] == "test"}
     for name in ("sft_train.jsonl", "sft_validation.jsonl"):
-        rows = [json.loads(l) for l in (tmp_path / name).read_text(encoding="utf-8").splitlines()]
+        rows = [json.loads(line) for line in (tmp_path / name).read_text(encoding="utf-8").splitlines()]
         assert len(rows) == manifest["files"][name]["examples"] > 0
         for ex in rows:
             check(ex)
@@ -185,7 +187,7 @@ def test_the_run_log_is_written_to_disk_as_it_happens(tmp_path):
     log.event("curve_point", **{"vertex/step": 1, "vertex/train_total_loss": 0.5})
     log.write("curves.json", {"train_total_loss": [[1, 0.5]]})
     assert "started job" in (tmp_path / "run1/train.log").read_text(encoding="utf-8")
-    ev = [json.loads(l) for l in (tmp_path / "run1/events.jsonl").read_text(encoding="utf-8").splitlines()]
+    ev = [json.loads(line) for line in (tmp_path / "run1/events.jsonl").read_text(encoding="utf-8").splitlines()]
     assert ev[0]["event"] == "curve_point" and ev[0]["vertex/train_total_loss"] == 0.5
     assert log.sync() is None   # no bucket: stays local
 
@@ -195,7 +197,7 @@ def test_no_tuning_example_contains_text_the_content_filter_flags(tmp_path):
     s = json.loads((ROOT / "benchmark/splits/split_v1.json").read_text(encoding="utf-8"))
     manifest = build(ROOT, s, tmp_path)
     for f in tmp_path.glob("sft_*.jsonl"):
-        assert not any(flagged(l) for l in f.read_text(encoding="utf-8").splitlines())
+        assert not any(flagged(line) for line in f.read_text(encoding="utf-8").splitlines())
     assert not any("sensitive" in x["reason"] for x in manifest["left_out"])   # the prompt filter already caught all
 
 
@@ -265,8 +267,6 @@ def test_the_tracker_says_loudly_when_a_job_has_no_curves(tmp_path, monkeypatch)
     assert "WARNING curves" in text and "WARNING no loss curves" in text
     assert tr.summary()["curves_status"] == "none" and (tmp_path / "r/vertex_metrics.json").exists()
 
-
-import pytest
 
 
 @pytest.mark.parametrize("wandb_fails", [False, True])

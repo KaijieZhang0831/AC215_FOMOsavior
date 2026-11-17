@@ -359,7 +359,7 @@ def test_rate_limit_waits_then_continues(con, monkeypatch):
 
 
 def test_checks(con, monkeypatch):
-    from corpus.checks import Check, postcheck, preflight, record
+    from corpus.checks import postcheck, preflight, record
     from corpus import db as dbmod
     fake = FakeSession()
     client = Client(con, token="t", session=fake)
@@ -454,11 +454,15 @@ def test_contract_accepts_real_docs_and_rejects_bad_ones(con):
     for r in recs:
         r["meta"] = json.loads(r["meta"])
         assert validate(r) is None, validate(r)
-    bad = dict(recs[0]); bad["content_hash"] = "0" * 64
+    bad = dict(recs[0])
+    bad["content_hash"] = "0" * 64
     assert "content_hash" in validate(bad)
-    bad = dict(recs[0]); bad["text"] = "short"; bad["n_chars"] = 5
+    bad = dict(recs[0])
+    bad["text"] = "short"
+    bad["n_chars"] = 5
     assert validate(bad) is not None
-    bad = dict(recs[0]); bad["doc_id"] = "weird:1"
+    bad = dict(recs[0])
+    bad["doc_id"] = "weird:1"
     assert "doc_id" in validate(bad)
 
 
@@ -546,13 +550,13 @@ def test_daily_ledger_is_append_only_and_rebuilds_current_state(con, tmp_path):
     con.execute("UPDATE doc SET valid_to = ? WHERE doc_id = 'hn_story:101' AND valid_to IS NULL", [day3])
     publish(con, tmp_path)
     assert f1.read_bytes() == bytes_day1                                      # the old day's file did not change
-    events = [json.loads(l) for l in gzip.open(tmp_path / "docs" / "2026-10-18.jsonl.gz", "rt", encoding="utf-8")]
+    events = [json.loads(line) for line in gzip.open(tmp_path / "docs" / "2026-10-18.jsonl.gz", "rt", encoding="utf-8")]
     kinds = [("tomb" if e.get("tombstone") else "doc", e["doc_id"]) for e in events]
     assert ("doc", "gh_readme:42") in kinds and ("tomb", "gh_readme:42") in kinds and ("tomb", "hn_story:101") in kinds
 
     current = {d["doc_id"]: d for d in api.docs(data_dir=tmp_path)}
     assert set(current) == {"gh_readme:42", "gh_release:42:0.9.0"} and "Changed" in current["gh_readme:42"]["text"]
-    flat = {json.loads(l)["doc_id"] for l in open(tmp_path / "docs.jsonl", encoding="utf-8")}
+    flat = {json.loads(line)["doc_id"] for line in open(tmp_path / "docs.jsonl", encoding="utf-8")}
     assert flat == set(current)                                               # ledger fold == flat current file
     assert [d["doc_id"] for d in api.docs(since="2026-10-17", data_dir=tmp_path)] == ["gh_readme:42"]
     manifest = api.version(data_dir=tmp_path)

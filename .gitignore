@@ -38,3 +38,7 @@ benchmark/evaluation/.Rhistory
 
 # local run notes (each member keeps their own)
 run_logs/
+
+# test coverage output (pytest --cov, .github/workflows/test.yml)
+.coverage
+coverage.xml

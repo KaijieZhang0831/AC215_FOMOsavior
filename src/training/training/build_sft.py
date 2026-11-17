@@ -264,7 +264,7 @@ def build(root: Path, split: dict, out_dir: Path, trajectories: Path | None = No
             turns[f"{where}/{'multi_turn' if 'Conversation so far' in ex['contents'][0]['parts'][0]['text'] else 'single_turn'}"] += 1
             behaviours[f"{where}/{behaviour}"] += 1
     if trajectories:
-        rows = [json.loads(l) for l in trajectories.read_text(encoding="utf-8").splitlines() if l.strip()]
+        rows = [json.loads(line) for line in trajectories.read_text(encoding="utf-8").splitlines() if line.strip()]
         for item_id, where, ex, behaviour in trajectory_examples(rows, split, test_texts):
             if ex is None:
                 left_out.append({"source": "trajectories_v1", "id": item_id, "reason": where})

@@ -172,7 +172,8 @@ def test_baseline_with_fake_llm(con, bench):
 def test_baseline_unsafe_sql_is_wrong_not_crash(con, bench):
     fill_expected(bench, con, overwrite=True)
     q = next(q for q in bench["questions"] if q["id"] == "rank_001")
-    bad = lambda p: json.dumps({"behavior": "answer", "sql": "DROP TABLE repos"})
+    def bad(p):
+        return json.dumps({"behavior": "answer", "sql": "DROP TABLE repos"})
     report = evaluate({**bench, "questions": [q]}, con, llm=bad)
     assert report["items"][0]["result"] == "wrong" and "UnsafeSQL" in report["items"][0]["error"]
 

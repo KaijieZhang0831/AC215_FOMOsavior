@@ -182,7 +182,6 @@ def compute(con, run_id: str, now: datetime | None = None, contract_invalid: int
 
     # store today's distributions as tomorrow's baseline
     for dim, sh in dist.items():
-        counts = Counter()
         for bucket, s in sh.items():
             con.execute("INSERT INTO distribution VALUES (?, ?, ?, ?, ?, ?)", [run_id, now, dim, bucket, s, None])
 

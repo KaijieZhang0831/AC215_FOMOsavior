@@ -32,7 +32,6 @@ from logging.handlers import RotatingFileHandler
 import yaml
 
 from . import db
-from . import metrics as metrics_mod
 from . import metrics_db
 from .checks import postcheck, preflight, record
 from .client import BudgetExhausted, Client, utcnow

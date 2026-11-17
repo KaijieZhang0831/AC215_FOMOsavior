@@ -194,7 +194,7 @@ def create_snapshot(day: str) -> None:
         "runtime": {
             "local_env": f"FOMO_CHROMA_PATH=src/rag/snapshots/{day}/vector_db",
             "docker_env": "FOMO_CHROMA_PATH=/app/vector_db",
-            "docker_mount_example": f"<host snapshot>/vector_db:/app/vector_db:ro",
+            "docker_mount_example": "<host snapshot>/vector_db:/app/vector_db:ro",
         },
         "distribution": "Local only. Publish full snapshot via the team's DVC remote or shared storage before claiming team-wide reproducibility.",
     }
