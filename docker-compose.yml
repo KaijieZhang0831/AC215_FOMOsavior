@@ -3,10 +3,11 @@
 #   ./scripts/run_all.sh                      the whole pipeline, one command: corpus (select -> ingest -> process ->
 #                                             publish -> verify) -> rag index -> agent-api + frontend
 #   docker compose --profile pipeline up      the same chain through compose dependencies (exit when rag-index is done)
-#   docker compose up -d agent-api frontend   serve what is already in data/: web app on http://localhost:3000
+#   docker compose up -d frontend             serve what is already in data/: web app on http://localhost:3000,
+#                                             agent API on :8000, retrieval service on :8001
 #   docker compose run --rm corpus status     one corpus command (select | ingest | process | publish | check | metrics ...)
 #   docker compose run --rm rag query "..."   retrieve from the vector store built by rag-index
-#   docker compose --profile rag-api up -d rag-api   the same retrieval as an HTTP service on http://localhost:8001
+#   docker compose up -d rag-api              the same retrieval as an HTTP service on http://localhost:8001
 #   docker compose run --rm agent ask "..."   ask one question; `agent evaluate` scores the benchmark
 #   docker compose run --rm training build    fine-tuning: split | build | tune | evaluate | pipeline (src/training)
 #
@@ -38,8 +39,10 @@ x-agent: &agent
     GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
     FOMO_LLM: ${FOMO_LLM:-vertex}               # vertex | gemini | fake (src/agent/README.md)
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-    FOMO_RETRIEVER: ${FOMO_RETRIEVER:-none}     # none | fake | corpus | rag | http
-    FOMO_RETRIEVER_URL: ${FOMO_RETRIEVER_URL:-}
+    # none | fake | corpus | rag | http. Default: the rag-api service below. If it is down or its index is
+    # empty, the agent answers without retrieved context (workflow.run), so the stack still comes up.
+    FOMO_RETRIEVER: ${FOMO_RETRIEVER:-http}
+    FOMO_RETRIEVER_URL: ${FOMO_RETRIEVER_URL:-http://rag-api:8001}
     FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus publishes docs.jsonl
     FOMO_TODAY: ${FOMO_TODAY:-}
   volumes:
@@ -68,9 +71,13 @@ services:
       verify: { condition: service_completed_successfully }
 
   rag-api:                          # HTTP retrieval service over the vector store: POST /retrieve, GET /health.
-    <<: *rag                        # Not part of the default stack: docker compose --profile rag-api up -d rag-api
-    profiles: [rag-api]             # agent-api uses it with FOMO_RETRIEVER=http FOMO_RETRIEVER_URL=http://rag-api:8001
+    <<: *rag                        # agent-api calls it (FOMO_RETRIEVER=http, FOMO_RETRIEVER_URL=http://rag-api:8001)
     command: ["serve", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:                    # healthy once the embedding model is loaded and /health answers
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
     ports:
       - "${RAG_API_PORT:-8001}:8001"
     restart: unless-stopped
@@ -82,6 +89,8 @@ services:
   agent-api:
     <<: *agent
     command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      rag-api: { condition: service_healthy }
     ports:
       - "${AGENT_API_PORT:-8000}:8000"   # set AGENT_API_PORT if 8000 is taken on your machine
     restart: unless-stopped

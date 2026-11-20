@@ -22,9 +22,9 @@ if [ "${1:-}" != "--serve" ] && ! [[ "${GITHUB_TOKEN:-}" ]] && [ ! -s secrets/gi
   echo "No GitHub token. Put GITHUB_TOKEN=... in .env (git-ignored) or in secrets/github_token."; exit 1
 fi
 
-# retrieval: the corpus's published files (keyword search) are the default for the agent in this stack;
-# the vector store built by rag-index is used with `docker compose run --rm rag query` (see src/rag/README.md)
-export FOMO_RETRIEVER="${FOMO_RETRIEVER:-corpus}"
+# retrieval: the agent calls the rag-api service, which serves the vector store rag-index builds from the same
+# docs.jsonl (FOMO_RETRIEVER=corpus switches back to keyword search over the published files)
+export FOMO_RETRIEVER="${FOMO_RETRIEVER:-http}" FOMO_RETRIEVER_URL="${FOMO_RETRIEVER_URL:-http://rag-api:8001}"
 if [ "${FOMO_LLM:-vertex}" != "fake" ] && [ -z "${GCP_PROJECT:-}" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
   echo "== no GCP_PROJECT or GEMINI_API_KEY in .env: the agent will use the offline fake LLM (FOMO_LLM=fake)"
   export FOMO_LLM=fake
@@ -62,14 +62,15 @@ if [ "${1:-}" != "--serve" ]; then
   ./scripts/snapshot.sh
 fi
 
-echo "== serving: agent-api (:${AGENT_API_PORT:-8000}) + frontend (:${FRONTEND_PORT:-3000})"
-$DC up -d agent-api frontend
+echo "== serving: rag-api (:${RAG_API_PORT:-8001}) + agent-api (:${AGENT_API_PORT:-8000}) + frontend (:${FRONTEND_PORT:-3000})"
+$DC up -d rag-api agent-api frontend
 $DC ps
 cat <<EOF
 
 running.
   web app   : http://localhost:${FRONTEND_PORT:-3000}
   API       : http://localhost:${AGENT_API_PORT:-8000}/docs      health: curl localhost:${AGENT_API_PORT:-8000}/health
+  retrieval : http://localhost:${RAG_API_PORT:-8001}/docs      health: curl localhost:${RAG_API_PORT:-8001}/health
   ask       : docker compose run --rm agent ask "What is hot in llm-agents right now?"
   retrieve  : docker compose run --rm rag query "what changed in ollama recently" --top-k 3
   benchmark : docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow
