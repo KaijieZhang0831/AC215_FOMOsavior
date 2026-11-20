@@ -1,0 +1,41 @@
+# The app with no credentials and no data to prepare: one command, then open http://localhost:3000
+#
+#   docker compose -f docker-compose.demo.yml up --build
+#
+# agent-api answers with the offline stand-in LLM (FOMO_LLM=fake, src/agent/agent/fake_llm.py) over a synthetic
+# metrics database built at startup (`agent fake-db`) and sample documents (FOMO_RETRIEVER=fake). Answers are
+# prefixed "[fake LLM]". The real stack, with Gemini and the corpus's data, is docker-compose.yml.
+# CI starts this stack for the end-to-end tests (src/frontend/e2e/, .github/workflows/test.yml).
+name: fomo-demo
+
+services:
+  agent-api:
+    build: ./src/agent
+    entrypoint: ["sh", "-c"]
+    command:
+      - python -m agent fake-db --out /tmp/demo.duckdb --force && exec python -m agent serve --host 0.0.0.0 --port 8000
+    environment:
+      FOMO_LLM: fake
+      FOMO_RETRIEVER: fake
+      FOMO_DB_PATH: /tmp/demo.duckdb
+    volumes:
+      # `agent fake-db` builds the database from the corpus's metrics schema, which is not in the agent image
+      - ./src/corpus/corpus/metrics_schema.sql:/app/src/corpus/corpus/metrics_schema.sql:ro
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+
+  frontend:
+    build:
+      context: ./src/frontend
+      args:
+        VITE_API_URL: http://localhost:8000   # the browser on your machine calls agent-api
+    ports:
+      - "3000:80"
+    depends_on:
+      agent-api:
+        condition: service_healthy

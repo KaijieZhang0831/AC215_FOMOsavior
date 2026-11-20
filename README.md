@@ -77,11 +77,22 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
 
 ## Run it (one command)
 
-Needs Docker with Compose v2 and a GitHub token. Google credentials are optional: without them the agent uses its
+**Try the app, no configuration** (Docker with Compose v2 only; no credentials, no data to prepare):
+
+```bash
+docker compose -f docker-compose.demo.yml up --build
+```
+
+Then open the frontend at http://localhost:3000; the API is at http://localhost:8000 (`GET /health`, `POST /ask`,
+schemas at http://localhost:8000/docs). This demo stack ([`docker-compose.demo.yml`](docker-compose.demo.yml)) runs
+`agent-api` with the offline fake LLM over a synthetic metrics database it builds at startup and sample documents,
+so answers are prefixed `[fake LLM]`. `docker compose -f docker-compose.demo.yml down` stops it.
+
+**The real stack** needs Docker with Compose v2 and a GitHub token. Google credentials are optional: without them the agent uses its
 offline fake LLM, so the whole stack still comes up.
 
 ```bash
-git clone -b milestone3 <this repository> FOMOsavior && cd FOMOsavior
+git clone -b milestone4 <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env            # put GITHUB_TOKEN in it (git-ignored)
 SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on http://localhost:3000
 ./scripts/run_all.sh            # the real thing: every area in config/areas.yaml (first corpus pass 1-2 h)
@@ -565,9 +576,39 @@ and 353 examples over 2 epochs is a small run.
 
 ## Tests
 
-`cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`); every service has its own offline suite.
-CI (`.github/workflows/test.yml`) runs the corpus, rag and agent suites and validates the compose stack on every pull
-request; the training suite runs locally: `uv run --project src/training --group dev --group pipeline pytest -q src/training/tests`.
+**Strategy.** Every test runs offline, with no credentials: GitHub, Hacker News, Gemini and GCS are replaced by fakes
+(a fake GitHub/HN server for the corpus, scripted or fake LLMs for the agent, a synthetic metrics database built from
+the corpus's schema). Three levels:
+
+| Level | What it checks | Where |
+|---|---|---|
+| Unit | single functions and components: chunking, SQL guard, content filter, split rules, tuning file format, each React component | [`src/rag/tests/test_chunker.py`](src/rag/tests/test_chunker.py), [`src/agent/tests/test_agent.py`](src/agent/tests/test_agent.py), [`test_content_filter.py`](src/agent/tests/test_content_filter.py), [`src/training/tests/test_training.py`](src/training/tests/test_training.py), [`src/frontend/src/test/components.test.jsx`](src/frontend/src/test/components.test.jsx) |
+| Integration | several components together: the corpus pipeline against a fake GitHub/HN and a temp DuckDB; the agent workflow (plan, SQL, answer, memory); the HTTP APIs through FastAPI's TestClient; the agent's retrievers against the rag package; the page with its API client, the network faked | [`src/corpus/tests/test_corpus.py`](src/corpus/tests/test_corpus.py), [`test_workflow.py`](src/agent/tests/test_workflow.py), [`src/agent/tests/test_api.py`](src/agent/tests/test_api.py), [`src/rag/tests/test_api.py`](src/rag/tests/test_api.py), [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`src/frontend/src/test/App.test.jsx`](src/frontend/src/test/App.test.jsx) |
+| System (end to end) | user flows in a real browser against the running containers (browser → frontend → agent-api → database): answer with table and SQL, clarify then reply, refuse, answer from a README with its source, new chat | [`src/frontend/e2e/app.spec.js`](src/frontend/e2e/app.spec.js) |
+
+**Tools.** Python: pytest, pytest-cov, Hypothesis (corpus), FastAPI TestClient; ruff for linting. Frontend: Vitest
+with Testing Library (jsdom), Playwright (Chromium) for the end-to-end tests, ESLint for linting.
+
+**CI** ([`.github/workflows/test.yml`](.github/workflows/test.yml)) runs on every push and pull request: ruff;
+each Python service's tests with coverage, failing under 50% and writing the coverage table to the job summary; the
+frontend's ESLint, tests and build; the compose stack's config check and image build; and the end-to-end tests
+against the demo stack.
+
+**Run them yourself** (from the repository root; needs [uv](https://docs.astral.sh/uv/) and Node 22):
+
+```bash
+uvx ruff@0.17.5 check src                                    # Python lint
+cd src/agent && uv run --locked pytest -q tests --cov=agent  # same for corpus, rag (--cov=<service>)
+cd src/training && uv run --locked --group pipeline pytest -q tests --cov=training
+cd src/frontend && npm ci && npm run lint && npm test        # frontend lint, unit and integration tests
+```
+
+End-to-end: start the demo stack, then run Playwright from `src/frontend`:
+
+```bash
+docker compose -f docker-compose.demo.yml up -d --build --wait
+cd src/frontend && npx playwright install chromium && npm run test:e2e
+```
 
 ## Milestone 3 deliverables, item by item
 

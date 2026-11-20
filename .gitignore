@@ -42,3 +42,7 @@ run_logs/
 # test coverage output (pytest --cov, .github/workflows/test.yml)
 .coverage
 coverage.xml
+
+# Playwright output (src/frontend: npm run test:e2e)
+test-results/
+playwright-report/

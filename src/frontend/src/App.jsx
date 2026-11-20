@@ -64,7 +64,7 @@ export default function App() {
       <header className="header">
         <div>
           <span className="logo">FOMOsavior</span>
-          <span className="tagline">Know what's actually trending before you jump in</span>
+          <span className="tagline">Know what&apos;s actually trending before you jump in</span>
         </div>
         <button className="btn" onClick={newChat}>New chat</button>
       </header>

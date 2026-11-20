@@ -10,7 +10,10 @@ export default function AnswerCard({ result }) {
       )}
 
       {/* Only answers that came from SQL have a table */}
-      {table && (
+      {table && table.rows.length === 0 && (
+        <p className="muted small">The query returned no matching rows.</p>
+      )}
+      {table && table.rows.length > 0 && (
         <div className="table-wrap">
           <table>
             <thead>
