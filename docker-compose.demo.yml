@@ -1,11 +1,19 @@
-# The app with no credentials and no data to prepare: one command, then open http://localhost:3000
+# The app with no credentials and no data to prepare (README "Demo mode"): one command, then open http://localhost:3000
 #
-#   docker compose -f docker-compose.demo.yml up --build
+#   ./scripts/run_all.sh --demo          Windows PowerShell: .\scripts\run_all.ps1 -Demo
+#   ./scripts/run_all.sh --demo-down     Windows PowerShell: .\scripts\run_all.ps1 -DemoDown
+#   docker compose -f docker-compose.demo.yml up --build      the same stack by hand (down: ... down)
 #
-# agent-api answers with the offline stand-in LLM (FOMO_LLM=fake, src/agent/agent/fake_llm.py) over a synthetic
-# metrics database built at startup (`agent fake-db`) and sample documents (FOMO_RETRIEVER=fake). Answers are
-# prefixed "[fake LLM]". The real stack, with Gemini and the corpus's data, is docker-compose.yml.
-# CI starts this stack for the end-to-end tests (src/frontend/e2e/, .github/workflows/test.yml).
+# A stack of its own (project fomo-demo), separate from docker-compose.yml: it mounts neither data/ nor secrets/,
+# passes no credentials into its containers and never touches the normal stack's containers.
+# - Data: at every start agent-api builds a synthetic metrics database with `agent fake-db` inside its container
+#   (/tmp/demo.duckdb: 7 repos, 197 days ending 2026-10-14, the same metrics every time); `down` removes it with the
+#   container, and nothing is written on the host.
+# - Answers: the offline stand-in LLM (FOMO_LLM=fake, src/agent/agent/fake_llm.py; answers are prefixed "[fake LLM]")
+#   and the sample documents packaged with the agent (FOMO_RETRIEVER=fake); nothing leaves the machine.
+# - Readiness: agent-api is healthy once GET /health answers with db_exists true; the frontend starts after that.
+# CI starts this stack for the end-to-end tests (src/frontend/e2e/, .github/workflows/test.yml). The real stack, with
+# Gemini and the corpus's data, is docker-compose.yml.
 name: fomo-demo
 
 services:
@@ -13,18 +21,21 @@ services:
     build: ./src/agent
     entrypoint: ["sh", "-c"]
     command:
-      - python -m agent fake-db --out /tmp/demo.duckdb --force && exec python -m agent serve --host 0.0.0.0 --port 8000
+      # fake-db refuses to write where FOMO_DB_PATH points (that guards the real snapshot), so it runs without it;
+      # --force rebuilds the file when a stopped container starts again
+      - env -u FOMO_DB_PATH python -m agent fake-db --out "$$FOMO_DB_PATH" --end 2026-10-14 --force && exec python -m agent serve --host 0.0.0.0 --port 8000
     environment:
       FOMO_LLM: fake
       FOMO_RETRIEVER: fake
       FOMO_DB_PATH: /tmp/demo.duckdb
+      FOMO_TODAY: "2026-10-15"     # the day after the data ends, so "the past 30 days" is the same on every day
     volumes:
       # `agent fake-db` builds the database from the corpus's metrics schema, which is not in the agent image
       - ./src/corpus/corpus/metrics_schema.sql:/app/src/corpus/corpus/metrics_schema.sql:ro
     ports:
-      - "8000:8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      - "${AGENT_API_PORT:-8000}:8000"
+    healthcheck:   # the same check as in docker-compose.yml: the API answers and the database it reads exists
+      test: ["CMD", "python", "-c", "import json, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)); raise SystemExit(0 if h.get('db_exists') else 1)"]
       interval: 5s
       timeout: 5s
       retries: 24
@@ -33,9 +44,14 @@ services:
     build:
       context: ./src/frontend
       args:
-        VITE_API_URL: http://localhost:8000   # the browser on your machine calls agent-api
+        VITE_API_URL: http://localhost:${AGENT_API_PORT:-8000}   # the browser on your machine calls agent-api
     ports:
-      - "3000:80"
+      - "${FRONTEND_PORT:-3000}:80"
     depends_on:
       agent-api:
         condition: service_healthy
+    healthcheck:   # nginx serves the built page (busybox wget is part of the alpine image)
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 5s
+      retries: 12

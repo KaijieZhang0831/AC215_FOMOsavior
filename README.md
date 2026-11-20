@@ -80,13 +80,14 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
 **Try the app, no configuration** (Docker with Compose v2 only; no credentials, no data to prepare):
 
 ```bash
-docker compose -f docker-compose.demo.yml up --build
+./scripts/run_all.sh --demo          # Windows PowerShell: .\scripts\run_all.ps1 -Demo
 ```
 
 Then open the frontend at http://localhost:3000; the API is at http://localhost:8000 (`GET /health`, `POST /ask`,
 schemas at http://localhost:8000/docs). This demo stack ([`docker-compose.demo.yml`](docker-compose.demo.yml)) runs
 `agent-api` with the offline fake LLM over a synthetic metrics database it builds at startup and sample documents,
-so answers are prefixed `[fake LLM]`. `docker compose -f docker-compose.demo.yml down` stops it.
+so answers are prefixed `[fake LLM]`. `./scripts/run_all.sh --demo-down` stops it; details in
+[Demo mode](#demo-mode-one-command-no-credentials) below.
 
 **The real stack** needs Docker with Compose v2 and a GitHub token. Google credentials are optional: without them the agent uses its
 offline fake LLM, so the whole stack still comes up.
@@ -104,6 +105,69 @@ database the agent queries), then `rag index`, then a dated data snapshot, then 
 `docker compose --profile pipeline up` is the same chain as compose dependencies; `docker compose down` stops
 everything. Run any piece alone with `docker compose run --rm <service> <command>`; each service README lists its
 commands.
+
+### Demo mode: one command, no credentials
+
+Needs only Docker: Docker Desktop, or Docker Engine with a current Compose v2 (the script uses
+`up --wait --wait-timeout`). No GitHub token, no Google login, no `.env`.
+
+```bash
+./scripts/run_all.sh --demo          # Windows PowerShell: .\scripts\run_all.ps1 -Demo
+```
+
+The script builds the `agent-api` and `frontend` images and starts [`docker-compose.demo.yml`](docker-compose.demo.yml),
+the same stack CI starts for the end-to-end tests. By hand, without the script:
+`docker compose -f docker-compose.demo.yml up --build` (CI: `up -d --build --wait`).
+
+- The demo is a Compose project of its own, `fomo-demo`, separate from `docker-compose.yml`: it mounts neither
+  `data/` nor `secrets/`, passes no credentials into its containers, and leaves a normal stack's containers alone.
+- At every start `agent-api` builds a synthetic metrics database with `agent fake-db` inside its container
+  (`/tmp/demo.duckdb`). Its dates are fixed, so the numbers are the same on every machine and every day.
+- `agent-api` is healthy once `GET /health` reports `db_exists: true`, and the frontend starts after that. The script
+  prints the URLs only after that check, and the web app, answer from your machine:
+
+| | URL |
+|---|---|
+| Web app | http://localhost:3000 |
+| API (interactive docs) | http://localhost:8000/docs |
+| Health | http://localhost:8000/health (`db_exists: true` when ready) |
+
+In the web app, the example questions under the question box show the main behaviours:
+- an answer with its SQL and a result table;
+- a clarifying question (reply "GitHub stars" and it answers);
+- an answer from the sample documents, with its source;
+- a refusal.
+
+Every answer is a real `POST /ask` from the browser to the API.
+
+Stop and clean up:
+
+```bash
+./scripts/run_all.sh --demo-down     # Windows PowerShell: .\scripts\run_all.ps1 -DemoDown
+```
+
+This is `docker compose -f docker-compose.demo.yml down`: it removes the demo's containers and network, and the
+synthetic database goes with `agent-api`'s container; the demo writes nothing on your machine. The images stay for a
+quicker next start. To remove them too: `docker compose -f docker-compose.demo.yml down --rmi local`.
+
+| | Demo mode (`--demo`) | Real Gemini mode (the pipeline above, with Google credentials) |
+|---|---|---|
+| Data | synthetic: 7 repos, 197 days ending 2026-10-14, built inside `agent-api`'s container at every start; the same metrics every time (only the time stamps of when it was built differ) | collected by the corpus from GitHub and Hacker News (`data/fomo.duckdb`) |
+| Answers | offline fake LLM: keyword rules pick the behaviour and SQL questions all run one fixed query; answers start with `[fake LLM]` | Gemini (`gemini-3.8-flash`) plans the SQL and writes the answer |
+| Retrieval | sample chunks packaged with the agent (`FOMO_RETRIEVER=fake`) | the corpus's published documents (`FOMO_RETRIEVER=corpus`) |
+| Credentials | none: the demo's containers get no credentials, whatever `.env` holds | GitHub token, and Google ADC or `GEMINI_API_KEY` |
+| Network | to build the images (base images, Python and npm packages); the API docs page (`/docs`) loads Swagger UI from a CDN in your browser | GitHub, Hacker News, Vertex AI |
+| Shows | the app working end to end: web page, API, SQL guard, conversation memory, answer / clarify / refuse | real answers about real projects |
+
+- **Ports:** if 8000 or 3000 is taken (for example by a running normal stack), set `AGENT_API_PORT` and
+  `FRONTEND_PORT` in `.env`; the demo builds the web app against the API port it uses. The browser tests then need
+  `E2E_BASE_URL` and `E2E_API_URL` ([Tests](#tests)).
+- **Platforms:** the Bash script (Linux, macOS, Git Bash on Windows) uses `curl` for its final check, and the
+  PowerShell one uses `Invoke-RestMethod`; both start the same Compose file as CI.
+- **Tests:** [`src/agent/tests/test_demo.py`](src/agent/tests/test_demo.py) checks, with no Docker needed, the demo
+  stack's definition, its database (fixed dates, the same metrics every time, never the real snapshot), the example
+  questions through `POST /ask`, the health check, and both scripts against a stand-in `docker`. The browser tests in
+  [`src/frontend/e2e/`](src/frontend/e2e/app.spec.js) run against the real demo stack ([Tests](#tests)).
 
 ## What is inside
 
@@ -583,7 +647,7 @@ the corpus's schema). Three levels:
 | Level | What it checks | Where |
 |---|---|---|
 | Unit | single functions and components: chunking, SQL guard, content filter, split rules, tuning file format, each React component | [`src/rag/tests/test_chunker.py`](src/rag/tests/test_chunker.py), [`src/agent/tests/test_agent.py`](src/agent/tests/test_agent.py), [`test_content_filter.py`](src/agent/tests/test_content_filter.py), [`src/training/tests/test_training.py`](src/training/tests/test_training.py), [`src/frontend/src/test/components.test.jsx`](src/frontend/src/test/components.test.jsx) |
-| Integration | several components together: the corpus pipeline against a fake GitHub/HN and a temp DuckDB; the agent workflow (plan, SQL, answer, memory); the HTTP APIs through FastAPI's TestClient; the agent's retrievers against the rag package; the page with its API client, the network faked | [`src/corpus/tests/test_corpus.py`](src/corpus/tests/test_corpus.py), [`test_workflow.py`](src/agent/tests/test_workflow.py), [`src/agent/tests/test_api.py`](src/agent/tests/test_api.py), [`src/rag/tests/test_api.py`](src/rag/tests/test_api.py), [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`src/frontend/src/test/App.test.jsx`](src/frontend/src/test/App.test.jsx) |
+| Integration | several components together: the corpus pipeline against a fake GitHub/HN and a temp DuckDB; the agent workflow (plan, SQL, answer, memory); the HTTP APIs through FastAPI's TestClient; the agent's retrievers against the rag package; the page with its API client, the network faked; the demo stack's definition and its start scripts (Bash, PowerShell) against a stand-in `docker` | [`src/corpus/tests/test_corpus.py`](src/corpus/tests/test_corpus.py), [`test_workflow.py`](src/agent/tests/test_workflow.py), [`src/agent/tests/test_api.py`](src/agent/tests/test_api.py), [`src/rag/tests/test_api.py`](src/rag/tests/test_api.py), [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`src/frontend/src/test/App.test.jsx`](src/frontend/src/test/App.test.jsx), [`test_demo.py`](src/agent/tests/test_demo.py) |
 | System (end to end) | user flows in a real browser against the running containers (browser → frontend → agent-api → database): answer with table and SQL, clarify then reply, refuse, answer from a README with its source, new chat | [`src/frontend/e2e/app.spec.js`](src/frontend/e2e/app.spec.js) |
 
 **Tools.** Python: pytest, pytest-cov, Hypothesis (corpus), FastAPI TestClient; ruff for linting. Frontend: Vitest
@@ -606,8 +670,9 @@ cd src/frontend && npm ci && npm run lint && npm test        # frontend lint, un
 End-to-end: start the demo stack, then run Playwright from `src/frontend`:
 
 ```bash
-docker compose -f docker-compose.demo.yml up -d --build --wait
+./scripts/run_all.sh --demo       # or, as CI does: docker compose -f docker-compose.demo.yml up -d --build --wait
 cd src/frontend && npx playwright install chromium && npm run test:e2e
+./scripts/run_all.sh --demo-down  # from the repository root afterwards
 ```
 
 ## Milestone 3 deliverables, item by item

@@ -8,13 +8,76 @@
 #   ./scripts/run_all.sh              full run on config/areas.yaml (63 areas; the first corpus pass takes ~1-2 h)
 #   SAMPLE=1 ./scripts/run_all.sh     same pipeline on the 2-area sample (config/areas.sample.yaml, ~2 min, ~70 GitHub points)
 #   ./scripts/run_all.sh --serve      skip the data steps, just (re)start agent-api + frontend on what is in data/
+#   ./scripts/run_all.sh --demo       no GitHub token, no Google credentials: agent-api + frontend on synthetic data with
+#                                     the offline fake LLM (docker-compose.demo.yml, the stack CI's end-to-end tests
+#                                     use); prints the URLs once both answer
+#   ./scripts/run_all.sh --demo-down  stop the demo and remove its containers (its synthetic database goes with them)
 #
 # Needs Docker with Compose v2 and GITHUB_TOKEN in .env (or secrets/github_token). Without Google credentials
 # (GCP_PROJECT + ADC, or GEMINI_API_KEY) the agent runs with the offline fake LLM so the stack still comes up.
+# --demo needs only Docker (a current Compose v2: it uses up --wait --wait-timeout) and curl.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1                  # Git Bash on Windows: keep /app/... container paths as they are
 
+# ---- demo mode (README "Demo mode") ----------------------------------------------------------------------------
+# docker-compose.demo.yml on its own: the stack CI starts for the end-to-end tests. -p repeats the file's `name:` so
+# that a COMPOSE_PROJECT_NAME in .env cannot point the demo at the normal stack's containers.
+demo_compose() { docker compose -p fomo-demo -f docker-compose.demo.yml "$@"; }
+
+demo_up() {
+  command -v docker >/dev/null 2>&1 || { echo "Docker is not installed: install Docker Desktop (or Docker Engine with Compose v2)."; exit 1; }
+  docker info >/dev/null 2>&1 || { echo "Docker is not running: start Docker Desktop (or the Docker service) and run this again."; exit 1; }
+  echo "== demo: building and starting agent-api + frontend (docker-compose.demo.yml); agent-api builds its synthetic"
+  echo "   database inside its container, and the script waits until /health reports it"
+  demo_compose up -d --build --wait --wait-timeout "${FOMO_DEMO_TIMEOUT:-300}" || {
+    echo "The demo did not become ready. Logs:"
+    echo "  docker compose -f docker-compose.demo.yml logs"
+    exit 1
+  }
+  local api="http://localhost:${AGENT_API_PORT:-8000}" web="http://localhost:${FRONTEND_PORT:-3000}"
+  if command -v curl >/dev/null 2>&1; then   # the same check from this machine, through the published ports
+    local i=0 body
+    until body=$(curl -fsS --max-time 5 "$api/health" 2>/dev/null) && [[ "$body" == *'"db_exists":true'* ]] \
+          && curl -fsS --max-time 5 "$web/" >/dev/null 2>&1; do   # not -o /dev/null: MSYS_NO_PATHCONV hands that path to a Windows curl as is
+      i=$((i + 1))
+      if [ "$i" -ge "${FOMO_DEMO_HOST_WAIT:-30}" ]; then
+        echo "agent-api ($api/health with db_exists true) or the web app ($web) does not answer from this machine."
+        exit 1
+      fi
+      sleep 1
+    done
+  else
+    echo "== demo: curl not found, so only the containers' own health checks were used"
+  fi
+  cat <<EOF
+
+demo running: synthetic data and the offline fake LLM, no credentials (README "Demo mode").
+  web app : $web
+  API     : $api/docs      health: $api/health
+  try     : Which Rust database projects gained the most stars in the past 30 days?   (answer with SQL and a table)
+            What's the most popular Python package manager?   (clarifying question: reply "GitHub stars")
+            What is uv?   (answer from the sample documents)
+            Which companies use uv in production?   (refusal)
+  stop    : ./scripts/run_all.sh --demo-down
+EOF
+}
+
+demo_down() {
+  echo "== demo: stopping and removing the demo containers (the synthetic database lives in agent-api's container)"
+  command -v docker >/dev/null 2>&1 || { echo "   docker not found, no containers to stop"; return 0; }
+  demo_compose down --remove-orphans || { echo "docker compose down failed (is Docker running?)"; exit 1; }
+  echo "demo stopped. Nothing was written on this machine; the images stay for a fast next start. To remove them too:"
+  echo "  docker compose -f docker-compose.demo.yml down --rmi local"
+}
+
+if [ "${1:-}" = "--demo" ] || [ "${1:-}" = "--demo-down" ]; then
+  if [ -f .env ]; then set -a; . ./.env; set +a; fi   # only for AGENT_API_PORT / FRONTEND_PORT; no .env is created
+  if [ "$1" = "--demo" ]; then demo_up; else demo_down; fi
+  exit 0
+fi
+
+# ---- the pipeline -----------------------------------------------------------------------------------------------
 [ -f .env ] || cp .env.example .env
 set -a; . ./.env; set +a                   # so the checks below see the same values compose will use
 

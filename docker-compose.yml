@@ -4,6 +4,8 @@
 #                                             publish -> verify) -> rag index -> agent-api + frontend
 #   docker compose --profile pipeline up      the same chain through compose dependencies (exit when rag-index is done)
 #   docker compose up -d agent-api frontend   serve what is already in data/: web app on http://localhost:3000
+#   ./scripts/run_all.sh --demo               no GitHub token, no Google login: synthetic data and the offline fake
+#                                             LLM, a separate stack in docker-compose.demo.yml (README "Demo mode")
 #   docker compose run --rm corpus status     one corpus command (select | ingest | process | publish | check | metrics ...)
 #   docker compose run --rm rag query "..."   retrieve from the vector store built by rag-index
 #   docker compose --profile rag-api up -d rag-api   the same retrieval as an HTTP service on http://localhost:8001
@@ -85,6 +87,12 @@ services:
     ports:
       - "${AGENT_API_PORT:-8000}:8000"   # set AGENT_API_PORT if 8000 is taken on your machine
     restart: unless-stopped
+    healthcheck:   # healthy = the API answers and the database it reads exists (GET /health -> db_exists, api.py)
+      test: ["CMD", "python", "-c", "import json, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)); raise SystemExit(0 if h.get('db_exists') else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   training:                         # one-off commands: split | build | tune [--dry-run] | evaluate | pipeline compile|run
     build:
@@ -114,3 +122,9 @@ services:
     depends_on:
       - agent-api
     restart: unless-stopped
+    healthcheck:   # nginx serves the built page (busybox wget is part of the alpine image)
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
