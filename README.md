@@ -89,7 +89,9 @@ SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on
 
 `run_all.sh` (Windows: `.\scripts\run_all.ps1`) builds every image and runs, each step in its own container:
 corpus `select → ingest → process → publish → verify` (publish also exports `data/fomo.duckdb`, the metrics
-database the agent queries), then `rag index`, then a dated data snapshot, then `agent-api` + `frontend` stay up.
+database the agent queries), then `rag index`, then a dated data snapshot, then `rag-api` + `agent-api` + `frontend`
+stay up. The agent retrieves through `rag-api` (`FOMO_RETRIEVER=http`), which serves the vector store `rag index`
+built from the same `docs.jsonl`; `FOMO_RETRIEVER=corpus` switches back to keyword search.
 `docker compose --profile pipeline up` is the same chain as compose dependencies; `docker compose down` stops
 everything. Run any piece alone with `docker compose run --rm <service> <command>`; each service README lists its
 commands.
@@ -564,6 +566,11 @@ next: the reference answers the model was tuned on are mostly longer than the 12
 and 353 examples over 2 epochs is a small run.
 
 ## Tests
+
+End to end: `scripts/e2e_local.sh` starts `rag-api`, `agent-api` and `frontend` with the offline fake LLM and a
+synthetic metrics database, asks one question through `POST /ask`, and checks that the agent retrieved chunks from the
+retrieval service and that the web app is served. It needs only Docker (no credentials, no corpus) and runs in CI as
+the `e2e` job. The log is written to `data/logs/e2e_local.log`.
 
 `cd src/<service> && uv run pytest -q tests` (corpus: add `--group dev`); every service has its own offline suite.
 CI (`.github/workflows/test.yml`) runs the corpus, rag and agent suites and validates the compose stack on every pull
