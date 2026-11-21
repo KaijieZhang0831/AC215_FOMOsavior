@@ -16,7 +16,8 @@ FOMO_RETRIEVER:
                     POST {url}/retrieve  {"query": "...", "k": 5}  ->  {"chunks": [Chunk, ...]}
   hybrid          corpus and http together (HybridRetriever): both run for every question and their
                   rankings are merged, so exact names and versions (keyword) and paraphrases (vector)
-                  both find their document. If the RAG service fails, the keyword results are used alone
+                  both find their document. If the RAG service fails, the keyword results are used alone.
+                  FOMO_HYBRID_WEIGHTS=<keyword>:<vector> (default 1:1) weights the two rankings
 
 to_chunk() also reads the formats src/rag and src/corpus produce today, so they plug in
 as they are.
@@ -218,6 +219,13 @@ class HybridRetriever:
     relevant chunks when the vector retriever found any (at most `per_document`, so one long README cannot
     fill the context), otherwise the keyword hit (the start of the document).
 
+    `weights` (keyword, vector) scale each list's contribution. On the 131 benchmark questions that name their
+    evidence documents, vector retrieval alone finds one in the top 5 for 65% and keyword retrieval for 18%
+    (benchmark/results, `agent retrieval-eval`), so equal weights let the weaker list push good vector hits
+    out. A vector weight of 3 or more ranks every vector hit above a keyword-only hit, which leaves the
+    keyword list two jobs: lifting documents both lists agree on, and filling the result when the vector
+    list is short or its service is down.
+
     A failing retriever does not fail the question: the other one's results are returned and the error is
     kept in `last_error` (workflow.run copies it into trace.retrieval_error). Only when both fail does
     retrieve() raise.
@@ -225,8 +233,10 @@ class HybridRetriever:
     name = "hybrid"
 
     def __init__(self, keyword: Retriever, vector: Retriever, pool: int = 20, rrf_k: int = 60,
-                 per_document: int = 2):
-        self.keyword, self.vector = keyword, vector
+                 per_document: int = 2, weights: tuple[float, float] = (1.0, 1.0)):
+        if min(weights) < 0 or not any(weights):
+            raise ValueError("weights must be two numbers >= 0, not both 0")
+        self.keyword, self.vector, self.weights = keyword, vector, weights
         self.pool, self.rrf_k, self.per_document = pool, rrf_k, per_document
         self._state = threading.local()      # last_error is per request thread
 
@@ -253,14 +263,14 @@ class HybridRetriever:
 
         scores: dict[str, float] = {}
         found_by: dict[str, list[str]] = {}
-        for label, hits in (("keyword", keyword), ("vector", vector)):
+        for label, hits, weight in (("keyword", keyword, self.weights[0]), ("vector", vector, self.weights[1])):
             rank = 0
             for chunk in hits:
                 doc = document_id(chunk)
                 if label in found_by.get(doc, []):
                     continue                  # a later chunk of a document already ranked in this list
                 rank += 1
-                scores[doc] = scores.get(doc, 0.0) + 1.0 / (self.rrf_k + rank)
+                scores[doc] = scores.get(doc, 0.0) + weight / (self.rrf_k + rank)
                 found_by.setdefault(doc, []).append(label)
         order = sorted(scores, key=lambda doc: scores[doc], reverse=True)   # stable: ties keep keyword-first order
 
@@ -277,6 +287,17 @@ class HybridRetriever:
                     "score": round(scores[doc], 5),
                     "metadata": {**chunk.metadata, "retrievers": found_by[doc]}}))
         return merged[:k]
+
+
+def hybrid_weights(text: str | None) -> tuple[float, float]:
+    """FOMO_HYBRID_WEIGHTS="<keyword>:<vector>", e.g. "1:3"; unset means equal weights."""
+    if not text:
+        return (1.0, 1.0)
+    try:
+        keyword, vector = (float(part) for part in text.split(":"))
+    except ValueError:
+        raise ValueError(f"FOMO_HYBRID_WEIGHTS must look like 1:3 (keyword:vector), got {text!r}") from None
+    return (keyword, vector)
 
 
 def get_retriever(kind: str | None = None) -> Retriever | None:
@@ -298,5 +319,6 @@ def get_retriever(kind: str | None = None) -> Retriever | None:
         url = os.environ.get("FOMO_RETRIEVER_URL")
         if not url:
             raise ValueError("FOMO_RETRIEVER=hybrid needs FOMO_RETRIEVER_URL (the RAG service)")
-        return HybridRetriever(CorpusRetriever(os.environ.get("FOMO_CORPUS_DIR") or "data"), HttpRetriever(url))
+        return HybridRetriever(CorpusRetriever(os.environ.get("FOMO_CORPUS_DIR") or "data"), HttpRetriever(url),
+                               weights=hybrid_weights(os.environ.get("FOMO_HYBRID_WEIGHTS")))
     raise ValueError(f"unknown FOMO_RETRIEVER {kind!r} (none | fake | corpus | rag | http | hybrid)")

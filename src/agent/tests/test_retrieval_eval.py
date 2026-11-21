@@ -109,3 +109,21 @@ def test_compare_lists_what_each_retriever_gains_and_loses_against_the_first():
     table = compare([base, other])
     assert "| corpus | 2 | 0.500 |" in table and "| hybrid | 2 | 0.500 |" in table
     assert "hybrid vs corpus: finds 1 questions it misses, misses 1 it finds." in table
+
+
+def test_cached_asks_the_retriever_once_per_query_and_k():
+    from agent.retrieval_eval import Cached
+
+    calls = []
+
+    class Counting:
+        name = "corpus"
+
+        def retrieve(self, query, k=5):
+            calls.append((query, k))
+            return [doc("a")]
+
+    cached = Cached(Counting())
+    assert cached.retrieve("q", 5) == cached.retrieve("q", 5) and cached.name == "corpus"
+    cached.retrieve("q", 20)
+    assert calls == [("q", 5), ("q", 20)]

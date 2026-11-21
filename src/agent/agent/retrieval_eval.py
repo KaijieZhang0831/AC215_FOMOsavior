@@ -97,6 +97,21 @@ def evaluate(retriever: Retriever, questions: list[dict], k: int = 5,
             "items": items}
 
 
+class Cached:
+    """Remembers a retriever's results per (query, k), so several hybrid settings reuse one keyword and one
+    vector run instead of repeating them. Latency of a cached answer is near zero: compare latency on the
+    first setting only."""
+
+    def __init__(self, retriever: Retriever):
+        self.retriever, self.name, self._results = retriever, retriever.name, {}
+
+    def retrieve(self, query: str, k: int = 5):
+        key = (query, k)
+        if key not in self._results:
+            self._results[key] = self.retriever.retrieve(query, k)
+        return self._results[key]
+
+
 def compare(reports: list[dict]) -> str:
     """A Markdown table, one row per retriever, plus which questions each one found that the first did not."""
     lines = ["| retriever | questions | Hit@k | Recall@k | MRR | mean ms | p95 ms | errors | degraded |",

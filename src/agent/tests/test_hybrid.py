@@ -146,3 +146,42 @@ def test_the_workflow_records_a_degraded_retrieval_and_still_uses_the_chunks():
     resp = workflow.run("what is a?", duckdb.connect(), llm=lambda prompt: "not json", retriever=h)
     assert resp.trace.retrieved_ids == ["a"]
     assert resp.trace.retrieval_error == "http: OSError: down"
+
+
+def test_weights_scale_each_list():
+    h = hybrid(keyword=[doc("k")], vector=[part("v", "A")], weights=(1, 3))
+    hits = h.retrieve("q")
+    assert docs(hits) == ["v", "k"]
+    assert hits[0].score == pytest.approx(3 / 61, abs=1e-5) and hits[1].score == pytest.approx(1 / 61, abs=1e-5)
+
+
+def test_a_heavy_vector_weight_keeps_every_vector_hit_above_keyword_only_hits():
+    keyword = [doc(f"k{i}") for i in range(20)]
+    vector = [part(f"v{i}", "A") for i in range(20)]
+    assert docs(hybrid(keyword, vector, weights=(1, 3)).retrieve("q", k=20)) == [f"v{i}" for i in range(20)]
+    assert docs(hybrid(keyword, vector[:2], weights=(1, 3)).retrieve("q", k=4)) == ["v0", "v1", "k0", "k1"]   # filled up
+
+
+def test_a_zero_weight_turns_one_side_off_but_it_still_backs_up_a_failure():
+    assert docs(hybrid(keyword=[doc("k")], vector=[part("v", "A")], weights=(0, 1)).retrieve("q"))[0] == "v"
+    h = HybridRetriever(Stub("corpus", [doc("k")]), Stub("http", error=OSError("down")), weights=(0, 1))
+    assert docs(h.retrieve("q")) == ["k"]
+
+
+@pytest.mark.parametrize("weights", [(-1, 1), (0, 0)])
+def test_bad_weights_are_refused(weights):
+    with pytest.raises(ValueError, match="weights"):
+        hybrid([], [], weights=weights)
+
+
+def test_weights_come_from_the_environment(tmp_path, monkeypatch):
+    from agent.retrieval import hybrid_weights
+
+    assert hybrid_weights(None) == (1.0, 1.0) and hybrid_weights("1:3") == (1.0, 3.0)
+    with pytest.raises(ValueError, match="FOMO_HYBRID_WEIGHTS"):
+        hybrid_weights("heavy")
+    (tmp_path / "docs.jsonl").write_text("", encoding="utf-8")
+    for name, value in (("FOMO_RETRIEVER", "hybrid"), ("FOMO_CORPUS_DIR", str(tmp_path)),
+                        ("FOMO_RETRIEVER_URL", "http://rag-api:8001"), ("FOMO_HYBRID_WEIGHTS", "1:4")):
+        monkeypatch.setenv(name, value)
+    assert get_retriever().weights == (1.0, 4.0)
