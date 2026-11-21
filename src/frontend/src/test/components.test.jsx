@@ -8,6 +8,7 @@ import ErrorCard from "../components/ErrorCard.jsx";
 import QuestionBox from "../components/QuestionBox.jsx";
 import RefusalCard from "../components/RefusalCard.jsx";
 import ClarifyRow from "../components/ClarifyRow.jsx";
+import DomainsPanel from "../components/DomainsPanel.jsx";
 
 const TABLE = { columns: ["repo_name", "stars_30d"], rows: [["tursodatabase/turso", 1200], ["surrealdb/surrealdb", null]],
                 truncated: false };
@@ -65,6 +66,17 @@ describe("EvidencePanel", () => {
     expect(screen.getByText("stars gained in 30 days")).toBeInTheDocument();
     expect(screen.getByText("SELECT 1")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "uv README" })).toHaveAttribute("href", "https://github.com/astral-sh/uv");
+  });
+});
+
+describe("DomainsPanel", () => {
+  it("lists the domains and reports the one clicked", async () => {
+    const onSelect = vi.fn();
+    render(<DomainsPanel domains={[{ id: "a", name: "Rust databases", repo_count: 11 }, { id: "b", name: "Python packaging", repo_count: 6 }]}
+                         selected="a" onSelect={onSelect} />);
+    expect(screen.getByText("11 tracked repos")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Python packaging/ }));
+    expect(onSelect).toHaveBeenCalledWith("b");
   });
 });
 

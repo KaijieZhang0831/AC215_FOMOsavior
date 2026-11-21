@@ -68,6 +68,19 @@ describe("App", () => {
     expect(await screen.findByText(/POST \/ask failed: 422/)).toBeInTheDocument();
   });
 
+  it("New chat forgets the session on the server and clears the page", async () => {
+    const fetch = vi.fn((url) => (url.endsWith("/ask") ? reply(ANSWER) : Promise.resolve({ ok: true })));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    await ask("Which Rust databases are hot?");
+    expect(await screen.findByText("Turso gained the most stars.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.queryByText("Turso gained the most stars.")).not.toBeInTheDocument();
+    const [url, init] = fetch.mock.calls[1];
+    expect(url).toMatch(/\/sessions\/s1$/);
+    expect(init.method).toBe("DELETE");
+  });
+
   it("does not send an empty question", async () => {
     const fetch = vi.fn(() => reply(ANSWER));
     vi.stubGlobal("fetch", fetch);
