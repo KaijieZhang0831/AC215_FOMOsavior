@@ -72,8 +72,11 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
   `FOMO_RETRIEVER=http` setting calls. `retrieve()` returns the document behind every chunk (title, link, repository)
   and can filter by document type, repository and area. The service writes one structured log entry per request, and
   [`scripts/deploy_rag.sh`](scripts/deploy_rag.sh) publishes the index and deploys it to Cloud Run as `fomo-rag-api`.
-  The rag suite went from 3 to 44 offline tests, including contract tests against the agent's own retrievers. It is
-  not deployed yet: the deployed agent still uses its keyword retriever (`FOMO_RETRIEVER=corpus`).
+  The rag suite went from 3 to 44 offline tests, including contract tests against the agent's own retrievers.
+  Since Milestone 4 it is deployed on Cloud Run (<https://fomo-rag-api-ob5msenqia-ue.a.run.app>, evidence:
+  [`docs/ms4_evidence/rag_cloudrun_curl.png`](docs/ms4_evidence/rag_cloudrun_curl.png)) with a sample index of
+  7,981 chunks, and it is the default retriever of the local stack. The deployed agent is not connected to it yet and
+  still uses its keyword retriever (`FOMO_RETRIEVER=corpus`), because the sample index covers far less than the corpus.
 
 ## Run it (one command)
 

@@ -199,8 +199,9 @@ A Cloud Run container has no mounted `vector_db/`, so with `FOMO_RAG_INDEX_URI` 
 
 ### Status and limits
 
-- **Not deployed yet.** So far the service has been run with local Python and in the test suite. The Docker image has not been rebuilt with the new dependencies, the `rag-api` Compose service has not been started, and `scripts/deploy_rag.sh` has not been run against GCP (it is syntax-checked, and the download path is tested with a local stand-in for the bucket). The deployed agent still uses its keyword retriever (`FOMO_RETRIEVER=corpus`).
-- **Index coverage.** The only index built so far is the Milestone 2 one (334 documents, 3,728 chunks, 38 MB). The published corpus is far larger (about 91,000 documents on 2026-11-06, see `scripts/deploy_cloudrun.sh`); its index size and build time have not been measured. Do not `connect` the public agent to an index that covers less than the corpus the keyword retriever reads.
+- **Deployed, with a sample index (2026-11-20).** `scripts/deploy_rag.sh setup` and `deploy` were run on the team project: the service is `fomo-rag-api` on Cloud Run, <https://fomo-rag-api-ob5msenqia-ue.a.run.app>. It serves the index that was already published in the bucket (`rag/vector_db_2026-10-21T0233Z.tar.gz`, from a sample run): `GET /health` reports 7,981 chunks, and `POST /retrieve` with `doc_type=release_note` answers in about 0.6 s with titles and links ([screenshot](../../docs/ms4_evidence/rag_cloudrun_curl.png)). `publish` and `connect` have not been run: the deployed agent still uses its keyword retriever (`FOMO_RETRIEVER=corpus`).
+- **Local stack.** `rag-api` is part of the default Compose stack and the agent's default retriever there (`FOMO_RETRIEVER=http`); `scripts/e2e_local.sh` checks the path frontend -> agent-api -> rag-api and runs in CI.
+- **Index coverage.** The published corpus the keyword retriever reads (data version `fa1124059b1db141`, 2026-10-28) holds 80,863 current documents: 78,702 release notes, 1,757 READMEs and 404 HN stories. Chunked with the settings above that is 445,116 chunks (397,931 from release notes), about 55 times the deployed sample index, so roughly 2 GB as an archive (estimated from the sample, not measured). That does not fit the service's 2 GiB of memory, where a Cloud Run container also keeps its files. Do not `connect` the public agent until the index covers what its questions need.
 - **Cold start.** The image does not contain the embedding model, so each new instance downloads it (about 80 MB) along with the index. The agent's HTTP client waits 10 seconds; a request that hits a cold start can time out, and the agent then answers without retrieved context and records `retrieval_error`.
 - **Stale chunks.** Chunk ids include the document's content hash, so when a document changes its old chunks stay in the store until the index is rebuilt from scratch.
 
@@ -234,7 +235,7 @@ These results measure whether retrieval finds expected supporting evidence, **no
 
 ## Next Steps
 
-- Build the index for the full published corpus, measure its size, publish it and deploy `fomo-rag-api`.
+- Build and publish an index that covers the corpus within the service's memory: all READMEs and HN stories plus each repository's most recent release notes, instead of the full release history. Redeploy with it.
 - Put the embedding model into the image so a cold start does not download it.
 - Compare the vector retriever with the agent's keyword retriever on the Milestone 3 questions (Hit@k), especially the release-note and "what is" questions the agent currently refuses.
 - Remove a document's old chunks when it is re-indexed.
