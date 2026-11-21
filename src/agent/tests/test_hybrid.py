@@ -32,7 +32,17 @@ class Stub:
 
 
 def hybrid(keyword: list[Chunk], vector: list[Chunk], **kwargs) -> HybridRetriever:
+    """Equal weights and two chunks per document unless a test says otherwise: the mechanics are easiest to
+    read that way. The production defaults have their own test."""
+    kwargs.setdefault("weights", (1, 1))
+    kwargs.setdefault("per_document", 2)
     return HybridRetriever(Stub("corpus", keyword), Stub("http", vector), **kwargs)
+
+
+def test_the_defaults_are_the_measured_setting():
+    h = HybridRetriever(Stub("corpus", [doc("k")]), Stub("http", [part("long", s) for s in "ABC"] + [part("v", "A")]))
+    assert (h.weights, h.per_document, h.pool, h.rrf_k) == ((1.0, 10.0), 1, 20, 60)
+    assert docs(h.retrieve("q", k=5)) == ["long", "v", "k"]          # one chunk per document, vector hits first
 
 
 def docs(chunks: list[Chunk]) -> list[str]:
@@ -177,7 +187,7 @@ def test_bad_weights_are_refused(weights):
 def test_weights_come_from_the_environment(tmp_path, monkeypatch):
     from agent.retrieval import hybrid_weights
 
-    assert hybrid_weights(None) == (1.0, 1.0) and hybrid_weights("1:3") == (1.0, 3.0)
+    assert hybrid_weights(None) == (1.0, 10.0) and hybrid_weights("1:3") == (1.0, 3.0)
     with pytest.raises(ValueError, match="FOMO_HYBRID_WEIGHTS"):
         hybrid_weights("heavy")
     (tmp_path / "docs.jsonl").write_text("", encoding="utf-8")

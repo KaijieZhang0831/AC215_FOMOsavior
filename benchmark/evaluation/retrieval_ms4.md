@@ -1,0 +1,54 @@
+# Retrieval evaluation (Milestone 4, 2026-11-21)
+
+Does the retriever find the documents an answer rests on? No LLM is called: `python -m agent retrieval-eval`
+(src/agent/agent/retrieval_eval.py) asks each question as the user typed it and compares the documents of the
+top 5 results with the question's `evidence_docs`.
+
+- **Questions**: the 131 of 500 in `benchmark/questions/questions_ms3.json` that name evidence documents
+  (230 document ids: 145 release notes, 47 READMEs, 38 HN stories), written before vector retrieval existed.
+- **Corpus**: data version `fa1124059b1db141` (2026-10-28), 80,863 current documents; the same version the
+  questions were written against.
+- **Keyword** (`FOMO_RETRIEVER=corpus`): the deployed agent's retriever until now, whole documents ranked by
+  the share of query words they contain.
+- **Vector** (`http`): the retrieval service `fomo-rag-api` on Cloud Run, index
+  `rag/vector_db_20261121T201024Z.tar.gz`: 139,307 chunks from every README and HN story and each
+  repository's 10 most recent release notes (15,551 documents). That scope holds 218 of the 230 evidence
+  documents; the rest are older release notes, which only the keyword side can reach.
+- **Hybrid**: both, merged by reciprocal rank fusion per document (`HybridRetriever`).
+
+| retriever | Hit@5 | Recall@5 | MRR |
+|---|---|---|---|
+| keyword | 0.176 | 0.144 | 0.139 |
+| vector | 0.649 | 0.541 | 0.541 |
+| hybrid 1:1, 2 chunks per document | 0.580 | 0.446 | 0.389 |
+| hybrid 1:3, 2 chunks per document | 0.634 | 0.516 | 0.536 |
+| hybrid 1:10, 2 chunks per document | 0.634 | 0.516 | 0.540 |
+| hybrid 1:3, 1 chunk per document | 0.672 | 0.576 | 0.544 |
+| **hybrid 1:10, 1 chunk per document (default)** | **0.672** | **0.576** | **0.549** |
+| hybrid 1:3, 1 chunk per document, pool 40 | 0.687 | 0.581 | 0.528 |
+
+Weights are keyword:vector; pool is how many results each side contributes (20 unless stated).
+
+Hit@5 by question category, keyword / vector: release_content (47 questions) 0.15 / 0.60, what_is (37)
+0.38 / 0.92, unanswerable_partial (10) 0.00 / 0.60, unanswerable (9) 0.00 / 0.56, decision_context (8)
+0.12 / 0.62; the other categories have 6 questions or fewer.
+
+## Reading
+
+- Keyword retrieval finds an evidence document for 23 of 131 questions, vector retrieval for 85; only 3 are
+  found by keyword alone. Equal weights therefore make things worse than vector alone.
+- One chunk per document matters more than the weight: with two, five results cover about three documents.
+- The default (1:10, one chunk per document, pool 20) is better than vector alone on all three measures and
+  keeps the keyword side as a fallback when the retrieval service fails. Pool 40 with 1:3 finds two more
+  questions but ranks the evidence lower; with 131 questions that difference is not a reason to prefer it.
+
+## Limits
+
+- These are the questions whose answers rest on text. Questions answered from the metrics database (SQL) are
+  not measured here, so this is not the accuracy of the whole system.
+- 93 of the 131 questions are in the fine-tuning train split. Retrieval was not trained on anything, so this
+  does not bias the comparison, but these numbers must not be mixed with the tuned model's scores.
+- Categories other than release_content and what_is have 10 questions or fewer.
+- Latency (about 1.0 s per query for each side, measured from Cloud Shell against a one-CPU instance) and
+  four timeouts of the vector service in one run of 131 back-to-back requests are why the service gets a
+  warm instance and why the hybrid falls back to keyword results.

@@ -17,7 +17,7 @@ FOMO_RETRIEVER:
   hybrid          corpus and http together (HybridRetriever): both run for every question and their
                   rankings are merged, so exact names and versions (keyword) and paraphrases (vector)
                   both find their document. If the RAG service fails, the keyword results are used alone.
-                  FOMO_HYBRID_WEIGHTS=<keyword>:<vector> (default 1:1) weights the two rankings
+                  FOMO_HYBRID_WEIGHTS=<keyword>:<vector> (default 1:10) weights the two rankings
 
 to_chunk() also reads the formats src/rag and src/corpus produce today, so they plug in
 as they are.
@@ -205,6 +205,9 @@ def document_id(chunk: Chunk) -> str:
     return chunk.id
 
 
+HYBRID_WEIGHTS = (1.0, 10.0)   # keyword, vector: see HybridRetriever
+
+
 class HybridRetriever:
     """Keyword and vector retrieval together, merged with reciprocal rank fusion (RRF).
 
@@ -216,15 +219,23 @@ class HybridRetriever:
     The lists differ in grain: the keyword retriever returns whole documents, the vector retriever returns
     chunks, several of which can come from one document. Ranks are therefore counted per document (a
     document's vector rank is that of its best chunk). What is handed to the agent is the document's most
-    relevant chunks when the vector retriever found any (at most `per_document`, so one long README cannot
-    fill the context), otherwise the keyword hit (the start of the document).
+    relevant chunk when the vector retriever found one (`per_document` chunks, 1 by default, so one long
+    README cannot fill the context), otherwise the keyword hit (the start of the document).
 
-    `weights` (keyword, vector) scale each list's contribution. On the 131 benchmark questions that name their
-    evidence documents, vector retrieval alone finds one in the top 5 for 65% and keyword retrieval for 18%
-    (benchmark/results, `agent retrieval-eval`), so equal weights let the weaker list push good vector hits
-    out. A vector weight of 3 or more ranks every vector hit above a keyword-only hit, which leaves the
+    `weights` (keyword, vector) scale each list's contribution. The defaults were chosen on the 131 benchmark
+    questions that name their evidence documents (`agent retrieval-eval`, 2026-11-21, index of 139,307 chunks),
+    Hit@5 / MRR:
+
+        keyword alone                          0.176 / 0.139
+        vector alone                           0.649 / 0.541
+        hybrid 1:1,  2 chunks per document     0.580 / 0.389    the weaker list pushes good vector hits out
+        hybrid 1:10, 2 chunks per document     0.634 / 0.540
+        hybrid 1:10, 1 chunk per document      0.672 / 0.549    the default: five results are five documents
+
+    With a vector weight of 3 or more every vector hit ranks above a keyword-only hit, which leaves the
     keyword list two jobs: lifting documents both lists agree on, and filling the result when the vector
-    list is short or its service is down.
+    list is short or its service is down. One chunk per document matters more than the weight: with two,
+    five results cover about three documents.
 
     A failing retriever does not fail the question: the other one's results are returned and the error is
     kept in `last_error` (workflow.run copies it into trace.retrieval_error). Only when both fail does
@@ -233,7 +244,7 @@ class HybridRetriever:
     name = "hybrid"
 
     def __init__(self, keyword: Retriever, vector: Retriever, pool: int = 20, rrf_k: int = 60,
-                 per_document: int = 2, weights: tuple[float, float] = (1.0, 1.0)):
+                 per_document: int = 1, weights: tuple[float, float] = HYBRID_WEIGHTS):
         if min(weights) < 0 or not any(weights):
             raise ValueError("weights must be two numbers >= 0, not both 0")
         self.keyword, self.vector, self.weights = keyword, vector, weights
@@ -290,9 +301,9 @@ class HybridRetriever:
 
 
 def hybrid_weights(text: str | None) -> tuple[float, float]:
-    """FOMO_HYBRID_WEIGHTS="<keyword>:<vector>", e.g. "1:3"; unset means equal weights."""
+    """FOMO_HYBRID_WEIGHTS="<keyword>:<vector>", e.g. "1:3"; unset means the measured default, 1:10."""
     if not text:
-        return (1.0, 1.0)
+        return HYBRID_WEIGHTS
     try:
         keyword, vector = (float(part) for part in text.split(":"))
     except ValueError:
