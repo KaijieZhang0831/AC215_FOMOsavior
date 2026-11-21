@@ -1,6 +1,6 @@
 """Command line for the RAG component.
 
-  python -m rag index [--input data/docs.jsonl]                 chunk + embed the corpus into Chroma
+  python -m rag index [--input data/docs.jsonl] [--latest-releases N]   chunk + embed the corpus into Chroma
   python -m rag query "<question>" [--top-k N] [--doc-type T] [--repo OWNER/NAME]
   python -m rag serve [--host 0.0.0.0] [--port 8001]            HTTP retrieval service (see api.py)
 
@@ -38,6 +38,14 @@ def main():
         "--input",
         default="../../data/docs.jsonl",
         help="Path to the corpus docs.jsonl",
+    )
+
+    index_parser.add_argument(
+        "--latest-releases",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Index only each repository's N most recent release notes (default: all); READMEs and HN stories are always indexed",
     )
 
     # -------------------------
@@ -103,7 +111,8 @@ def main():
 
     if args.command == "index":
         count = build_index(
-            input_path=args.input
+            input_path=args.input,
+            latest_releases=args.latest_releases,
         )
 
         print(

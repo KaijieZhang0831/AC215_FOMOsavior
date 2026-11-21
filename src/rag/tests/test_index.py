@@ -41,3 +41,28 @@ def test_documents_without_text_are_skipped(store, tmp_path):
     path.write_text("\n".join(json.dumps(d) for d in docs), encoding="utf-8")
     assert build_index(input_path=str(path)) == 1
     assert {m["doc_id"] for m in get_collection().get(include=["metadatas"])["metadatas"]} == {"gh_readme:10"}
+
+
+def release_docs(tmp_path):
+    path = tmp_path / "releases.jsonl"
+    docs = [corpus_doc("gh_readme:20", "readme", "e/e", "e/e README", "# e/e\n\nA runtime.")]
+    for i in range(1, 5):
+        doc = corpus_doc(f"gh_release:20:v{i}", "release_note", "e/e", f"e/e v{i}", f"# v{i}\n\nRelease number {i}.")
+        doc["event_time"] = f"2026-10-0{i}T00:00:00"
+        docs.append(doc)
+    path.write_text("\n".join(json.dumps(d) for d in docs), encoding="utf-8")
+    return path
+
+
+def test_latest_releases_limits_what_is_indexed(store, tmp_path):
+    build_index(input_path=str(release_docs(tmp_path)), latest_releases=2)
+    indexed_docs = {m["doc_id"] for m in get_collection().get(include=["metadatas"])["metadatas"]}
+    assert indexed_docs == {"gh_readme:20", "gh_release:20:v4", "gh_release:20:v3"}
+
+
+def test_batches_smaller_than_the_corpus_index_the_same_chunks(store, docs_file):
+    whole = build_index(input_path=str(docs_file))
+    stored = set(get_collection().get()["ids"])
+    in_small_batches = build_index(input_path=str(docs_file), batch_size=2)     # several upserts, one left over
+    assert whole == in_small_batches == len(stored) == get_collection().count()
+    assert set(get_collection().get()["ids"]) == stored

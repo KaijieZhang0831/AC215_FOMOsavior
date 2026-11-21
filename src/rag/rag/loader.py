@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import json
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ def load_jsonl(path: str) -> list[dict[str, Any]]:
     Load cleaned, versioned documents produced by the corpus.
 
     Only current document versions (valid_to is null) are returned.
+    A path ending in .gz is read compressed (the bucket copy is docs.jsonl.gz).
     """
 
     file_path = Path(path)
@@ -19,7 +21,9 @@ def load_jsonl(path: str) -> list[dict[str, Any]]:
 
     documents = []
 
-    with file_path.open("r", encoding="utf-8") as f:
+    opener = gzip.open if file_path.suffix == ".gz" else open
+
+    with opener(file_path, "rt", encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue
