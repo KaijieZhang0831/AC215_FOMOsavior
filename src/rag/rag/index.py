@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import logging
+
 from rag.chunker import chunk_document
 from rag.loader import load_jsonl
 from rag.scope import select_documents
 from rag.store import get_collection
 
+
+log = logging.getLogger("rag.index")
 
 BATCH_SIZE = 256   # chunks per upsert: one embedding call per batch instead of one per document
 
@@ -33,9 +37,15 @@ def build_index(
     texts: list[str] = []
     metadatas: list[dict] = []
 
+    written = 0
+
     def flush() -> None:
+        nonlocal written
         if ids:
             collection.upsert(ids=list(ids), documents=list(texts), metadatas=list(metadatas))
+            before, written = written, written + len(ids)
+            if written // 5000 > before // 5000:   # a line every 5,000 chunks: a long build shows it is alive
+                log.info("indexed %d chunks", written, extra={"fields": {"event": "index_progress", "chunks": written}})
             ids.clear()
             texts.clear()
             metadatas.clear()

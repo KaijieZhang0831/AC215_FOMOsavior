@@ -3,6 +3,7 @@
   python -m rag index [--input data/docs.jsonl] [--latest-releases N]   chunk + embed the corpus into Chroma
   python -m rag query "<question>" [--top-k N] [--doc-type T] [--repo OWNER/NAME]
   python -m rag serve [--host 0.0.0.0] [--port 8001]            HTTP retrieval service (see api.py)
+  python -m rag publish-index --corpus URI --dest gs://...      build + upload the index (publish_index.py)
 
 `serve` also reads FOMO_RAG_INDEX_URI (download the vector store first, rag/fetch_index.py),
 FOMO_LOG_FORMAT (json | text, rag/logs.py) and PORT (Cloud Run).
@@ -47,6 +48,18 @@ def main():
         metavar="N",
         help="Index only each repository's N most recent release notes (default: all); READMEs and HN stories are always indexed",
     )
+
+    # -------------------------
+    # Publish-index command
+    # -------------------------
+    publish_parser = subparsers.add_parser(
+        "publish-index",
+        help="Build the index from the published corpus and upload it (the Cloud Run job, see publish_index.py)",
+    )
+    publish_parser.add_argument("--corpus", required=True, help="docs.jsonl(.gz): a gs:// URI or a local path")
+    publish_parser.add_argument("--dest", required=True, help="gs:// folder for the archive and its manifest")
+    publish_parser.add_argument("--latest-releases", type=int, default=None, metavar="N")
+    publish_parser.add_argument("--work", default="/tmp/rag-index", help="Scratch folder (emptied first)")
 
     # -------------------------
     # Query command
@@ -133,6 +146,14 @@ def main():
 
     elif args.command == "serve":
         serve(args)
+
+    elif args.command == "publish-index":
+        from rag import logs
+        from rag.publish_index import publish_index
+
+        logs.setup()
+        manifest = publish_index(args.corpus, args.dest, latest_releases=args.latest_releases, work=args.work)
+        print(f"Published {manifest['archive']} ({manifest['chunks']} chunks).")
 
 
 def serve(args) -> None:
