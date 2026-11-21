@@ -5,8 +5,15 @@
 #                                      fomo-rag-api runs as (bucket reader). Safe to run again.
 #   scripts/deploy_rag.sh publish      pack the local vector store (data/vector_db, built by `rag index`) and upload
 #                                      it to gs://<bucket>/rag/vector_db_<UTC time>.tar.gz
+#   scripts/deploy_rag.sh index-job    build the index in the cloud: a Cloud Run job (fomo-rag-index) downloads the
+#                                      published corpus, indexes every README and HN story plus each repository's
+#                                      LATEST_RELEASES (default 10) newest release notes, checks the result and uploads
+#                                      gs://<bucket>/rag/vector_db_<UTC time>.tar.gz with a manifest. Takes hours and
+#                                      needs no terminal: it returns as soon as the job has started.
 #   scripts/deploy_rag.sh deploy       build the image with Cloud Build and deploy it with the newest published
-#                                      index (INDEX_URI=gs://... picks another); run it again to redeploy
+#                                      index (INDEX_URI=gs://... picks another); run it again to redeploy.
+#                                      NO_TRAFFIC=1 deploys the new revision under the tag "candidate" without
+#                                      sending it traffic, so it can be checked first (its URL is printed).
 #   scripts/deploy_rag.sh url          print the service URL
 #   scripts/deploy_rag.sh connect      point agent-api at the service (FOMO_RETRIEVER=http)
 #   scripts/deploy_rag.sh disconnect   put agent-api back on its keyword retriever (FOMO_RETRIEVER=corpus)
@@ -26,6 +33,7 @@ REPO="${AR_REPO:-fomo}"
 BUCKET="${FOMO_BUCKET:-gs://fomosavior-dvc-508704}"
 SA="fomo-rag-api@$PROJECT.iam.gserviceaccount.com"
 RAG_SVC=fomo-rag-api
+INDEX_JOB=fomo-rag-index
 AGENT_SVC=fomo-agent-api
 TAG="${TAG:-$(git rev-parse --short HEAD)}"
 IMAGES="$REGION-docker.pkg.dev/$PROJECT/$REPO"
@@ -57,6 +65,27 @@ case "${1:-}" in
     log "published $BUCKET/rag/$NAME"
     ;;
 
+  index-job)
+    # the corpus the deployed agent reads: serving/latest.json names the current data version's folder
+    CORPUS_URI="${CORPUS_URI:-$(gcloud storage cat "$BUCKET/serving/latest.json" --project "$PROJECT" |
+      python3 -c 'import json, sys; print(json.load(sys.stdin)["prefix"])')/docs.jsonl.gz}"
+    LATEST_RELEASES="${LATEST_RELEASES:-10}"
+    # objectCreator can add objects but not replace or delete them: a run can never overwrite a published index
+    gcloud storage buckets add-iam-policy-binding "$BUCKET" --member "serviceAccount:$SA" --role roles/storage.objectCreator >/dev/null
+    log "building $IMAGES/rag:$TAG"
+    gcloud builds submit src/rag --tag "$IMAGES/rag:$TAG" --project "$PROJECT"
+    # 8 CPUs: embedding is the whole cost (about 17 chunks/s on 4 CPUs). 16Gi: the store, the archive and the corpus
+    # are files in the container's memory. 4h: the default task timeout is 10 minutes. No retries: a failed run
+    # uploads nothing, and a second attempt should be a decision, not a default.
+    gcloud run jobs deploy "$INDEX_JOB" --image "$IMAGES/rag:$TAG" --region "$REGION" --project "$PROJECT" \
+      --service-account "$SA" --cpu 8 --memory 16Gi --task-timeout 4h --max-retries 0 \
+      --args "publish-index,--corpus,$CORPUS_URI,--dest,$BUCKET/rag,--latest-releases,$LATEST_RELEASES" \
+      --set-env-vars "FOMO_LOG_FORMAT=json,GCP_PROJECT=$PROJECT,FOMO_CODE_VERSION=$TAG"
+    gcloud run jobs execute "$INDEX_JOB" --region "$REGION" --project "$PROJECT" --async
+    log "started $INDEX_JOB on $CORPUS_URI (latest $LATEST_RELEASES release notes per repository)"
+    log "progress: gcloud run jobs executions list --job $INDEX_JOB --region $REGION --project $PROJECT"
+    ;;
+
   deploy)
     # archive names end in a UTC timestamp, so the last one in sorted order is the newest
     INDEX_URI="${INDEX_URI:-$(gcloud storage ls "$BUCKET/rag/vector_db_*.tar.gz" --project "$PROJECT" 2>/dev/null | sort | tail -n 1)}"
@@ -64,13 +93,15 @@ case "${1:-}" in
     log "building $IMAGES/rag:$TAG"
     gcloud builds submit src/rag --tag "$IMAGES/rag:$TAG" --project "$PROJECT"
     log "deploying $RAG_SVC with $INDEX_URI"
-    # 2Gi: Cloud Run keeps the unpacked store and the embedding model in memory (a container's files live there).
+    # 4Gi: Cloud Run keeps the unpacked store and the embedding model in memory (a container's files live there);
+    # the index with 10 release notes per repository is about 1.4 GB on disk. 4Gi is the most 1 CPU allows.
     # min 0: idle costs nothing; a cold start downloads the index and loads the model before taking requests.
     # Public like agent-api: it serves text from public READMEs and release notes, and agent-api calls it without
     # a token (HttpRetriever).
     gcloud run deploy "$RAG_SVC" --image "$IMAGES/rag:$TAG" --region "$REGION" --project "$PROJECT" \
-      --service-account "$SA" --args serve,--host,0.0.0.0 --memory 2Gi --cpu 1 --cpu-boost \
+      --service-account "$SA" --args serve,--host,0.0.0.0 --memory 4Gi --cpu 1 --cpu-boost \
       --min-instances 0 --max-instances 2 --concurrency 20 --timeout 60 --allow-unauthenticated \
+      ${NO_TRAFFIC:+--no-traffic --tag candidate} \
       --set-env-vars "FOMO_RAG_INDEX_URI=$INDEX_URI,FOMO_CHROMA_PATH=/app/vector_db,FOMO_LOG_FORMAT=json,GCP_PROJECT=$PROJECT"
     log "rag-api: $(url "$RAG_SVC")"
     ;;
