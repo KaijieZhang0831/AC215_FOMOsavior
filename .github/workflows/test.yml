@@ -56,7 +56,7 @@ jobs:
       - name: Build the images
         run: docker compose build
 
-    frontend:
+  frontend:
     runs-on: ubuntu-latest
     defaults:
       run:
