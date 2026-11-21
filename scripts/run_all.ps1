@@ -91,7 +91,8 @@ if ($DemoDown) { Stop-Demo; exit 0 }
 if (-not $Serve -and [string]::IsNullOrEmpty($env:GITHUB_TOKEN) -and -not (Test-Path secrets/github_token)) {
   Write-Host "No GitHub token. Put GITHUB_TOKEN=... in .env (git-ignored) or in secrets/github_token."; exit 1
 }
-if ([string]::IsNullOrEmpty($env:FOMO_RETRIEVER)) { $env:FOMO_RETRIEVER = "corpus" }
+if ([string]::IsNullOrEmpty($env:FOMO_RETRIEVER)) { $env:FOMO_RETRIEVER = "http" }
+if ([string]::IsNullOrEmpty($env:FOMO_RETRIEVER_URL)) { $env:FOMO_RETRIEVER_URL = "http://rag-api:8001" }
 if ($env:FOMO_LLM -ne "fake" -and [string]::IsNullOrEmpty($env:GCP_PROJECT) -and [string]::IsNullOrEmpty($env:GEMINI_API_KEY)) {
   Write-Host "== no GCP_PROJECT or GEMINI_API_KEY in .env: the agent will use the offline fake LLM (FOMO_LLM=fake)"
   $env:FOMO_LLM = "fake"
@@ -116,8 +117,8 @@ if (-not $Serve) {
   & docker compose run --rm corpus metrics
   Write-Host "== rag: index $corpusDir/docs.jsonl into data/vector_db"; Run run, --rm, rag, index, --input, "$corpusDir/docs.jsonl"
 }
-Write-Host "== serving: agent-api + frontend"
-Run up, -d, agent-api, frontend
+Write-Host "== serving: rag-api + agent-api + frontend"
+Run up, -d, rag-api, agent-api, frontend
 Run ps
 $fp = if ($env:FRONTEND_PORT) { $env:FRONTEND_PORT } else { "3000" }
 $ap = if ($env:AGENT_API_PORT) { $env:AGENT_API_PORT } else { "8000" }

@@ -101,7 +101,9 @@ SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on
 
 `run_all.sh` (Windows: `.\scripts\run_all.ps1`) builds every image and runs, each step in its own container:
 corpus `select → ingest → process → publish → verify` (publish also exports `data/fomo.duckdb`, the metrics
-database the agent queries), then `rag index`, then a dated data snapshot, then `agent-api` + `frontend` stay up.
+database the agent queries), then `rag index`, then a dated data snapshot, then `rag-api` + `agent-api` + `frontend`
+stay up. The agent retrieves through `rag-api` (`FOMO_RETRIEVER=http`), which serves the vector store `rag index`
+built from the same `docs.jsonl`; `FOMO_RETRIEVER=corpus` switches back to keyword search.
 `docker compose --profile pipeline up` is the same chain as compose dependencies; `docker compose down` stops
 everything. Run any piece alone with `docker compose run --rm <service> <command>`; each service README lists its
 commands.
@@ -640,6 +642,7 @@ and 353 examples over 2 epochs is a small run.
 
 ## Tests
 
+
 **Strategy.** Every test runs offline, with no credentials: GitHub, Hacker News, Gemini and GCS are replaced by fakes
 (a fake GitHub/HN server for the corpus, scripted or fake LLMs for the agent, a synthetic metrics database built from
 the corpus's schema). Three levels:
@@ -674,6 +677,11 @@ End-to-end: start the demo stack, then run Playwright from `src/frontend`:
 cd src/frontend && npx playwright install chromium && npm run test:e2e
 ./scripts/run_all.sh --demo-down  # from the repository root afterwards
 ```
+
+Retrieval path: `scripts/e2e_local.sh` starts `rag-api`, `agent-api` and `frontend` from the main compose file with
+the offline fake LLM and a synthetic metrics database, asks one question through `POST /ask`, and checks that the
+agent retrieved chunks from the retrieval service and that the web app is served. It needs only Docker and runs in CI
+as the `e2e-retrieval` job. The log is written to `data/logs/e2e_local.log`.
 
 ## Milestone 3 deliverables, item by item
 

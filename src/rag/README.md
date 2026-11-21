@@ -98,7 +98,7 @@ See `retrieval_example.txt` for a real retrieval example.
 uv run python -m rag serve --port 8001
 
 # Docker Compose, from the repository root (uses data/vector_db, built by `rag index`)
-docker compose --profile rag-api up -d rag-api
+docker compose up -d rag-api
 
 # point the agent at it
 FOMO_RETRIEVER=http FOMO_RETRIEVER_URL=http://localhost:8001 uv run --project src/agent python -m agent ask "What is DuckDB?"
