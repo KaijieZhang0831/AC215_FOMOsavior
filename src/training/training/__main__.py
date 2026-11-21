@@ -116,6 +116,9 @@ def main(argv=None) -> int:
     e = sub.add_parser("evaluate")
     e.add_argument("--answer-model", default="", help="model or tuned endpoint for the answer step (default: LLM_MODEL)")
     e.add_argument("--answer-location", default="", help="its location, e.g. us for a tuned endpoint")
+    e.add_argument("--retriever", default="corpus", choices=["none", "corpus", "http", "hybrid"],
+                   help="the agent's retriever for this run (default: keyword search over the snapshot)")
+    e.add_argument("--retriever-url", default="", help="the retrieval service, for --retriever http or hybrid")
     e.add_argument("--bench", default=str(ROOT / "benchmark/questions/questions_ms3.json"))
     e.add_argument("--split", choices=["train", "validation", "test"], default="test")
     e.add_argument("--serving", default=os.environ.get("FOMO_SERVING", "gs://fomosavior-dvc-508704/serving"), help="published data versions")

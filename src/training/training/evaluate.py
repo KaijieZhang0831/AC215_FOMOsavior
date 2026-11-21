@@ -4,6 +4,8 @@
     python -m training evaluate --answer-model gemini-3.5-flash --answer-location us   the untuned base model
     python -m training evaluate --answer-model projects/.../endpoints/123 --answer-location us
                                                                   the tuned model writes the answers
+    python -m training evaluate --retriever hybrid --retriever-url https://fomo-rag-api-...run.app
+                                                                  same models, hybrid retrieval instead of keyword
 
 Fine-tuning changes only the answer step (README, "Fine-tuning"), so planning and SQL stay on the agent's
 model (LLM_MODEL) and the answer step gets --answer-model (LLM_ANSWER_MODEL in src/agent/agent/llm.py).
@@ -22,18 +24,32 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def evaluation_env(args, data_dir: Path) -> dict[str, str]:
+    """The agent settings of one evaluation run. Retrieval is keyword search over the snapshot's documents
+    unless --retriever says otherwise; http and hybrid also need --retriever-url (the retrieval service, whose
+    index must be built from the same data version as the snapshot)."""
+    retriever = getattr(args, "retriever", "") or "corpus"
+    url = getattr(args, "retriever_url", "") or ""
+    if retriever in ("http", "hybrid") and not url:
+        raise ValueError(f"--retriever {retriever} needs --retriever-url")
+    # "today" needs no pinning: agent evaluate takes it from the benchmark's snapshot_date
+    env = {"FOMO_DB_PATH": str(data_dir / "fomo.duckdb"), "FOMO_CORPUS_DIR": str(data_dir),
+           "FOMO_RETRIEVER": retriever}
+    if url:
+        env["FOMO_RETRIEVER_URL"] = url
+    if args.answer_model:
+        env["LLM_ANSWER_MODEL"] = args.answer_model
+    if args.answer_location:
+        env["GCP_ANSWER_LOCATION"] = args.answer_location
+    return env
+
+
 def main(args) -> int:
     from .credentials import load_wandb_key
     bench_path = Path(args.bench).resolve()   # paths are resolved before the chdir below
     bench = json.loads(bench_path.read_text(encoding="utf-8"))
     data_dir = Path(args.data_dir).resolve()
-    # "today" needs no pinning: agent evaluate takes it from the benchmark's snapshot_date
-    env = {"FOMO_DB_PATH": str(data_dir / "fomo.duckdb"), "FOMO_CORPUS_DIR": str(data_dir),
-           "FOMO_RETRIEVER": "corpus"}
-    if args.answer_model:
-        env["LLM_ANSWER_MODEL"] = args.answer_model
-    if args.answer_location:
-        env["GCP_ANSWER_LOCATION"] = args.answer_location
+    env = evaluation_env(args, data_dir)
     os.environ.update(env)   # before importing the agent: sqlguard reads FOMO_DB_PATH at import
     os.chdir(ROOT)           # agent evaluate reads benchmark/splits and writes benchmark/results from the repo root
 
