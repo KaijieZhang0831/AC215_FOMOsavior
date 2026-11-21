@@ -47,7 +47,12 @@ case "${1:-}" in
   deploy)
     log "building $IMAGES/agent:$TAG"
     gcloud builds submit src/agent --tag "$IMAGES/agent:$TAG" --project "$PROJECT"
-    log "deploying $AGENT_SVC"
+    # retrieval: hybrid (keyword search plus the retrieval service, scripts/deploy_rag.sh) when that service is
+    # deployed, so a redeploy does not silently disconnect it; FOMO_RETRIEVER=corpus in the environment forces
+    # keyword search alone.
+    RAG_URL="$(url fomo-rag-api 2>/dev/null || true)"
+    RETRIEVER="${FOMO_RETRIEVER:-$([ -n "$RAG_URL" ] && echo hybrid || echo corpus)}"
+    log "deploying $AGENT_SVC (retriever: $RETRIEVER)"
     # max 1 instance: conversation memory lives in the process, and it caps Gemini cost.
     # min 0: idle costs nothing, and every cold start downloads the newest data version.
     # 4Gi: the keyword index over the full corpus takes about 1.2 GiB (91k documents, measured 2026-11-06),
@@ -55,7 +60,7 @@ case "${1:-}" in
     gcloud run deploy "$AGENT_SVC" --image "$IMAGES/agent:$TAG" --region "$REGION" --project "$PROJECT" \
       --service-account "$SA" --args serve,--host,0.0.0.0 --memory 4Gi --cpu 1 --cpu-boost \
       --min-instances 0 --max-instances 1 --concurrency 20 --timeout 300 --allow-unauthenticated \
-      --set-env-vars "FOMO_LLM=vertex,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=corpus,FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json${LLM_ANSWER_MODEL:+,LLM_ANSWER_MODEL=$LLM_ANSWER_MODEL}${GCP_ANSWER_LOCATION:+,GCP_ANSWER_LOCATION=$GCP_ANSWER_LOCATION}"
+      --set-env-vars "FOMO_LLM=vertex,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=$RETRIEVER${RAG_URL:+,FOMO_RETRIEVER_URL=$RAG_URL},FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json${LLM_ANSWER_MODEL:+,LLM_ANSWER_MODEL=$LLM_ANSWER_MODEL}${GCP_ANSWER_LOCATION:+,GCP_ANSWER_LOCATION=$GCP_ANSWER_LOCATION}"
     API_URL="$(url "$AGENT_SVC")"
 
     log "building $IMAGES/frontend:$TAG against $API_URL"

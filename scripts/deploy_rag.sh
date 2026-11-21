@@ -15,7 +15,9 @@
 #                                      NO_TRAFFIC=1 deploys the new revision under the tag "candidate" without
 #                                      sending it traffic, so it can be checked first (its URL is printed).
 #   scripts/deploy_rag.sh url          print the service URL
-#   scripts/deploy_rag.sh connect      point agent-api at the service (FOMO_RETRIEVER=http)
+#   scripts/deploy_rag.sh promote      send all traffic to the newest revision and keep one instance warm
+#   scripts/deploy_rag.sh connect      build agent-api from this checkout and deploy it with hybrid retrieval:
+#                                      keyword search plus this service (FOMO_RETRIEVER=hybrid)
 #   scripts/deploy_rag.sh disconnect   put agent-api back on its keyword retriever (FOMO_RETRIEVER=corpus)
 #
 # The service has no vector_db/ mount on Cloud Run: at startup `rag serve` downloads the archive named by
@@ -110,17 +112,29 @@ case "${1:-}" in
     echo "rag-api: $(url "$RAG_SVC")"
     ;;
 
+  promote)
+    # min 1: the agent waits 10 s for retrieval and a cold start (index download) takes longer. One warm instance
+    # is what keeps the vector side of hybrid retrieval available; without it the agent falls back to keyword.
+    gcloud run services update-traffic "$RAG_SVC" --to-latest --region "$REGION" --project "$PROJECT" >/dev/null
+    gcloud run services update "$RAG_SVC" --min-instances 1 --region "$REGION" --project "$PROJECT" >/dev/null
+    log "$RAG_SVC: all traffic on the newest revision, one instance kept warm ($(url "$RAG_SVC"))"
+    ;;
+
   connect)
     RAG_URL="$(url "$RAG_SVC")"
     [ -n "$RAG_URL" ] || { echo "$RAG_SVC is not deployed: run scripts/deploy_rag.sh deploy first"; exit 1; }
-    gcloud run services update "$AGENT_SVC" --region "$REGION" --project "$PROJECT" \
-      --update-env-vars "FOMO_RETRIEVER=http,FOMO_RETRIEVER_URL=$RAG_URL" >/dev/null
-    log "$AGENT_SVC now retrieves from $RAG_URL (GET /health on agent-api shows retriever: http)"
+    # the agent image must contain HybridRetriever, so build it from this checkout; every other setting of the
+    # service (model, data bucket, CORS) is kept. Roll back with `disconnect`.
+    log "building $IMAGES/agent:$TAG"
+    gcloud builds submit src/agent --tag "$IMAGES/agent:$TAG" --project "$PROJECT"
+    gcloud run services update "$AGENT_SVC" --image "$IMAGES/agent:$TAG" --region "$REGION" --project "$PROJECT" \
+      --update-env-vars "FOMO_RETRIEVER=hybrid,FOMO_RETRIEVER_URL=$RAG_URL" >/dev/null
+    log "$AGENT_SVC now retrieves with keyword search plus $RAG_URL (GET /health on agent-api shows retriever: hybrid)"
     ;;
 
   disconnect)
     gcloud run services update "$AGENT_SVC" --region "$REGION" --project "$PROJECT" \
-      --update-env-vars "FOMO_RETRIEVER=corpus" --remove-env-vars "FOMO_RETRIEVER_URL" >/dev/null
+      --update-env-vars "FOMO_RETRIEVER=corpus" >/dev/null
     log "$AGENT_SVC is back on the keyword retriever"
     ;;
 
