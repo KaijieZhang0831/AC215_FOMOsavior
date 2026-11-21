@@ -56,7 +56,56 @@ jobs:
       - name: Build the images
         run: docker compose build
 
+    frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - run: npm ci
+      - name: Lint (ESLint)
+        run: npm run lint
+      - name: Unit and integration tests (Vitest)
+        run: npm test
+      - name: Build
+        run: npm run build
+
   e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the demo stack (no credentials)
+        run: docker compose -f docker-compose.demo.yml up -d --build --wait
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - name: Install Playwright
+        working-directory: src/frontend
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: System tests (Playwright, browser -> frontend -> agent-api)
+        working-directory: src/frontend
+        run: npx playwright test
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: src/frontend/playwright-report
+      - name: Service logs and shutdown
+        if: always()
+        run: |
+          docker compose -f docker-compose.demo.yml logs
+          docker compose -f docker-compose.demo.yml down
+
+  e2e-retrieval:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
