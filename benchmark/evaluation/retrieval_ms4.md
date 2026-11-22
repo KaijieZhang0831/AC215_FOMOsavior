@@ -66,6 +66,11 @@ the retriever differs. 27 of the 85 questions are among the 131 above.
 - The two runs are nine days apart and not paired per question; a same-day keyword run would settle the small
   differences. The full report of the hybrid run is `gs://fomosavior-dvc-508704/evaluation/ms4/report_hybrid_20261121.json`.
 
+Note, Nov 21: about ten minutes after this run finished, Google restricted Gemini access for the team project
+(403 PERMISSION_DENIED on every call), the same kind of restriction as on Nov 6. Until the appeal is accepted,
+the deployed app cannot answer and this run cannot be repeated. The retrieval service, the index and
+`python -m agent retrieval-eval` do not call Gemini and still work.
+
 ## Limits
 
 - These are the questions whose answers rest on text. Questions answered from the metrics database (SQL) are
