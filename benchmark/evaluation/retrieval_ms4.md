@@ -42,6 +42,30 @@ Hit@5 by question category, keyword / vector: release_content (47 questions) 0.1
   keeps the keyword side as a fallback when the retrieval service fails. Pool 40 with 1:3 finds two more
   questions but ranks the evidence lower; with 131 questions that difference is not a reason to prefer it.
 
+## End to end (85 test questions)
+
+`python -m training evaluate --retriever hybrid --retriever-url <fomo-rag-api>` on 2026-11-21: the same models,
+prompts, data version and rubric judge as the keyword run of 2026-11-12 (README, "Run 2", deployed setup); only
+the retriever differs. 27 of the 85 questions are among the 131 above.
+
+| | keyword (2026-11-12) | hybrid (2026-11-21) |
+|---|---|---|
+| behaviour accuracy | 0.494 | 0.565 (48 / 85) |
+| behaviour accuracy, lenient | not recorded | 0.600 (51 / 85) |
+| rubric coverage | 0.306 | 0.337 |
+| items passed | 14 | 11 |
+| red flags | 12 | 12 |
+| errors or timeouts | 2 | 0 |
+
+- Behaviour improved by six questions. Of the 44 questions that should be answered, 7 were refused (16%);
+  of the 11 that should be refused, 9 were.
+- Answer coverage is within run-to-run noise of the keyword run, and three fewer answers passed every rubric item.
+- Coverage is lowest where retrieval improved most: release_content 0.083 (10 questions), what_is 0.264 (11).
+  The documents are found but the answers do not cover the rubric, so the next limit is what the planner and
+  the answer step do with retrieved text, not retrieval.
+- The two runs are nine days apart and not paired per question; a same-day keyword run would settle the small
+  differences. The full report of the hybrid run is `gs://fomosavior-dvc-508704/evaluation/ms4/report_hybrid_20261121.json`.
+
 ## Limits
 
 - These are the questions whose answers rest on text. Questions answered from the metrics database (SQL) are
