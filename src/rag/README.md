@@ -199,10 +199,11 @@ A Cloud Run container has no mounted `vector_db/`, so with `FOMO_RAG_INDEX_URI` 
 
 ### Status and limits
 
-- **Deployed, with a sample index (2026-11-20).** `scripts/deploy_rag.sh setup` and `deploy` were run on the team project: the service is `fomo-rag-api` on Cloud Run, <https://fomo-rag-api-ob5msenqia-ue.a.run.app>. It serves the index that was already published in the bucket (`rag/vector_db_2026-10-21T0233Z.tar.gz`, from a sample run): `GET /health` reports 7,981 chunks, and `POST /retrieve` with `doc_type=release_note` answers in about 0.6 s with titles and links ([screenshot](../../docs/ms4_evidence/rag_cloudrun_curl.png)). `publish` and `connect` have not been run: the deployed agent still uses its keyword retriever (`FOMO_RETRIEVER=corpus`).
+- **Deployed and connected (2026-11-21).** `fomo-rag-api` on Cloud Run (<https://fomo-rag-api-ob5msenqia-ue.a.run.app>, 4 GiB, one warm instance) serves `rag/vector_db_20261121T201024Z.tar.gz`: 139,307 chunks from 15,551 documents (every README and HN story, each repository's 10 newest release notes), built in 49 minutes by the Cloud Run job `fomo-rag-index` (`scripts/deploy_rag.sh index-job`, `rag publish-index`). The deployed agent retrieves with `FOMO_RETRIEVER=hybrid`: keyword search plus this service, and keyword search alone if the service fails. `scripts/deploy_rag.sh disconnect` puts the agent back on keyword search.
+- **Why not the whole corpus.** The published corpus (data version `fa1124059b1db141`) holds 80,863 current documents, 78,702 of them release notes: 445,116 chunks, about 4.5 GB on disk at roughly 10 KB per chunk. A Cloud Run container keeps its files in memory, so that would need 16 GiB and a multi-GB download on every cold start. The scope above holds 218 of the 230 evidence documents the benchmark names; the rest are older release notes, which the keyword side of hybrid retrieval still reaches.
+- **Measured.** Retrieval on the 131 questions with evidence documents (Hit@5): keyword 0.176, vector 0.649, hybrid 0.672. End to end on the 85 test questions: behaviour accuracy 0.494 to 0.565, rubric coverage 0.306 to 0.337. Details and limits: [`benchmark/evaluation/retrieval_ms4.md`](../../benchmark/evaluation/retrieval_ms4.md).
 - **Local stack.** `rag-api` is part of the default Compose stack and the agent's default retriever there (`FOMO_RETRIEVER=http`); `scripts/e2e_local.sh` checks the path frontend -> agent-api -> rag-api and runs in CI.
-- **Index coverage.** The published corpus the keyword retriever reads (data version `fa1124059b1db141`, 2026-10-28) holds 80,863 current documents: 78,702 release notes, 1,757 READMEs and 404 HN stories. Chunked with the settings above that is 445,116 chunks (397,931 from release notes), about 55 times the deployed sample index, so roughly 2 GB as an archive (estimated from the sample, not measured). That does not fit the service's 2 GiB of memory, where a Cloud Run container also keeps its files. Do not `connect` the public agent until the index covers what its questions need.
-- **Cold start.** The image does not contain the embedding model, so each new instance downloads it (about 80 MB) along with the index. The agent's HTTP client waits 10 seconds; a request that hits a cold start can time out, and the agent then answers without retrieved context and records `retrieval_error`.
+- **Latency.** A query takes about 1 s on the one-CPU instance, and the keyword side of hybrid retrieval about 1 s more. The agent's HTTP client waits 10 seconds; the embedding model is in the image and one instance stays warm, so a cold start (index download) is rare, and when the service does not answer in time the agent uses the keyword results and records `retrieval_error`.
 - **Stale chunks.** Chunk ids include the document's content hash, so when a document changes its old chunks stay in the store until the index is rebuilt from scratch.
 
 ## Data Versioning
@@ -235,8 +236,7 @@ These results measure whether retrieval finds expected supporting evidence, **no
 
 ## Next Steps
 
-- Build and publish an index that covers the corpus within the service's memory: all READMEs and HN stories plus each repository's most recent release notes, instead of the full release history. Redeploy with it.
-- Put the embedding model into the image so a cold start does not download it.
-- Compare the vector retriever with the agent's keyword retriever on the Milestone 3 questions (Hit@k), especially the release-note and "what is" questions the agent currently refuses.
-- Remove a document's old chunks when it is re-indexed.
-- Expand benchmark coverage across different repositories; compare chunk sizes.
+- Answer coverage did not follow retrieval: on release-content questions a right document is retrieved for 60% but rubric coverage is 0.08. Check what the planner and the answer step do with retrieved chunks (one chunk per document, 1,500 characters, a 120-word answer).
+- Pass the `doc_type` filter from the agent for questions about releases.
+- Rebuild the index when the corpus publishes a new data version (trigger `fomo-rag-index` from the daily cycle), and remove a document's old chunks when it is re-indexed.
+- Re-run the keyword baseline on the same day as a hybrid run for a paired comparison.

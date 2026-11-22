@@ -73,10 +73,14 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
   and can filter by document type, repository and area. The service writes one structured log entry per request, and
   [`scripts/deploy_rag.sh`](scripts/deploy_rag.sh) publishes the index and deploys it to Cloud Run as `fomo-rag-api`.
   The rag suite went from 3 to 44 offline tests, including contract tests against the agent's own retrievers.
-  Since Milestone 4 it is deployed on Cloud Run (<https://fomo-rag-api-ob5msenqia-ue.a.run.app>, evidence:
-  [`docs/ms4_evidence/rag_cloudrun_curl.png`](docs/ms4_evidence/rag_cloudrun_curl.png)) with a sample index of
-  7,981 chunks, and it is the default retriever of the local stack. The deployed agent is not connected to it yet and
-  still uses its keyword retriever (`FOMO_RETRIEVER=corpus`), because the sample index covers far less than the corpus.
+  Since Milestone 4 it is deployed on Cloud Run (<https://fomo-rag-api-ob5msenqia-ue.a.run.app>) and the deployed
+  agent uses it: `FOMO_RETRIEVER=hybrid` merges its results with keyword search and falls back to keyword search
+  if the service fails. Its index (139,307 chunks: every README and HN story, each repository's 10 newest release
+  notes) is built by a Cloud Run job. On the 131 benchmark questions that name their evidence documents, a right
+  document is in the top 5 for 67% of questions, up from 18% with keyword search alone; end to end on the 85 test
+  questions, behaviour accuracy went from 0.494 to 0.565 while answer coverage stayed about the same (0.306 to
+  0.337). Method, numbers and limits: [`benchmark/evaluation/retrieval_ms4.md`](benchmark/evaluation/retrieval_ms4.md);
+  the web app answering from retrieved release notes: [`docs/ms4_evidence/app_hybrid_answer.png`](docs/ms4_evidence/app_hybrid_answer.png).
 
 ## Run it (one command)
 

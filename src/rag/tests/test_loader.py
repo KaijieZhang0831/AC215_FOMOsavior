@@ -27,3 +27,11 @@ def test_meta_string_is_parsed_and_bad_meta_becomes_empty(tmp_path):
 def test_missing_file_names_the_path(tmp_path):
     with pytest.raises(FileNotFoundError, match="docs.jsonl"):
         load_jsonl(str(tmp_path / "docs.jsonl"))
+
+
+def test_a_gz_file_is_read_compressed(docs_file, tmp_path):
+    import gzip
+
+    packed = tmp_path / "docs.jsonl.gz"
+    packed.write_bytes(gzip.compress(docs_file.read_bytes()))
+    assert [d["doc_id"] for d in load_jsonl(str(packed))] == [d["doc_id"] for d in load_jsonl(str(docs_file))]

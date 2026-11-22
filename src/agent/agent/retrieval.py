@@ -14,6 +14,10 @@ FOMO_RETRIEVER:
                   package: `uv run --project src/agent --with-editable src/rag ...`
   http            a RAG service at FOMO_RETRIEVER_URL:
                     POST {url}/retrieve  {"query": "...", "k": 5}  ->  {"chunks": [Chunk, ...]}
+  hybrid          corpus and http together (HybridRetriever): both run for every question and their
+                  rankings are merged, so exact names and versions (keyword) and paraphrases (vector)
+                  both find their document. If the RAG service fails, the keyword results are used alone.
+                  FOMO_HYBRID_WEIGHTS=<keyword>:<vector> (default 1:10) weights the two rankings
 
 to_chunk() also reads the formats src/rag and src/corpus produce today, so they plug in
 as they are.
@@ -24,13 +28,17 @@ import gzip
 import hashlib
 import json
 import os
+import logging
 import re
+import threading
 import urllib.request
 from importlib import resources
 from pathlib import Path
 from typing import Protocol
 
 from .contracts import Chunk
+
+log = logging.getLogger("agent.retrieval")
 
 MAX_CHARS = 1500     # longest chunk text sent to the LLM (READMEs can be 50k characters)
 
@@ -187,6 +195,122 @@ class HttpRetriever:
         return [to_chunk(c) for c in items]
 
 
+# ---------- keyword + vector ----------
+
+def document_id(chunk: Chunk) -> str:
+    """The document a chunk belongs to. A corpus hit is a whole document (id = doc_id); a vector hit is one
+    chunk of it, with the id to_chunk() builds: "<doc_id>:<digest of the chunk>"."""
+    if "section" in chunk.metadata or "distance" in chunk.metadata:
+        return chunk.id.rsplit(":", 1)[0]
+    return chunk.id
+
+
+HYBRID_WEIGHTS = (1.0, 10.0)   # keyword, vector: see HybridRetriever
+
+
+class HybridRetriever:
+    """Keyword and vector retrieval together, merged with reciprocal rank fusion (RRF).
+
+    Both retrievers answer every query with their own ranking. The two rankings cannot be merged by score
+    (share of query words vs. cosine similarity), so each document gets 1 / (rrf_k + rank) from every list
+    it is in and the sums are compared: a document both retrievers rank high comes first. rrf_k = 60 is the
+    constant from the original RRF paper (Cormack et al., 2009).
+
+    The lists differ in grain: the keyword retriever returns whole documents, the vector retriever returns
+    chunks, several of which can come from one document. Ranks are therefore counted per document (a
+    document's vector rank is that of its best chunk). What is handed to the agent is the document's most
+    relevant chunk when the vector retriever found one (`per_document` chunks, 1 by default, so one long
+    README cannot fill the context), otherwise the keyword hit (the start of the document).
+
+    `weights` (keyword, vector) scale each list's contribution. The defaults were chosen on the 131 benchmark
+    questions that name their evidence documents (`agent retrieval-eval`, 2026-11-21, index of 139,307 chunks),
+    Hit@5 / MRR:
+
+        keyword alone                          0.176 / 0.139
+        vector alone                           0.649 / 0.541
+        hybrid 1:1,  2 chunks per document     0.580 / 0.389    the weaker list pushes good vector hits out
+        hybrid 1:10, 2 chunks per document     0.634 / 0.540
+        hybrid 1:10, 1 chunk per document      0.672 / 0.549    the default: five results are five documents
+
+    With a vector weight of 3 or more every vector hit ranks above a keyword-only hit, which leaves the
+    keyword list two jobs: lifting documents both lists agree on, and filling the result when the vector
+    list is short or its service is down. One chunk per document matters more than the weight: with two,
+    five results cover about three documents.
+
+    A failing retriever does not fail the question: the other one's results are returned and the error is
+    kept in `last_error` (workflow.run copies it into trace.retrieval_error). Only when both fail does
+    retrieve() raise.
+    """
+    name = "hybrid"
+
+    def __init__(self, keyword: Retriever, vector: Retriever, pool: int = 20, rrf_k: int = 60,
+                 per_document: int = 1, weights: tuple[float, float] = HYBRID_WEIGHTS):
+        if min(weights) < 0 or not any(weights):
+            raise ValueError("weights must be two numbers >= 0, not both 0")
+        self.keyword, self.vector, self.weights = keyword, vector, weights
+        self.pool, self.rrf_k, self.per_document = pool, rrf_k, per_document
+        self._state = threading.local()      # last_error is per request thread
+
+    @property
+    def last_error(self) -> str | None:
+        return getattr(self._state, "error", None)
+
+    def _ask(self, retriever: Retriever, query: str, errors: list[str]) -> list[Chunk]:
+        try:
+            return retriever.retrieve(query, self.pool)
+        except Exception as e:
+            errors.append(f"{retriever.name}: {type(e).__name__}: {e}")
+            return []
+
+    def retrieve(self, query: str, k: int = 5) -> list[Chunk]:
+        errors: list[str] = []
+        keyword = self._ask(self.keyword, query, errors)
+        vector = self._ask(self.vector, query, errors)
+        self._state.error = "; ".join(errors) or None
+        if len(errors) == 2:
+            raise RuntimeError(f"both retrievers failed ({self._state.error})")
+        if errors:
+            log.warning("hybrid retrieval degraded: %s", self._state.error)
+
+        scores: dict[str, float] = {}
+        found_by: dict[str, list[str]] = {}
+        for label, hits, weight in (("keyword", keyword, self.weights[0]), ("vector", vector, self.weights[1])):
+            rank = 0
+            for chunk in hits:
+                doc = document_id(chunk)
+                if label in found_by.get(doc, []):
+                    continue                  # a later chunk of a document already ranked in this list
+                rank += 1
+                scores[doc] = scores.get(doc, 0.0) + weight / (self.rrf_k + rank)
+                found_by.setdefault(doc, []).append(label)
+        order = sorted(scores, key=lambda doc: scores[doc], reverse=True)   # stable: ties keep keyword-first order
+
+        chunks_of: dict[str, list[Chunk]] = {}
+        for chunk in vector:
+            chunks_of.setdefault(document_id(chunk), []).append(chunk)
+        whole = {document_id(chunk): chunk for chunk in reversed(keyword)}
+
+        merged: list[Chunk] = []
+        for doc in order:
+            picked = chunks_of.get(doc, [])[:self.per_document] or [whole[doc]]
+            for chunk in picked:
+                merged.append(chunk.model_copy(update={
+                    "score": round(scores[doc], 5),
+                    "metadata": {**chunk.metadata, "retrievers": found_by[doc]}}))
+        return merged[:k]
+
+
+def hybrid_weights(text: str | None) -> tuple[float, float]:
+    """FOMO_HYBRID_WEIGHTS="<keyword>:<vector>", e.g. "1:3"; unset means the measured default, 1:10."""
+    if not text:
+        return HYBRID_WEIGHTS
+    try:
+        keyword, vector = (float(part) for part in text.split(":"))
+    except ValueError:
+        raise ValueError(f"FOMO_HYBRID_WEIGHTS must look like 1:3 (keyword:vector), got {text!r}") from None
+    return (keyword, vector)
+
+
 def get_retriever(kind: str | None = None) -> Retriever | None:
     kind = kind or os.environ.get("FOMO_RETRIEVER") or "none"
     if kind == "none":
@@ -202,4 +326,10 @@ def get_retriever(kind: str | None = None) -> Retriever | None:
         if not url:
             raise ValueError("FOMO_RETRIEVER=http needs FOMO_RETRIEVER_URL")
         return HttpRetriever(url)
-    raise ValueError(f"unknown FOMO_RETRIEVER {kind!r} (none | fake | corpus | rag | http)")
+    if kind == "hybrid":
+        url = os.environ.get("FOMO_RETRIEVER_URL")
+        if not url:
+            raise ValueError("FOMO_RETRIEVER=hybrid needs FOMO_RETRIEVER_URL (the RAG service)")
+        return HybridRetriever(CorpusRetriever(os.environ.get("FOMO_CORPUS_DIR") or "data"), HttpRetriever(url),
+                               weights=hybrid_weights(os.environ.get("FOMO_HYBRID_WEIGHTS")))
+    raise ValueError(f"unknown FOMO_RETRIEVER {kind!r} (none | fake | corpus | rag | http | hybrid)")

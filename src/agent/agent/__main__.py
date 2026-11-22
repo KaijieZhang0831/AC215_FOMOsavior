@@ -16,6 +16,7 @@ FOMO_LOG_FORMAT (json | text, agent/logs.py) and PORT (Cloud Run).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from contextlib import closing
@@ -105,6 +106,32 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_retrieval_eval(args) -> int:
+    from . import retrieval_eval
+
+    questions = retrieval_eval.load_questions(args.bench)
+    reports = []
+    shared = None     # the hybrid's two sides, built once and cached, so every weight setting reuses their results
+    for spec in (x.strip() for x in args.retrievers.split(",") if x.strip()):
+        if spec.startswith("hybrid"):          # "hybrid" or "hybrid=1:3" (keyword:vector weights)
+            from .retrieval import HybridRetriever, hybrid_weights
+            if shared is None:
+                base = get_retriever("hybrid")
+                shared = (retrieval_eval.Cached(base.keyword), retrieval_eval.Cached(base.vector))
+            retriever = HybridRetriever(*shared, weights=hybrid_weights(spec.partition("=")[2] or None))
+            retriever.name = spec
+        else:
+            retriever = get_retriever(spec)
+        reports.append(retrieval_eval.evaluate(retriever, questions, k=args.k))
+    print(f"{len(questions)} questions with evidence documents, k = {args.k}\n")
+    print(retrieval_eval.compare(reports))
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(json.dumps(reports, indent=1) + "\n", encoding="utf-8")
+        print(f"\nfull report: {args.out}")
+    return 0
+
+
 def cmd_fake_db(args) -> int:
     from .fakes import SCHEMA, build_fake_db
     out = Path(args.out)
@@ -147,6 +174,12 @@ def main(argv=None) -> int:
     c.add_argument("--plain", help="comma-separated: gemini,claude,openai (default: all three)")
     c.add_argument("--questions", help="JSON list of questions (default: the built-in set)")
     c.set_defaults(fn=lambda a: __import__("agent.compare", fromlist=["main"]).main(a))
+    r = sub.add_parser("retrieval-eval", help="Hit@k / MRR of retrievers on the questions that name evidence documents (no LLM)")
+    r.add_argument("--bench", default="benchmark/questions/questions_ms3.json")
+    r.add_argument("--retrievers", default="corpus,http,hybrid", help="comma-separated FOMO_RETRIEVER kinds, baseline first; hybrid=1:3 sets keyword:vector weights")
+    r.add_argument("--k", type=int, default=5)
+    r.add_argument("--out", help="write the full report (per question) as JSON")
+    r.set_defaults(fn=cmd_retrieval_eval)
     f = sub.add_parser("fake-db")
     f.add_argument("--out", default="data/fake.duckdb")
     f.add_argument("--schema", help="metrics schema.sql (default: src/corpus/corpus/metrics_schema.sql from this checkout)")

@@ -118,6 +118,8 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         try:
             with timed("retrieve"):
                 chunks = retriever.retrieve(question, k)
+            # a retriever that answered in a degraded way says so (HybridRetriever with one side down)
+            trace.retrieval_error = getattr(retriever, "last_error", None)
         except Exception as e:  # answer without context rather than fail
             trace.retrieval_error = f"{type(e).__name__}: {e}"
     trace.retrieved_ids = [c.id for c in chunks]

@@ -318,3 +318,22 @@ def test_a_match_split_by_a_line_break_still_drops_a_tuning_example():
                        {"role": "model", "parts": [{"text": "ok"}]}]}
     assert example_flagged(ex)
     assert not example_flagged({"contents": [{"role": "user", "parts": [{"text": "A graph database."}]}]})
+
+
+def test_evaluation_env_selects_the_retriever(tmp_path):
+    from types import SimpleNamespace
+
+    from training.evaluate import evaluation_env
+
+    def env(**kwargs):
+        args = SimpleNamespace(answer_model="", answer_location="", retriever="corpus", retriever_url="", **{})
+        vars(args).update(kwargs)
+        return evaluation_env(args, tmp_path)
+
+    assert env()["FOMO_RETRIEVER"] == "corpus" and "FOMO_RETRIEVER_URL" not in env()          # the default: keyword
+    hybrid = env(retriever="hybrid", retriever_url="https://rag.example")
+    assert (hybrid["FOMO_RETRIEVER"], hybrid["FOMO_RETRIEVER_URL"]) == ("hybrid", "https://rag.example")
+    assert hybrid["FOMO_CORPUS_DIR"] == str(tmp_path)                 # the keyword side still reads the snapshot
+    with pytest.raises(ValueError, match="--retriever-url"):
+        env(retriever="hybrid")
+    assert env(answer_model="m", answer_location="us")["LLM_ANSWER_MODEL"] == "m"

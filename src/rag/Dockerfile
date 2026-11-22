@@ -8,6 +8,10 @@ COPY pyproject.toml uv.lock ./
 
 RUN uv sync --frozen --no-dev
 
+# Put the embedding model (all-MiniLM-L6-v2, about 80 MB) into the image: without it every new container
+# downloads it before its first query, which is most of a cold start on Cloud Run.
+RUN /app/.venv/bin/python -c "from chromadb.utils import embedding_functions as e; e.DefaultEmbeddingFunction()(['warm up'])"
+
 COPY rag ./rag
 COPY knowledge ./knowledge
 
