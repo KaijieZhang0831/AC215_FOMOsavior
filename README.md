@@ -8,18 +8,42 @@ Hacker News data it collects itself every day. Vague metrics ("popular", "active
 clarifying question; every answer carries the SQL it ran, the time window and the documents it cited; when the data
 cannot answer, it says so.
 
-Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 3 branch: `milestone3`
-(Milestone 2: `milestone2`)
+Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 4 branch: `milestone4`
+(Milestone 3: `milestone3`, Milestone 2: `milestone2`)
 
+- **Application design (Milestone 4): [`docs/design.md`](docs/design.md)**. UI mock-ups and user flows, solution and
+  technical architecture, data flow and sequence diagrams, the API contract, code organization, local startup,
+  tests and CI, limitations.
+- Try the app on your machine with one command and no credentials: [Run it](#run-it-one-command)
+- What Milestone 4 added and where it is: [Milestone 4](#milestone-4-what-was-added-and-where-it-is)
 - Web app (Cloud Run, public): https://fomo-frontend-ob5msenqia-ue.a.run.app
 - API (Cloud Run, public): https://fomo-agent-api-ob5msenqia-ue.a.run.app, interactive docs at
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
   [`/health`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/health). It scales to zero when idle, so the first
   request after a while takes 10–30 s.
+- **Status of the deployed app (2026-11-24):** Google restricted Gemini access for the team's cloud project on
+  2026-11-21 (every model call returns `403`), and this has not been resolved. Until it is, the deployed app
+  cannot answer questions ([note of 2026-11-21](benchmark/evaluation/retrieval_ms4.md#end-to-end-85-test-questions)).
+  The local demo does not call Gemini and is not affected.
 - Training runs tracked in W&B (project `fomosavior`), pipeline runs, tuning results and scores:
   [Milestone 3 runs](#milestone-3-runs-evidence-and-results)
 - The deployed service answering a request (curl and the web app): [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3)
-- Every course deliverable and where it is: [Milestone 3 deliverables, item by item](#milestone-3-deliverables-item-by-item)
+- Every course deliverable of Milestone 3 and where it is: [Milestone 3 deliverables, item by item](#milestone-3-deliverables-item-by-item)
+
+## Milestone 4: what was added and where it is
+
+Milestone 4 connects the components into one application that starts with one command and is tested
+automatically. Deployment to Cloud Run is still done by hand; continuous deployment is planned for Milestone 5.
+
+| Topic | Where it is |
+|---|---|
+| Application design document | [`docs/design.md`](docs/design.md): UI and user flows, [solution architecture](docs/design.md#3-solution-architecture), [technical architecture](docs/design.md#4-technical-architecture), [data flow](docs/design.md#5-data-flow), [sequence diagrams](docs/design.md#6-sequence-diagrams), [API contract](docs/design.md#7-api-contract), [code organization](docs/design.md#8-code-organization) |
+| Frontend and API working together | the React page ([`src/frontend`](src/frontend/README.md)) calls `POST /ask` on the FastAPI service ([`src/agent/agent/api.py`](src/agent/agent/api.py)); browser tests drive the page against the running containers |
+| Retrieval connected | `rag-api` is part of the default local stack and `agent-api` waits for it; the Cloud Run agent is configured for hybrid retrieval; measured in [`benchmark/evaluation/retrieval_ms4.md`](benchmark/evaluation/retrieval_ms4.md) |
+| One-command local run, no credentials | `./scripts/run_all.sh --demo` ([Demo mode](#demo-mode-one-command-no-credentials)) |
+| Automated tests and coverage | four Python suites, the frontend's unit tests and two end-to-end checks; coverage is at least 92% in every Python suite, against the required 50% ([Tests](#tests)) |
+| Continuous integration | [`.github/workflows/test.yml`](.github/workflows/test.yml): the workflow from Milestone 2 (tests, a check of the Compose definition) now also lints, enforces 50% coverage, builds every image, tests the frontend and runs two end-to-end jobs; it does not deploy ([Tests](#tests)) |
+| Known limitations and next steps | [`docs/design.md`](docs/design.md#known-limitations) |
 
 ## What changed since Milestone 2
 
@@ -84,6 +108,18 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
 
 ## Run it (one command)
 
+The same code runs in three ways. The first two start with one command on your machine; the third is the deployment.
+
+| | Credential-free demo | Default local stack | Cloud Run deployment |
+|---|---|---|---|
+| Start | `./scripts/run_all.sh --demo` | `./scripts/run_all.sh` (`SAMPLE=1` for a 2-area sample) | [`scripts/deploy_cloudrun.sh`](scripts/deploy_cloudrun.sh) and [`scripts/deploy_rag.sh`](scripts/deploy_rag.sh), by hand |
+| Services | `agent-api`, `frontend` | `rag-api`, `agent-api`, `frontend`, after the corpus stages and `rag index` | `fomo-frontend`, `fomo-agent-api`, `fomo-rag-api` |
+| Model | offline fake LLM (no Gemini) | Gemini; the fake LLM when neither `GCP_PROJECT` nor `GEMINI_API_KEY` is set | Gemini on Vertex AI |
+| Retrieval | sample chunks packaged with the agent (`FOMO_RETRIEVER=fake`) | vector search through `rag-api` (`http`) | keyword search plus vector search (`hybrid`), once `fomo-rag-api` is connected |
+| Data | synthetic, built inside the container | collected by the corpus into `data/` | the newest published version, downloaded from the bucket |
+| Needs | Docker | Docker and a GitHub token | a GCP project and `gcloud` |
+| Details | [Demo mode](#demo-mode-one-command-no-credentials) | this section | [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3) |
+
 **Try the app, no configuration** (Docker with Compose v2 only; no credentials, no data to prepare):
 
 ```bash
@@ -96,8 +132,9 @@ schemas at http://localhost:8000/docs). This demo stack ([`docker-compose.demo.y
 so answers are prefixed `[fake LLM]`. `./scripts/run_all.sh --demo-down` stops it; details in
 [Demo mode](#demo-mode-one-command-no-credentials) below.
 
-**The real stack** needs Docker with Compose v2 and a GitHub token. Google credentials are optional: without them the agent uses its
-offline fake LLM, so the whole stack still comes up.
+**The default local stack** (real data) needs Docker with Compose v2 and a GitHub token. Google credentials are
+optional: when neither `GCP_PROJECT` nor `GEMINI_API_KEY` is set, the agent uses its offline fake LLM, so the whole
+stack still comes up.
 
 ```bash
 git clone -b milestone4 <this repository> FOMOsavior && cd FOMOsavior
@@ -105,6 +142,12 @@ cp .env.example .env            # put GITHUB_TOKEN in it (git-ignored)
 SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on http://localhost:3000
 ./scripts/run_all.sh            # the real thing: every area in config/areas.yaml (first corpus pass 1-2 h)
 ```
+
+**Sample run on a fresh checkout.** `SAMPLE=1` writes its data, including the metrics database, to `data/sample/`,
+while `agent-api` reads `data/fomo.duckdb` unless `FOMO_DB_PATH` is set. When there is no `data/fomo.duckdb` from an
+earlier full run, start the sample as `SAMPLE=1 FOMO_DB_PATH=/app/data/sample/fomo.duckdb ./scripts/run_all.sh`.
+Without the variable the web app comes up but answers "The database is not available right now."
+([how this was checked](docs/design.md#default-local-stack)).
 
 `run_all.sh` (Windows: `.\scripts\run_all.ps1`) builds every image and runs, each step in its own container:
 corpus `select → ingest → process → publish → verify` (publish also exports `data/fomo.duckdb`, the metrics
@@ -163,7 +206,7 @@ quicker next start. To remove them too: `docker compose -f docker-compose.demo.y
 |---|---|---|
 | Data | synthetic: 7 repos, 197 days ending 2026-10-14, built inside `agent-api`'s container at every start; the same metrics every time (only the time stamps of when it was built differ) | collected by the corpus from GitHub and Hacker News (`data/fomo.duckdb`) |
 | Answers | offline fake LLM: keyword rules pick the behaviour and SQL questions all run one fixed query; answers start with `[fake LLM]` | Gemini (`gemini-3.8-flash`) plans the SQL and writes the answer |
-| Retrieval | sample chunks packaged with the agent (`FOMO_RETRIEVER=fake`) | the corpus's published documents (`FOMO_RETRIEVER=corpus`) |
+| Retrieval | sample chunks packaged with the agent (`FOMO_RETRIEVER=fake`) | the retrieval service `rag-api` over the vector store (`FOMO_RETRIEVER=http`); the Cloud Run deployment also merges in keyword search (`hybrid`) |
 | Credentials | none: the demo's containers get no credentials, whatever `.env` holds | GitHub token, and Google ADC or `GEMINI_API_KEY` |
 | Network | to build the images (base images, Python and npm packages); the API docs page (`/docs`) loads Swagger UI from a CDN in your browser | GitHub, Hacker News, Vertex AI |
 | Shows | the app working end to end: web page, API, SQL guard, conversation memory, answer / clarify / refuse | real answers about real projects |
@@ -195,7 +238,9 @@ embedded mode under `data/`.
 
 ## Architecture
 
-One picture of the pipeline: configuration in, containers in the middle, data and the web page out.
+The current architecture, with the retrieval service between the agent and the vector store, is in
+[`docs/design.md`](docs/design.md#3-solution-architecture). The picture below is the pipeline as built in
+Milestone 2: configuration in, containers in the middle, data and the web page out.
 
 ```mermaid
 flowchart TB
@@ -297,7 +342,7 @@ all. Per-service details and the step-by-step login: [`docs/credentials.md`](doc
 ```bash
 # Compute Engine -> e2-medium, Debian 12, 30 GB; then on the VM:
 curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
-git clone -b milestone3 <this repository> FOMOsavior && cd FOMOsavior
+git clone -b milestone4 <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env && nano .env && SAMPLE=1 ./scripts/run_all.sh && ./scripts/corpus_up.sh   # 24 h daemon + dashboard
 docker compose ps                                                                               # screenshot -> slides_n_screenshots/vm/
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
@@ -310,6 +355,16 @@ pipeline VM. Cloud Run has no `data/` mount, so at startup `agent serve` downloa
 (`fomo.duckdb`, `docs.jsonl.gz`, `hot.json`) from `gs://fomosavior-dvc-508704/serving/` (`FOMO_DATA_BUCKET`,
 [`src/agent/agent/fetch_data.py`](src/agent/agent/fetch_data.py)). It runs as its own service account through
 Application Default Credentials (Vertex AI user, bucket reader): no key file anywhere.
+
+**Milestone 4** adds a third service, `fomo-rag-api` (the retrieval service), and a Cloud Run job,
+`fomo-rag-index`, that builds its index from the published corpus. Both are deployed with
+[`scripts/deploy_rag.sh`](scripts/deploy_rag.sh). The header of the script describes each step (`setup`,
+`index-job`, `deploy`, `promote`, `connect`, `disconnect`), and
+[`src/rag/README.md`](src/rag/README.md#status-and-limits) records what is deployed. `connect` redeploys `agent-api`
+with `FOMO_RETRIEVER=hybrid`: keyword search plus the retrieval service.
+`deploy_cloudrun.sh deploy` keeps that setting for as long as `fomo-rag-api` exists. This is different from the
+local stack, where the agent uses vector search only (`FOMO_RETRIEVER=http`). Every deployment is started by hand:
+the CI workflow tests and builds, and does not deploy.
 
 ```bash
 scripts/deploy_cloudrun.sh setup     # once: enable APIs, create the image repository and the service account
@@ -383,8 +438,8 @@ wrong without raising any error.
   `fa1124059b1db141`. Each result is checked against the hash the benchmark stored for it
   (`evidence_result_sha`), and the 3 items whose result no longer matches are left out instead of trained on.
 - **Not covered yet.** Nothing compares today's metrics with a reference period to detect drift (for example
-  a Kolmogorov-Smirnov test per metric over a rolling window). That would be a scheduled Cloud Run job, planned
-  for Milestone 4.
+  a Kolmogorov-Smirnov test per metric over a rolling window). That would be a scheduled Cloud Run job; it was
+  not built in Milestone 4.
 
 ### 2. Model performance: are the answers still good?
 
@@ -656,25 +711,46 @@ the corpus's schema). Three levels:
 
 | Level | What it checks | Where |
 |---|---|---|
-| Unit | single functions and components: chunking, SQL guard, content filter, split rules, tuning file format, each React component | [`src/rag/tests/test_chunker.py`](src/rag/tests/test_chunker.py), [`src/agent/tests/test_agent.py`](src/agent/tests/test_agent.py), [`test_content_filter.py`](src/agent/tests/test_content_filter.py), [`src/training/tests/test_training.py`](src/training/tests/test_training.py), [`src/frontend/src/test/components.test.jsx`](src/frontend/src/test/components.test.jsx) |
+| Unit | single functions and components: chunking, index scope, SQL guard, content filter, rank fusion for hybrid retrieval, split rules, tuning file format, each React component | [`src/rag/tests/test_chunker.py`](src/rag/tests/test_chunker.py), [`test_scope.py`](src/rag/tests/test_scope.py), [`src/agent/tests/test_agent.py`](src/agent/tests/test_agent.py), [`test_content_filter.py`](src/agent/tests/test_content_filter.py), [`test_hybrid.py`](src/agent/tests/test_hybrid.py), [`src/training/tests/test_training.py`](src/training/tests/test_training.py), [`src/frontend/src/test/components.test.jsx`](src/frontend/src/test/components.test.jsx) |
 | Integration | several components together: the corpus pipeline against a fake GitHub/HN and a temp DuckDB; the agent workflow (plan, SQL, answer, memory); the HTTP APIs through FastAPI's TestClient; the agent's retrievers against the rag package; the page with its API client, the network faked; the demo stack's definition and its start scripts (Bash, PowerShell) against a stand-in `docker` | [`src/corpus/tests/test_corpus.py`](src/corpus/tests/test_corpus.py), [`test_workflow.py`](src/agent/tests/test_workflow.py), [`src/agent/tests/test_api.py`](src/agent/tests/test_api.py), [`src/rag/tests/test_api.py`](src/rag/tests/test_api.py), [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`src/frontend/src/test/App.test.jsx`](src/frontend/src/test/App.test.jsx), [`test_demo.py`](src/agent/tests/test_demo.py) |
-| System (end to end) | user flows in a real browser against the running containers (browser → frontend → agent-api → database): answer with table and SQL, clarify then reply, refuse, answer from a README with its source, new chat | [`src/frontend/e2e/app.spec.js`](src/frontend/e2e/app.spec.js) |
+| System (end to end) | the running containers. Browser tests against the demo stack (browser → frontend → agent-api → database): answer with table and SQL, clarify then reply, refuse, answer from a README with its source, new chat, API health. A retrieval check of the default stack with the fake LLM: `agent-api` retrieves from `rag-api`, and the frontend container serves the page | [`src/frontend/e2e/app.spec.js`](src/frontend/e2e/app.spec.js), [`scripts/e2e_local.sh`](scripts/e2e_local.sh) |
 
 **Tools.** Python: pytest, pytest-cov, Hypothesis (corpus), FastAPI TestClient; ruff for linting. Frontend: Vitest
 with Testing Library (jsdom), Playwright (Chromium) for the end-to-end tests, ESLint for linting.
 
-**CI** ([`.github/workflows/test.yml`](.github/workflows/test.yml)) runs on every push and pull request: ruff;
-each Python service's tests with coverage, failing under 50% and writing the coverage table to the job summary; the
-frontend's ESLint, tests and build; the compose stack's config check and image build; and the end-to-end tests
-against the demo stack.
+**CI** ([`.github/workflows/test.yml`](.github/workflows/test.yml)) runs on every pull request and on every push to
+`main` and the milestone branches. It has six jobs that do not depend on each other (nine job runs, because `test`
+is a matrix of four services). It has no deployment step and uses no secrets.
 
-**Run them yourself** (from the repository root; needs [uv](https://docs.astral.sh/uv/) and Node 22):
+| Job | What it runs |
+|---|---|
+| `lint` | `uvx ruff@0.17.5 check src` |
+| `test` (`corpus`, `rag`, `agent`, `training`) | the service's suite with coverage; fails under 50%; writes the coverage table to the job summary and uploads `coverage.xml` |
+| `compose` | validates the stack definition with `.env.example` as `.env`, then builds every image |
+| `frontend` | `npm ci`, ESLint, Vitest and the production build, on Node 22 |
+| `e2e` | starts the demo stack and runs the Playwright tests in Chromium; uploads the report when a test fails |
+| `e2e-retrieval` | `bash scripts/e2e_local.sh --down`: the default stack with the fake LLM and a sample index |
+
+**Suites and coverage**, measured on 2026-11-24 at commit `b5054e8`, on Windows and again in a Linux container
+with the commands CI runs. These are local runs; the result of each CI run is on the repository's Actions page.
+
+| Suite | Test files | Tests | Line coverage | Gate in CI |
+|---|---|---|---|---|
+| [`src/agent`](src/agent/tests/) (the API and backend) | 18 | 223 | 93% | 50% |
+| [`src/rag`](src/rag/tests/) | 13 | 74 | 96% | 50% |
+| [`src/corpus`](src/corpus/tests/) | 2 | 57 | 95% | 50% |
+| [`src/training`](src/training/tests/) | 4 | 47 | 92% | 50% |
+| [`src/frontend`](src/frontend/src/test/), Vitest | 3 | 21 | not measured | none |
+| browser end to end, Playwright | 1 | 6 | not applicable | none |
+| retrieval end to end, `scripts/e2e_local.sh` | 1 script | 5 checks | not applicable | none |
+
+**Run them yourself** (each line from the repository root; needs [uv](https://docs.astral.sh/uv/) and Node 22):
 
 ```bash
 uvx ruff@0.17.5 check src                                    # Python lint
-cd src/agent && uv run --locked pytest -q tests --cov=agent  # same for corpus, rag (--cov=<service>)
-cd src/training && uv run --locked --group pipeline pytest -q tests --cov=training
-cd src/frontend && npm ci && npm run lint && npm test        # frontend lint, unit and integration tests
+cd src/agent && uv run --locked pytest -q tests --cov=agent --cov-report=term --cov-fail-under=50   # same for corpus, rag (--cov=<service>)
+cd src/training && uv run --locked --group pipeline pytest -q tests --cov=training --cov-report=term --cov-fail-under=50
+cd src/frontend && npm ci && npm run lint && npm test && npm run build   # frontend lint, unit and integration tests, build
 ```
 
 End-to-end: start the demo stack, then run Playwright from `src/frontend`:
@@ -689,6 +765,13 @@ Retrieval path: `scripts/e2e_local.sh` starts `rag-api`, `agent-api` and `fronte
 the offline fake LLM and a synthetic metrics database, asks one question through `POST /ask`, and checks that the
 agent retrieved chunks from the retrieval service and that the web app is served. It needs only Docker and runs in CI
 as the `e2e-retrieval` job. The log is written to `data/logs/e2e_local.log`.
+
+```bash
+bash scripts/e2e_local.sh --down     # Git Bash on Windows: MSYS_NO_PATHCONV=1 bash scripts/e2e_local.sh --down
+```
+
+The script writes into `data/`: it replaces `data/fake.duckdb` and, when `data/vector_db` holds no index, builds
+one from four sample documents. With `--down` it stops the default stack when it is done.
 
 ## Milestone 3 deliverables, item by item
 
@@ -718,9 +801,23 @@ as the `e2e-retrieval` job. The log is written to `data/logs/e2e_local.log`.
 
 Milestone 2's checklist is on the `milestone2` branch; its deliverables table above still applies.
 
-Next (MS4): learned refresh scheduler, Cloud Run jobs for the daily pipeline, a CI/CD workflow that redeploys on merge.
+At the end of Milestone 3 this section listed three plans for Milestone 4. What became of them:
+
+- **A CI/CD workflow that redeploys on merge.** The CI half exists: [`test.yml`](.github/workflows/test.yml) lints,
+  tests with a coverage gate, builds the images and runs two end-to-end checks ([Tests](#tests)). It does not
+  deploy. Continuous deployment is planned for Milestone 5.
+- **Cloud Run jobs for the daily pipeline.** One Cloud Run job builds the vector index
+  (`scripts/deploy_rag.sh index-job`). The daily corpus pipeline still runs as a daemon on the VM.
+- **A learned refresh scheduler.** Not built.
+
+What Milestone 4 delivered is in [Milestone 4](#milestone-4-what-was-added-and-where-it-is), and the next steps
+are in [`docs/design.md`](docs/design.md#future-work).
 
 ## Solution and technical architecture
+
+The current design of the application (Milestone 4), with the retrieval service and the three ways the stack
+runs, is described in [`docs/design.md`](docs/design.md). The diagrams below show how the system was built up in
+Milestones 2 and 3.
 
 **Solution architecture**: who does what (process), the containers that do it (execution), and where things are kept (state).
 
