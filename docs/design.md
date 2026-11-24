@@ -7,7 +7,7 @@ the API, and how to run and test it on one machine. It was written from the sour
 
 | | |
 |---|---|
-| Code described | branch `milestone4`, commit `b5054e8` |
+| Code described | branch `milestone4`: commit `b5054e8`, and the start-up fix that followed it (sample mode and the readiness check in `scripts/run_all.sh` and `scripts/run_all.ps1`) |
 | Verified on | 2026-11-24: Windows 11, Docker Desktop (Engine 29.8.2, Compose v5.6.0), Node 22.12, uv 0.12 |
 | Scope | Milestone 4: the application on one machine, its tests and its CI. Continuous deployment and a full cloud deployment are Milestone 5 work |
 | Not covered | results of training runs and benchmark scores: see the [README](../README.md) and [`benchmark/evaluation/`](../benchmark/evaluation/README.md) |
@@ -16,11 +16,11 @@ What was run for this document, and what was not:
 
 - **Credential-free demo** (fake LLM, fake retriever): started, tested in a browser and stopped.
 - **Default local stack** (`rag-api`, vector retrieval over HTTP): the serving part ran with the fake LLM, a
-  synthetic metrics database and a sample index. No Gemini call was made, and the data-collecting steps were not
-  rerun.
-- **Cloud Run deployment** (hybrid retrieval): not re-deployed and not probed. Google has restricted Gemini access
-  for the team's cloud project since 2026-11-21 and this is **not resolved**, so the deployed app cannot answer
-  ([Known limitations](#known-limitations)).
+  synthetic metrics database and a sample index, and both start scripts were run in sample and in normal mode
+  without the data steps. No Gemini call was made, and the data-collecting steps were not run.
+- **Cloud Run deployment** (hybrid retrieval): not re-deployed and not probed. Google restricted Gemini access for
+  the team's cloud project on 2026-11-21 and **restored it on 2026-11-24**. The cause is not known, and live
+  inference has not been checked again since ([Known limitations](#known-limitations)).
 
 ## Contents
 
@@ -311,7 +311,7 @@ The same code runs in three configurations. They differ in the model, the retrie
 | Services | `agent-api`, `frontend` | `rag-api`, `agent-api`, `frontend`; the corpus stages and `rag index` run as one-off containers | `fomo-frontend`, `fomo-agent-api`, `fomo-rag-api`, the job `fomo-rag-index`; the corpus daemon runs on a VM |
 | Model | **fake LLM**: keyword rules, no network | Gemini 3.8 Flash on Vertex AI, or the Gemini API with a key. `run_all.sh` switches to the fake LLM when neither `GCP_PROJECT` nor `GEMINI_API_KEY` is set | Gemini 3.8 Flash on Vertex AI, through the service account |
 | Retrieval | **`fake`**: keyword match over 10 sample chunks packaged with the agent | **`http`**: vector search through `rag-api` | **`hybrid`**: keyword search over the published documents plus vector search through `fomo-rag-api`. The deploy script sets it when that service exists; without it the agent falls back to keyword search alone (`corpus`) |
-| Metrics database | synthetic, 7 repositories, built inside the container at every start | `data/fomo.duckdb`, exported by the corpus | `fomo.duckdb` of the newest published version, downloaded from the bucket at startup |
+| Metrics database | synthetic, 7 repositories, built inside the container at every start | `data/fomo.duckdb`, exported by the corpus; `data/sample/fomo.duckdb` in sample mode | `fomo.duckdb` of the newest published version, downloaded from the bucket at startup |
 | Credentials | none | a GitHub token for the corpus; Google credentials optional | service accounts, no key files |
 | Verified on 2026-11-24 | yes: start, browser tests, stop | the serving part only, with the fake LLM and sample data | no |
 
@@ -788,7 +788,7 @@ FOMOsavior/
 │   │   ├── agent/fetch_data.py, logs.py   Cloud Run: download the data at startup, JSON logs
 │   │   ├── agent/evaluate.py, rubric.py, retrieval_eval.py, tracking.py   benchmark scoring
 │   │   ├── agent/fakes.py, data/fake_chunks.json   the synthetic metrics database and the sample chunks of the demo and the tests
-│   │   └── tests/                unit and integration tests, including test_demo.py for the demo stack
+│   │   └── tests/                unit and integration tests, including test_demo.py and test_startup.py for the start scripts
 │   ├── rag/                      retrieval
 │   │   ├── rag/chunker.py, index.py, scope.py, loader.py   documents -> chunks -> Chroma
 │   │   ├── rag/retrieve.py, store.py                       vector search
@@ -859,7 +859,7 @@ Needs a GitHub token for the data steps. Google credentials are optional: when n
 
 ```bash
 cp .env.example .env                 # put GITHUB_TOKEN in it
-SAMPLE=1 ./scripts/run_all.sh        # the pipeline on a two-area sample (read the caution below first)
+SAMPLE=1 ./scripts/run_all.sh        # sample mode: the pipeline on two areas, kept apart under data/sample/
 ./scripts/run_all.sh                 # all 63 areas; the first corpus pass takes 1 to 2 hours, per the script
 ./scripts/run_all.sh --serve         # skip the data steps; serve what is already in data/
 docker compose down                  # stop it
@@ -867,31 +867,43 @@ docker compose down                  # stop it
 
 `run_all.sh` builds every image, runs the corpus preflight and the stages select, ingest, process, publish and
 verify, then `rag index`, takes a dated snapshot of the data, and starts `rag-api`, `agent-api` and `frontend`.
+It then waits until `agent-api` answers and reports that the metrics database it reads exists; otherwise it names
+the missing file and stops with an error ([Readiness and health checks](#readiness-and-health-checks)).
 On Windows PowerShell the same runs are `.\scripts\run_all.ps1 -Sample`, `.\scripts\run_all.ps1` and
 `.\scripts\run_all.ps1 -Serve` (the PowerShell script takes no snapshot). The page is on port 3000, the agent API
 on 8000, the retrieval API on 8001. The demo publishes the same ports 3000 and 8000, so to run both at once set
 `AGENT_API_PORT` and `FRONTEND_PORT` for one of them.
 
-Two things to know before relying on this stack:
+**Sample mode and normal mode.** The corpus exports the metrics database next to its own database, and the agent
+has to be given that same file. Both scripts therefore move the two settings together:
 
-- **With `GCP_PROJECT` set but no working Google login, the agent stays on Gemini.** The stack starts and the
-  health checks pass, but every question returns `behavior: "error"`. The same happens while Gemini access is
-  restricted.
-- **Caution for `SAMPLE=1`.** The sample run writes everything, including its metrics database, to
-  `data/sample/`, while `agent-api` opens `data/fomo.duckdb` unless `FOMO_DB_PATH` says otherwise, and `run_all.sh`
-  does not set it. On a checkout that has no `data/fomo.duckdb` from an earlier full run, the stack therefore
-  comes up with an agent that has no database: `/health` reports `db_exists: false` and questions return
-  `behavior: "error"`. Running the sample as `SAMPLE=1 FOMO_DB_PATH=/app/data/sample/fomo.duckdb ./scripts/run_all.sh`
-  points the agent at the sample database. How this was checked, on 2026-11-24 in a separate copy of the checkout
-  and without the GitHub steps: with the settings `run_all.sh` exports for `SAMPLE=1`, `corpus publish` wrote
-  `data/sample/fomo.duckdb` and no `data/fomo.duckdb`, and `agent-api` reported `db_exists: false` until it was
-  started with that `FOMO_DB_PATH`.
+| | Normal mode | Sample mode (`SAMPLE=1`, `-Sample`) |
+|---|---|---|
+| Areas | `config/areas.yaml` (63) | `config/areas.sample.yaml` (2) |
+| The corpus writes to | `data/` | `data/sample/` |
+| Metrics database the agent reads (`FOMO_DB_PATH`) | `data/fomo.duckdb` | `data/sample/fomo.duckdb` |
+| Vector index | `data/vector_db` | the same `data/vector_db`: the sample's documents are added to it |
 
-The two data-collecting runs (`SAMPLE=1` and the full run) were **not** repeated for this document: they call the
-GitHub API with a token and take from minutes to hours. What was verified is the serving part of this stack, in a
-separate copy of the checkout so that existing data was not touched: the same three services, started from the
-same Compose file by `scripts/e2e_local.sh` with the fake LLM, a synthetic metrics database and a sample index,
-and every image of the stack building with `docker compose build`.
+A sample run neither reads nor changes a full run's `data/fomo.duckdb`. The mode lasts for one run of the script:
+`./scripts/run_all.sh --serve` serves the full data again, and `SAMPLE=1 ./scripts/run_all.sh --serve` serves the
+sample without collecting again. A one-off command such as `docker compose run --rm agent ask` starts its own
+container and reads the full run's database unless it is given `FOMO_DB_PATH=/app/data/sample/fomo.duckdb`; the
+script prints the command to use.
+
+One thing to know before relying on this stack: with `GCP_PROJECT` set but no working Google login, the agent
+stays on Gemini. The stack starts and the health checks pass, but every question returns `behavior: "error"`.
+The same happens during a restriction of Gemini access.
+
+The two data-collecting runs (`SAMPLE=1` and the full run) were **not** executed for this document: they call the
+GitHub API with a token and take from minutes to hours. What was verified, in a separate copy of the checkout so
+that existing data was not touched and with the fake LLM:
+
+- The serving part, started from the same Compose file by `scripts/e2e_local.sh` with a synthetic metrics
+  database and a sample index, and every image of the stack building with `docker compose build`.
+- The start-up of both modes with `--serve` and `-Serve`, in Bash and in Windows PowerShell. With an export made
+  by `corpus publish` under each mode's settings (from an empty corpus database), sample mode served
+  `data/sample/fomo.duckdb` and normal mode `data/fomo.duckdb`; with the file missing, both scripts named it and
+  exited with an error; no database file was changed.
 
 ### Docker configuration
 
@@ -924,8 +936,11 @@ Both stacks use the same two checks for `agent-api` and `frontend`. The demo run
 is ready quickly. The default stack runs them every 30 seconds, and the `rag-api` check every 5 seconds.
 
 Who waits for health: the demo is started with `up --wait`, which returns when both containers are healthy.
-`run_all.sh` starts the default stack with `up -d` and prints the addresses without waiting, and
-`scripts/e2e_local.sh` polls the health endpoints itself.
+`run_all.sh` and `run_all.ps1` start the default stack with `up -d` and then ask `agent-api` themselves. They print
+`running.` only when `GET /health` answers with `db_exists: true`; when the database is missing they name the file
+and exit with an error, and when the API does not answer within `FOMO_START_TIMEOUT` seconds (default 180) they
+say so. In sample mode they also require that the database `agent-api` names is the sample's, so a stack that
+answers from another file is not reported as the sample. `scripts/e2e_local.sh` polls the health endpoints itself.
 
 ### Deployment readiness
 
@@ -943,7 +958,7 @@ separates what is in place from what is left for Milestone 5.
 | Logs, metrics and alerts | one JSON entry per request; `config/monitoring/` applied by `scripts/setup_monitoring.sh` | in place as code |
 | Continuous deployment | none: the CI workflow tests and builds, and does not deploy | Milestone 5 |
 | Authentication and rate limiting | none: both APIs are public | not built |
-| Model access | Gemini on Vertex AI in the team's cloud project | restricted since 2026-11-21 and not resolved ([Known limitations](#known-limitations)) |
+| Model access | Gemini on Vertex AI in the team's cloud project | restricted on 2026-11-21, restored on 2026-11-24; cause unknown, live inference not checked again since ([Known limitations](#known-limitations)) |
 
 Cloud Run settings in the scripts:
 
@@ -968,7 +983,7 @@ Unit and integration tests of one service live in the same folder and run in one
 | Level | What it checks | Examples |
 |---|---|---|
 | Unit | one function or component | the SQL guard and result matching (`src/agent/tests/test_agent.py`), rank fusion (`test_hybrid.py`), the content filter, chunking (`src/rag/tests/test_chunker.py`), index scope, each React component (`src/frontend/src/test/components.test.jsx`) |
-| Integration | several parts of one service together, or two services through their contract | the workflow with a scripted model and a real DuckDB file (`test_workflow.py`), the HTTP APIs through FastAPI's test client (`test_api.py` in `agent` and `rag`), the corpus pipeline against a fake GitHub and Hacker News, the agent's retrievers against the retrieval service (`src/rag/tests/test_agent_contract.py`), the page with a faked network (`App.test.jsx`), the demo's start scripts against a stand-in `docker` (`test_demo.py`) |
+| Integration | several parts of one service together, or two services through their contract | the workflow with a scripted model and a real DuckDB file (`test_workflow.py`), the HTTP APIs through FastAPI's test client (`test_api.py` in `agent` and `rag`), the corpus pipeline against a fake GitHub and Hacker News, the agent's retrievers against the retrieval service (`src/rag/tests/test_agent_contract.py`), the page with a faked network (`App.test.jsx`), the start scripts against a stand-in `docker`: the demo (`test_demo.py`), and the default stack in sample and normal mode (`test_startup.py`) |
 | System (end to end) | the running containers | the browser tests against the demo stack, and the retrieval check against the default stack |
 
 ### How to run the tests
@@ -979,7 +994,7 @@ All commands start from the repository root.
 |---|---|
 | Python lint | `uvx ruff@0.17.5 check src` |
 | Python tests with the coverage gate | `cd src/<service> && uv run --locked pytest -q tests --cov=<service> --cov-report=term --cov-fail-under=50` for `agent`, `rag` and `corpus`; for `training` add `--group pipeline` after `--locked`. CI adds `--cov-report=xml` for the report it uploads |
-| Demo startup logic only | `cd src/agent && uv run --locked pytest -q tests/test_demo.py` |
+| Start scripts only (demo; sample and normal mode) | `cd src/agent && uv run --locked pytest -q tests/test_demo.py tests/test_startup.py` |
 | Frontend lint, tests and build | `cd src/frontend && npm ci && npm run lint && npm test && npm run build` |
 | Browser end to end | start the demo, then `cd src/frontend && npx playwright install chromium && npm run test:e2e` |
 | Retrieval end to end | `bash scripts/e2e_local.sh --down` |
@@ -1013,12 +1028,13 @@ Notes:
 Milestone 4 asks for at least 50% line coverage for the API and backend. CI enforces 50% for each Python service
 separately (`--cov-fail-under=50`), writes the coverage table to the job summary and uploads `coverage.xml`.
 
-Measured on 2026-11-24 at commit `b5054e8`, on Windows and again in a Linux container with the commands CI runs.
-These are local runs; this document does not report the result of any GitHub Actions run.
+Measured on 2026-11-24 with the start-up fix and its tests in place, on Windows and again in a Linux container
+with the commands CI runs. These are local runs; this document does not report the result of any GitHub Actions
+run.
 
 | Suite | Tests | Line coverage | Gate |
 |---|---|---|---|
-| `agent` (the API and backend) | 223 passed, 17 of them in `test_demo.py` | 93% | 50% |
+| `agent` (the API and backend) | 248 passed: 17 of them in `test_demo.py`, 25 in `test_startup.py` | 93% | 50% |
 | `rag` | 74 passed | 96% | 50% |
 | `corpus` | 57 passed | 95% | 50% |
 | `training` | 47 passed | 92% | 50% |
@@ -1121,26 +1137,50 @@ covered by unit tests (`src/agent/tests/test_hybrid.py`) but was not run in Dock
 | the plan chooses to answer but gives neither SQL nor a cited chunk, or the retry returns no SQL | `behavior: "error"` with the reason | not tested |
 | the answer call fails | a fallback text with the first rows of the result becomes the answer; `trace.answer_error` holds the reason | unit tests, for an answer from SQL |
 | the database file is missing | `POST /ask` returns `behavior: "error"`; `/health` reports `db_exists: false`, so the container's health check fails. In the demo the frontend then does not start | unit tests, `test_demo.py`; in Docker, 2026-11-24 |
+| the default stack is started and the agent's database is missing (sample or normal mode) | the start script names the file, says which run exports it, and exits with code 1 | `test_startup.py`; in Docker, 2026-11-24 |
+| sample mode is started and `agent-api` reads another database (for example because a Compose override fixes it) | the start script names both files and exits with code 1 | `test_startup.py` |
+| the default stack is started and `agent-api` does not answer | the start script says so after `FOMO_START_TIMEOUT` seconds and exits with code 1 | `test_startup.py` |
 | Docker is not running when the demo is started | the start script stops with a message and exit code 1 | `test_demo.py` |
 | the demo is up but the API does not report its database | the start script prints no addresses and exits non-zero | `test_demo.py` |
 | `docker compose up --wait` fails or times out in the demo | the start script prints where to find the logs and exits with code 1 | not tested: the stand-in `docker` of the tests always succeeds |
 
 ### Known limitations
 
-**Gemini access (open).** On 2026-11-21 Google restricted Gemini access for the team's cloud project: every call
-returns `403 PERMISSION_DENIED`. The same kind of restriction hit the same project on 2026-11-06 and had been
-lifted by 2026-11-12. The repository's note of 2026-11-21 speaks of an appeal. As of 2026-11-24 the issue is
-**not resolved**. While it lasts, a deployment that uses this project cannot answer: each question reaches the
-plan step, the call fails, and the response is `behavior: "error"`. Health checks stay green because they do not
-call the model. The retrieval service, the index, the retrieval evaluation, the demo and every automated test do
-not call Gemini and are not affected. A content filter ([`content_filter.py`](../src/agent/agent/content_filter.py))
-was added after the restriction of 2026-11-06 to keep sensitive scraped text out of prompts. The repository does
-not record a cause for the restriction of 2026-11-21.
+**Gemini access (restored on 2026-11-24; cause unknown; live inference not re-verified).** Google has restricted
+Gemini access for the team's cloud project twice:
+
+- **2026-11-06.** Restricted, and lifted by 2026-11-12, when the second pipeline run used the project again. A
+  content filter ([`content_filter.py`](../src/agent/agent/content_filter.py)) was added after it to keep sensitive
+  scraped text out of prompts.
+- **2026-11-21.** Restricted again about ten minutes after that day's retrieval evaluation run: every call returned
+  `403 PERMISSION_DENIED` ([note of that day](../benchmark/evaluation/retrieval_ms4.md#end-to-end-85-test-questions)).
+  **Access was restored on 2026-11-24.** Google has not confirmed what triggered this restriction, so its cause is
+  unknown and it may happen again.
+
+What follows from that today:
+
+- Live inference has not been re-verified since the restoration. No Gemini call was made for this document, and
+  the deployed app was not probed.
+- The demo and every automated test use the fake LLM. They pass whether or not Gemini is reachable, so they are no
+  evidence of live access. The retrieval service, the index and the retrieval evaluation do not call Gemini either.
+- During a restriction, a deployment that uses the project cannot answer: each question reaches the plan step, the
+  call fails, and the response is `behavior: "error"`. Health checks stay green, because they do not call the
+  model.
 
 **Local startup** ([details](#default-local-stack)).
-- A `SAMPLE=1` run leaves the agent without a database on a checkout that has no `data/fomo.duckdb`.
 - `run_all.sh` chooses the fake LLM from two variables, not from a working login: with `GCP_PROJECT` set and no
-  usable credentials the stack starts healthy and every question fails.
+  usable credentials the stack starts healthy and every question fails. The readiness check looks at the database,
+  not at the model.
+- Sample mode keeps its documents and its metrics database apart, but not its vector index: a sample run adds its
+  documents to the same `data/vector_db` a full run uses. The snapshot step copies `data/fomo.duckdb`, so a
+  snapshot taken by a sample run does not hold the sample's database.
+- The sample run and the full run were not executed end to end for this document (they need the GitHub API). The
+  fix that makes the agent read the sample database is covered by tests with a stand-in `docker` and by real
+  `--serve` and `-Serve` starts, not by a real sample collection.
+- The data steps of `scripts/run_all.ps1` have not been run for real. Until this fix the script's helper passed no
+  arguments to `docker compose` (in Windows PowerShell 5.1 and in PowerShell 7.4), so the PowerShell pipeline
+  started nothing and still printed `running.` The corrected calls are covered by tests with a stand-in `docker`
+  and by real `-Serve` starts.
 
 **Deployment.**
 - Deployment to Cloud Run is done by hand with scripts. There is no continuous deployment; it is planned for
@@ -1195,15 +1235,16 @@ not record a cause for the restriction of 2026-11-21.
 
 Candidates for Milestone 5, to be confirmed by the team against the course requirements:
 
-1. Restore model access. The agent also supports the Gemini API with a key (`FOMO_LLM=gemini`); that is the same
-   vendor through a different account, and the deploy script would need a change to use it. A model from another
-   vendor is not supported.
+1. Re-verify live inference now that Gemini access is restored, and lower the exposure to another restriction.
+   The agent also supports the Gemini API with a key (`FOMO_LLM=gemini`); that is the same vendor through a
+   different account, and the deploy script would need a change to use it. A model from another vendor is not
+   supported.
 2. Continuous deployment: a workflow, separate from the test workflow, that deploys after a merge.
 3. Path-aware CI, so a change to one component runs only the jobs that depend on it.
 4. Close the highest-priority test gaps: the SQL guard's keyword check, the retriever configuration from the
    environment, and the start scripts when the stack does not come up.
-5. Make the sample run serve its own database, and make the start script check the Google login, not only the
-   variables.
+5. Make the start script check the Google login, not only the variables, and give sample mode a vector index of
+   its own.
 6. Frontend: connect the domain list to the data, render Markdown in answers, block a second submit while one is
    pending, and build the planned parts that matter most (progress, history).
 7. Keep the cloud index current automatically: start the index job when a new data version is published. (Locally,

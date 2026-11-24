@@ -21,10 +21,13 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
   [`/health`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/health). It scales to zero when idle, so the first
   request after a while takes 10–30 s.
-- **Status of the deployed app (2026-11-24):** Google restricted Gemini access for the team's cloud project on
-  2026-11-21 (every model call returns `403`), and this has not been resolved. Until it is, the deployed app
-  cannot answer questions ([note of 2026-11-21](benchmark/evaluation/retrieval_ms4.md#end-to-end-85-test-questions)).
-  The local demo does not call Gemini and is not affected.
+- **Gemini access (status on 2026-11-24).** Google restricted Gemini access for the team's cloud project on
+  2026-11-21, shortly after the retrieval evaluation of that day
+  ([note](benchmark/evaluation/retrieval_ms4.md#end-to-end-85-test-questions)): every model call returned `403`
+  and the deployed app could not answer. **Access was restored on 2026-11-24.** Google has not confirmed what
+  triggered the restriction, so its cause is unknown. Live answers from the deployed app have not been checked
+  again since the restoration. The local demo and the automated tests use a fake LLM, so they pass with or without
+  Gemini access and say nothing about it.
 - Training runs tracked in W&B (project `fomosavior`), pipeline runs, tuning results and scores:
   [Milestone 3 runs](#milestone-3-runs-evidence-and-results)
 - The deployed service answering a request (curl and the web app): [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3)
@@ -116,7 +119,7 @@ The same code runs in three ways. The first two start with one command on your m
 | Services | `agent-api`, `frontend` | `rag-api`, `agent-api`, `frontend`, after the corpus stages and `rag index` | `fomo-frontend`, `fomo-agent-api`, `fomo-rag-api` |
 | Model | offline fake LLM (no Gemini) | Gemini; the fake LLM when neither `GCP_PROJECT` nor `GEMINI_API_KEY` is set | Gemini on Vertex AI |
 | Retrieval | sample chunks packaged with the agent (`FOMO_RETRIEVER=fake`) | vector search through `rag-api` (`http`) | keyword search plus vector search (`hybrid`), once `fomo-rag-api` is connected |
-| Data | synthetic, built inside the container | collected by the corpus into `data/` | the newest published version, downloaded from the bucket |
+| Data | synthetic, built inside the container | collected by the corpus into `data/` (into `data/sample/` with `SAMPLE=1`) | the newest published version, downloaded from the bucket |
 | Needs | Docker | Docker and a GitHub token | a GCP project and `gcloud` |
 | Details | [Demo mode](#demo-mode-one-command-no-credentials) | this section | [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3) |
 
@@ -143,16 +146,19 @@ SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on
 ./scripts/run_all.sh            # the real thing: every area in config/areas.yaml (first corpus pass 1-2 h)
 ```
 
-**Sample run on a fresh checkout.** `SAMPLE=1` writes its data, including the metrics database, to `data/sample/`,
-while `agent-api` reads `data/fomo.duckdb` unless `FOMO_DB_PATH` is set. When there is no `data/fomo.duckdb` from an
-earlier full run, start the sample as `SAMPLE=1 FOMO_DB_PATH=/app/data/sample/fomo.duckdb ./scripts/run_all.sh`.
-Without the variable the web app comes up but answers "The database is not available right now."
-([how this was checked](docs/design.md#default-local-stack)).
+**Sample mode.** `SAMPLE=1` (Windows PowerShell: `.\scripts\run_all.ps1 -Sample`) keeps everything it writes under
+`data/sample/`, and the stack it starts answers from that sample: `agent-api` is given `data/sample/fomo.duckdb`,
+the metrics database the sample run exports. A full run's `data/fomo.duckdb` is neither read nor changed.
+`./scripts/run_all.sh --serve` serves the full data again; `SAMPLE=1 ./scripts/run_all.sh --serve` serves the
+sample without collecting again.
 
 `run_all.sh` (Windows: `.\scripts\run_all.ps1`) builds every image and runs, each step in its own container:
 corpus `select → ingest → process → publish → verify` (publish also exports `data/fomo.duckdb`, the metrics
 database the agent queries), then `rag index`, then a dated data snapshot, then `rag-api` + `agent-api` + `frontend`
-stay up. The agent retrieves through `rag-api` (`FOMO_RETRIEVER=http`), which serves the vector store `rag index`
+stay up. The script then waits until `agent-api` answers and reports that its metrics database exists
+(`GET /health`, `db_exists`). If the database is missing, it names the file and stops with an error instead of
+printing `running.`
+The agent retrieves through `rag-api` (`FOMO_RETRIEVER=http`), which serves the vector store `rag index`
 built from the same `docs.jsonl`; `FOMO_RETRIEVER=corpus` switches back to keyword search.
 `docker compose --profile pipeline up` is the same chain as compose dependencies; `docker compose down` stops
 everything. Run any piece alone with `docker compose run --rm <service> <command>`; each service README lists its
@@ -344,6 +350,7 @@ all. Per-service details and the step-by-step login: [`docs/credentials.md`](doc
 curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
 git clone -b milestone4 <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env && nano .env && SAMPLE=1 ./scripts/run_all.sh && ./scripts/corpus_up.sh   # 24 h daemon + dashboard
+./scripts/run_all.sh --serve              # later, once the daemon has exported data/fomo.duckdb: serve it instead of the sample
 docker compose ps                                                                               # screenshot -> slides_n_screenshots/vm/
 gcloud compute ssh <vm> -- -L 3000:localhost:3000 -L 8000:localhost:8000 -L 8501:localhost:8501  # from your laptop
 ```
@@ -712,7 +719,7 @@ the corpus's schema). Three levels:
 | Level | What it checks | Where |
 |---|---|---|
 | Unit | single functions and components: chunking, index scope, SQL guard, content filter, rank fusion for hybrid retrieval, split rules, tuning file format, each React component | [`src/rag/tests/test_chunker.py`](src/rag/tests/test_chunker.py), [`test_scope.py`](src/rag/tests/test_scope.py), [`src/agent/tests/test_agent.py`](src/agent/tests/test_agent.py), [`test_content_filter.py`](src/agent/tests/test_content_filter.py), [`test_hybrid.py`](src/agent/tests/test_hybrid.py), [`src/training/tests/test_training.py`](src/training/tests/test_training.py), [`src/frontend/src/test/components.test.jsx`](src/frontend/src/test/components.test.jsx) |
-| Integration | several components together: the corpus pipeline against a fake GitHub/HN and a temp DuckDB; the agent workflow (plan, SQL, answer, memory); the HTTP APIs through FastAPI's TestClient; the agent's retrievers against the rag package; the page with its API client, the network faked; the demo stack's definition and its start scripts (Bash, PowerShell) against a stand-in `docker` | [`src/corpus/tests/test_corpus.py`](src/corpus/tests/test_corpus.py), [`test_workflow.py`](src/agent/tests/test_workflow.py), [`src/agent/tests/test_api.py`](src/agent/tests/test_api.py), [`src/rag/tests/test_api.py`](src/rag/tests/test_api.py), [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`src/frontend/src/test/App.test.jsx`](src/frontend/src/test/App.test.jsx), [`test_demo.py`](src/agent/tests/test_demo.py) |
+| Integration | several components together: the corpus pipeline against a fake GitHub/HN and a temp DuckDB; the agent workflow (plan, SQL, answer, memory); the HTTP APIs through FastAPI's TestClient; the agent's retrievers against the rag package; the page with its API client, the network faked; the demo stack's definition and its start scripts (Bash, PowerShell) against a stand-in `docker`; the same scripts starting the default stack in sample and normal mode (which database the agent is given, a missing database) | [`src/corpus/tests/test_corpus.py`](src/corpus/tests/test_corpus.py), [`test_workflow.py`](src/agent/tests/test_workflow.py), [`src/agent/tests/test_api.py`](src/agent/tests/test_api.py), [`src/rag/tests/test_api.py`](src/rag/tests/test_api.py), [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`src/frontend/src/test/App.test.jsx`](src/frontend/src/test/App.test.jsx), [`test_demo.py`](src/agent/tests/test_demo.py), [`test_startup.py`](src/agent/tests/test_startup.py) |
 | System (end to end) | the running containers. Browser tests against the demo stack (browser → frontend → agent-api → database): answer with table and SQL, clarify then reply, refuse, answer from a README with its source, new chat, API health. A retrieval check of the default stack with the fake LLM: `agent-api` retrieves from `rag-api`, and the frontend container serves the page | [`src/frontend/e2e/app.spec.js`](src/frontend/e2e/app.spec.js), [`scripts/e2e_local.sh`](scripts/e2e_local.sh) |
 
 **Tools.** Python: pytest, pytest-cov, Hypothesis (corpus), FastAPI TestClient; ruff for linting. Frontend: Vitest
@@ -731,12 +738,13 @@ is a matrix of four services). It has no deployment step and uses no secrets.
 | `e2e` | starts the demo stack and runs the Playwright tests in Chromium; uploads the report when a test fails |
 | `e2e-retrieval` | `bash scripts/e2e_local.sh --down`: the default stack with the fake LLM and a sample index |
 
-**Suites and coverage**, measured on 2026-11-24 at commit `b5054e8`, on Windows and again in a Linux container
-with the commands CI runs. These are local runs; the result of each CI run is on the repository's Actions page.
+**Suites and coverage**, measured on 2026-11-24 with the start-up tests of
+[`test_startup.py`](src/agent/tests/test_startup.py) included, on Windows and again in a Linux container with the
+commands CI runs. These are local runs; the result of each CI run is on the repository's Actions page.
 
 | Suite | Test files | Tests | Line coverage | Gate in CI |
 |---|---|---|---|---|
-| [`src/agent`](src/agent/tests/) (the API and backend) | 18 | 223 | 93% | 50% |
+| [`src/agent`](src/agent/tests/) (the API and backend) | 19 | 248 | 93% | 50% |
 | [`src/rag`](src/rag/tests/) | 13 | 74 | 96% | 50% |
 | [`src/corpus`](src/corpus/tests/) | 2 | 57 | 95% | 50% |
 | [`src/training`](src/training/tests/) | 4 | 47 | 92% | 50% |

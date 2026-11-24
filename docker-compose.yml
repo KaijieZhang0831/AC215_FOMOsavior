@@ -31,7 +31,9 @@ include:
 x-agent: &agent
   build: ./src/agent
   environment:
-    # relative paths resolve under /app, so FOMO_DB_PATH=data/fake.duckdb works here and on the host
+    # relative paths resolve under /app, so FOMO_DB_PATH=data/fake.duckdb works here and on the host.
+    # The default is the file the corpus exports next to its own database (FOMO_CORPUS_DB_PATH); the sample mode of
+    # scripts/run_all.sh and run_all.ps1 moves both to data/sample/ (src/agent/tests/test_startup.py checks the pair).
     FOMO_DB_PATH: ${FOMO_DB_PATH:-/app/data/fomo.duckdb}
     GCP_PROJECT: ${GCP_PROJECT:-}
     GCP_LOCATION: ${GCP_LOCATION:-global}

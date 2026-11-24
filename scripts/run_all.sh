@@ -6,8 +6,10 @@
 #   agent-api + frontend                                       (http://localhost:3000, API on :8000)
 #
 #   ./scripts/run_all.sh              full run on config/areas.yaml (63 areas; the first corpus pass takes ~1-2 h)
-#   SAMPLE=1 ./scripts/run_all.sh     same pipeline on the 2-area sample (config/areas.sample.yaml, ~2 min, ~70 GitHub points)
+#   SAMPLE=1 ./scripts/run_all.sh     same pipeline on the 2-area sample (config/areas.sample.yaml, ~2 min, ~70 GitHub points);
+#                                     everything it writes, and the database the agent then reads, is under data/sample/
 #   ./scripts/run_all.sh --serve      skip the data steps, just (re)start agent-api + frontend on what is in data/
+#                                     (SAMPLE=1 ./scripts/run_all.sh --serve: on what is in data/sample/)
 #   ./scripts/run_all.sh --demo       no GitHub token, no Google credentials: agent-api + frontend on synthetic data with
 #                                     the offline fake LLM (docker-compose.demo.yml, the stack CI's end-to-end tests
 #                                     use); prints the URLs once both answer
@@ -15,6 +17,8 @@
 #
 # Needs Docker with Compose v2 and GITHUB_TOKEN in .env (or secrets/github_token). Without Google credentials
 # (GCP_PROJECT + ADC, or GEMINI_API_KEY) the agent runs with the offline fake LLM so the stack still comes up.
+# The stack counts as running only once agent-api answers and the metrics database it reads exists (GET /health);
+# a missing database stops the script with a message. FOMO_START_TIMEOUT (seconds, default 180) bounds the wait.
 # --demo needs only Docker (a current Compose v2: it uses up --wait --wait-timeout) and curl.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -95,8 +99,11 @@ fi
 
 if [ "${SAMPLE:-0}" = "1" ]; then
   export FOMO_AREAS=/app/config/areas.sample.yaml FOMO_CORPUS_DB_PATH=/app/data/sample/corpus.duckdb FOMO_CORPUS_DIR=/app/data/sample
+  # the corpus exports the metrics database next to its own database, so the agent has to read data/sample/fomo.duckdb:
+  # its default, data/fomo.duckdb, belongs to the full run and does not exist on a fresh checkout
+  export FOMO_DB_PATH=/app/data/sample/fomo.duckdb
   mkdir -p data/sample
-  echo "== SAMPLE=1: 2 areas from config/areas.sample.yaml, output under data/sample/"
+  echo "== SAMPLE=1: 2 areas from config/areas.sample.yaml, output under data/sample/ (the agent reads data/sample/fomo.duckdb)"
 fi
 mkdir -p data/logs data/vector_db
 
@@ -128,15 +135,63 @@ fi
 echo "== serving: rag-api (:${RAG_API_PORT:-8001}) + agent-api (:${AGENT_API_PORT:-8000}) + frontend (:${FRONTEND_PORT:-3000})"
 $DC up -d rag-api agent-api frontend
 $DC ps
+
+# ---- readiness: running means agent-api answers and the metrics database it was given exists ---------------------
+# GET /health names the file agent-api opens (FOMO_DB_PATH) and says whether it is there. The container's own health
+# check asks the same question but only shows in `docker compose ps`; here a missing database stops the script.
+api="http://localhost:${AGENT_API_PORT:-8000}"
+agent_health() {   # agent-api's answer to GET /health; fails while there is none
+  local body
+  if command -v curl >/dev/null 2>&1; then
+    body=$(curl -fsS --max-time 5 "$api/health" 2>/dev/null) || return 1
+  else   # no curl on this machine: ask from inside the container (python is part of the agent image)
+    body=$($DC exec -T agent-api python -c "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).read().decode())" 2>/dev/null) || return 1
+  fi
+  [[ "$body" == *'"db_exists":'* ]] && printf '%s' "$body"
+}
+deadline=$((SECONDS + ${FOMO_START_TIMEOUT:-180}))
+until health=$(agent_health); do
+  if [ "$SECONDS" -ge "$deadline" ]; then
+    echo "agent-api does not answer on $api/health. Its state and logs: docker compose ps; docker compose logs agent-api"
+    exit 1
+  fi
+  sleep 2
+done
+db=$(printf '%s' "$health" | sed -n 's/.*"db":"\([^"]*\)".*/\1/p')
+if [ "${SAMPLE:-0}" = "1" ] && [ "$db" != "$FOMO_DB_PATH" ]; then
+  echo "agent-api answers from ${db:-an unknown database}, not from the sample database $FOMO_DB_PATH."
+  echo "  Something else decides its database: a Compose override file, or another stack on port ${AGENT_API_PORT:-8000}."
+  exit 1
+fi
+if [[ "$health" != *'"db_exists":true'* ]]; then
+  echo "agent-api is up, but the metrics database it reads does not exist: ${db:-see FOMO_DB_PATH}"
+  if [ "${SAMPLE:-0}" = "1" ]; then
+    echo "  The sample run exports it: SAMPLE=1 ./scripts/run_all.sh (without --serve)."
+  else
+    echo "  The pipeline exports it: ./scripts/run_all.sh, or SAMPLE=1 ./scripts/run_all.sh for the 2-area sample."
+  fi
+  exit 1
+fi
+
+# one-off agent commands start their own container, which needs the sample setting too
+agent_env=""
+if [ "${SAMPLE:-0}" = "1" ]; then
+  agent_env="FOMO_DB_PATH=$FOMO_DB_PATH "
+  case "${OSTYPE:-}" in msys*|cygwin*) agent_env="MSYS_NO_PATHCONV=1 $agent_env" ;; esac   # Git Bash would rewrite the /app/... path
+fi
 cat <<EOF
 
 running.
   web app   : http://localhost:${FRONTEND_PORT:-3000}
-  API       : http://localhost:${AGENT_API_PORT:-8000}/docs      health: curl localhost:${AGENT_API_PORT:-8000}/health
+  API       : $api/docs      health: curl localhost:${AGENT_API_PORT:-8000}/health
+  database  : ${db:-see FOMO_DB_PATH}   (the metrics database agent-api answers from)
   retrieval : http://localhost:${RAG_API_PORT:-8001}/docs      health: curl localhost:${RAG_API_PORT:-8001}/health
-  ask       : docker compose run --rm agent ask "What is hot in llm-agents right now?"
+  ask       : ${agent_env}docker compose run --rm agent ask "What is hot in llm-agents right now?"
   retrieve  : docker compose run --rm rag query "what changed in ollama recently" --top-k 3
-  benchmark : docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow
+  benchmark : ${agent_env}docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow
   versions  : ./scripts/snapshot.sh --list
   stop      : docker compose down
 EOF
+if [ "${SAMPLE:-0}" = "1" ]; then
+  echo "  sample    : agent-api answers from the sample database; serve the full data again with ./scripts/run_all.sh --serve"
+fi

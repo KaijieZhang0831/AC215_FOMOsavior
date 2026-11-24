@@ -1,11 +1,15 @@
 # Windows PowerShell version of run_all.sh: the whole pipeline in one command.
 #   .\scripts\run_all.ps1              full run (config/areas.yaml)
-#   .\scripts\run_all.ps1 -Sample      the 2-area sample (config/areas.sample.yaml, ~2 min)
+#   .\scripts\run_all.ps1 -Sample      the 2-area sample (config/areas.sample.yaml, ~2 min); everything it writes, and
+#                                      the database the agent then reads, is under data/sample/
 #   .\scripts\run_all.ps1 -Serve       only (re)start agent-api + frontend on what is in data/
+#                                      (-Sample -Serve: on what is in data/sample/)
 #   .\scripts\run_all.ps1 -Demo        no GitHub token, no Google credentials: agent-api + frontend on synthetic data with
 #                                      the offline fake LLM (docker-compose.demo.yml, the stack CI's end-to-end tests
 #                                      use); prints the URLs once both answer
 #   .\scripts\run_all.ps1 -DemoDown    stop the demo and remove its containers (its synthetic database goes with them)
+# The stack counts as running only once agent-api answers and the metrics database it reads exists (GET /health);
+# a missing database stops the script with a message. FOMO_START_TIMEOUT (seconds, default 180) bounds the wait.
 param([switch]$Sample, [switch]$Serve, [switch]$Demo, [switch]$DemoDown)
 $ErrorActionPreference = "Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
@@ -97,29 +101,81 @@ if ($env:FOMO_LLM -ne "fake" -and [string]::IsNullOrEmpty($env:GCP_PROJECT) -and
   Write-Host "== no GCP_PROJECT or GEMINI_API_KEY in .env: the agent will use the offline fake LLM (FOMO_LLM=fake)"
   $env:FOMO_LLM = "fake"
 }
-$corpusDir = "/app/data"
-if ($Sample) {
-  $env:FOMO_AREAS = "/app/config/areas.sample.yaml"; $env:FOMO_CORPUS_DB_PATH = "/app/data/sample/corpus.duckdb"
-  $env:FOMO_CORPUS_DIR = "/app/data/sample"; $corpusDir = "/app/data/sample"
-  New-Item -ItemType Directory -Force data/sample | Out-Null
-  Write-Host "== Sample: 2 areas from config/areas.sample.yaml, output under data/sample/"
-}
-New-Item -ItemType Directory -Force data/logs, data/vector_db | Out-Null
+# The parameter must not be called $Args: that is PowerShell's automatic variable for undeclared arguments, so a
+# parameter of that name stays empty and every call would run a bare `docker compose`, which prints its help and
+# exits 0 (src/agent/tests/test_startup.py checks the calls that reach docker).
+function Run { param([string[]]$Words) & docker compose @Words; if ($LASTEXITCODE -ne 0) { throw "docker compose $($Words -join ' ') failed ($LASTEXITCODE)" } }
 
-function Run { param([string[]]$Args) & docker compose @Args; if ($LASTEXITCODE -ne 0) { throw "docker compose $($Args -join ' ') failed ($LASTEXITCODE)" } }
+# -Sample points the corpus and the agent at data/sample/ for this run only. `$env:` changes outlive a script in the
+# session that ran it, so the four settings are put back at the end: a later run without -Sample is a normal run, as
+# with run_all.sh, where SAMPLE=1 lasts for one command.
+$sampleSettings = "FOMO_AREAS", "FOMO_CORPUS_DB_PATH", "FOMO_CORPUS_DIR", "FOMO_DB_PATH"
+$before = @{}; foreach ($name in $sampleSettings) { $before[$name] = [Environment]::GetEnvironmentVariable($name) }
+try {
+  $corpusDir = "/app/data"
+  if ($Sample) {
+    $env:FOMO_AREAS = "/app/config/areas.sample.yaml"; $env:FOMO_CORPUS_DB_PATH = "/app/data/sample/corpus.duckdb"
+    $env:FOMO_CORPUS_DIR = "/app/data/sample"; $corpusDir = "/app/data/sample"
+    # the corpus exports the metrics database next to its own database, so the agent has to read
+    # data/sample/fomo.duckdb: its default, data/fomo.duckdb, belongs to the full run and does not exist on a fresh checkout
+    $env:FOMO_DB_PATH = "/app/data/sample/fomo.duckdb"
+    New-Item -ItemType Directory -Force data/sample | Out-Null
+    Write-Host "== Sample: 2 areas from config/areas.sample.yaml, output under data/sample/ (the agent reads data/sample/fomo.duckdb)"
+  }
+  New-Item -ItemType Directory -Force data/logs, data/vector_db | Out-Null
 
-Write-Host "== building every image (corpus, rag, agent, frontend)"
-Run build
-if (-not $Serve) {
-  Write-Host "== corpus: preflight"; Run run, --rm, corpus, check, --preflight
-  foreach ($stage in "select", "ingest", "process", "publish") { Write-Host "== corpus: $stage"; Run run, --rm, corpus, $stage }
-  Write-Host "== corpus: verify"; Run run, --rm, corpus, check, --post
-  & docker compose run --rm corpus metrics
-  Write-Host "== rag: index $corpusDir/docs.jsonl into data/vector_db"; Run run, --rm, rag, index, --input, "$corpusDir/docs.jsonl"
+  Write-Host "== building every image (corpus, rag, agent, frontend)"
+  Run build
+  if (-not $Serve) {
+    Write-Host "== corpus: preflight"; Run run, --rm, corpus, check, --preflight
+    foreach ($stage in "select", "ingest", "process", "publish") { Write-Host "== corpus: $stage"; Run run, --rm, corpus, $stage }
+    Write-Host "== corpus: verify"; Run run, --rm, corpus, check, --post
+    & docker compose run --rm corpus metrics
+    Write-Host "== rag: index $corpusDir/docs.jsonl into data/vector_db"; Run run, --rm, rag, index, --input, "$corpusDir/docs.jsonl"
+  }
+  Write-Host "== serving: rag-api + agent-api + frontend"
+  Run up, -d, rag-api, agent-api, frontend
+  Run ps
+  $fp = if ($env:FRONTEND_PORT) { $env:FRONTEND_PORT } else { "3000" }
+  $ap = if ($env:AGENT_API_PORT) { $env:AGENT_API_PORT } else { "8000" }
+
+  # ---- readiness: running means agent-api answers and the metrics database it was given exists --------------------
+  # GET /health names the file agent-api opens (FOMO_DB_PATH) and says whether it is there. The container's own health
+  # check asks the same question but only shows in `docker compose ps`; here a missing database stops the script.
+  $api = "http://localhost:$ap"
+  $timeout = if ($env:FOMO_START_TIMEOUT) { [int]$env:FOMO_START_TIMEOUT } else { 180 }
+  $started = Get-Date
+  $health = $null
+  while (-not $health) {
+    try {
+      $answer = Invoke-RestMethod -Uri "$api/health" -TimeoutSec 5 -UseBasicParsing
+      if ($null -eq $answer.db_exists) { throw "this is not agent-api's /health" }
+      $health = $answer
+    } catch {
+      if (((Get-Date) - $started).TotalSeconds -ge $timeout) {
+        Write-Host "agent-api does not answer on $api/health. Its state and logs: docker compose ps; docker compose logs agent-api"
+        exit 1
+      }
+      Start-Sleep -Seconds 2
+    }
+  }
+  if ($Sample -and $health.db -ne $env:FOMO_DB_PATH) {
+    Write-Host "agent-api answers from $($health.db), not from the sample database $($env:FOMO_DB_PATH)."
+    Write-Host "  Something else decides its database: a Compose override file, or another stack on port $ap."
+    exit 1
+  }
+  if ($health.db_exists -ne $true) {
+    Write-Host "agent-api is up, but the metrics database it reads does not exist: $($health.db)"
+    if ($Sample) { Write-Host "  The sample run exports it: .\scripts\run_all.ps1 -Sample (without -Serve)." }
+    else { Write-Host "  The pipeline exports it: .\scripts\run_all.ps1, or .\scripts\run_all.ps1 -Sample for the 2-area sample." }
+    exit 1
+  }
+
+  Write-Host "`nrunning.`n  web app  : http://localhost:$fp`n  API      : $api/docs`n  database : $($health.db)   (the metrics database agent-api answers from)`n  stop     : docker compose down"
+  if ($Sample) {
+    Write-Host "  sample   : agent-api answers from the sample database; serve the full data again with .\scripts\run_all.ps1 -Serve"
+    Write-Host "             one-off agent commands need the same setting: docker compose run --rm -e FOMO_DB_PATH=$($env:FOMO_DB_PATH) agent ask `"...`""
+  }
+} finally {
+  foreach ($name in $sampleSettings) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
 }
-Write-Host "== serving: rag-api + agent-api + frontend"
-Run up, -d, rag-api, agent-api, frontend
-Run ps
-$fp = if ($env:FRONTEND_PORT) { $env:FRONTEND_PORT } else { "3000" }
-$ap = if ($env:AGENT_API_PORT) { $env:AGENT_API_PORT } else { "8000" }
-Write-Host "`nrunning.`n  web app : http://localhost:$fp`n  API     : http://localhost:$ap/docs`n  stop    : docker compose down"
