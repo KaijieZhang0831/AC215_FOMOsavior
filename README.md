@@ -739,12 +739,13 @@ is a matrix of four services). It has no deployment step and uses no secrets.
 | `e2e-retrieval` | `bash scripts/e2e_local.sh --down`: the default stack with the fake LLM and a sample index |
 
 **Suites and coverage**, measured on 2026-11-24 with the start-up tests of
-[`test_startup.py`](src/agent/tests/test_startup.py) included, on Windows and again in a Linux container with the
-commands CI runs. These are local runs; the result of each CI run is on the repository's Actions page.
+[`test_startup.py`](src/agent/tests/test_startup.py) included, on Windows and again on Linux in a git clone of the
+repository, with the commands CI runs. These are local runs; the result of each CI run is on the repository's
+Actions page.
 
 | Suite | Test files | Tests | Line coverage | Gate in CI |
 |---|---|---|---|---|
-| [`src/agent`](src/agent/tests/) (the API and backend) | 19 | 248 | 93% | 50% |
+| [`src/agent`](src/agent/tests/) (the API and backend) | 19 | 250 | 93% | 50% |
 | [`src/rag`](src/rag/tests/) | 13 | 74 | 96% | 50% |
 | [`src/corpus`](src/corpus/tests/) | 2 | 57 | 95% | 50% |
 | [`src/training`](src/training/tests/) | 4 | 47 | 92% | 50% |

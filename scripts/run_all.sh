@@ -129,7 +129,10 @@ fi
 
 if [ "${1:-}" != "--serve" ]; then
   echo "== snapshot: dated copy of fomo.duckdb, hot.json, manifest and the vector store, with hashes and the corpus data version"
-  ./scripts/snapshot.sh
+  # through bash, so that this step does not depend on the file's executable bit. Where the bit is missing (git
+  # recorded none for this file until 2026-11-24; a zip download or a file system without modes drops it), a direct
+  # ./scripts/snapshot.sh fails with "Permission denied" and stops the run after the data steps, before the stack
+  bash ./scripts/snapshot.sh
 fi
 
 echo "== serving: rag-api (:${RAG_API_PORT:-8001}) + agent-api (:${AGENT_API_PORT:-8000}) + frontend (:${FRONTEND_PORT:-3000})"

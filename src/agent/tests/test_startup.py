@@ -109,12 +109,18 @@ def agent_health(db: str, exists: bool = True):
 
 @pytest.fixture
 def repo(tmp_path):
-    """The files the scripts read, in a throwaway copy, with a full run's database that must survive."""
+    """The files the scripts read, in a throwaway copy, with a full run's database that must survive.
+
+    No file in the copy is executable: run_all.sh must not depend on the executable bit of the script it starts.
+    Until 2026-11-24 git recorded no bit for scripts/snapshot.sh, so on Linux the run stopped at that step; a zip
+    download loses the bit as well. A Windows checkout and a Docker Desktop mount show every file as executable,
+    which is why only a Linux run from a git clone could see it."""
     copy = tmp_path / "repo"
     for name in ("scripts/run_all.sh", "scripts/run_all.ps1", "scripts/snapshot.sh", "docker-compose.yml",
                  "docker-compose.demo.yml", ".env.example"):
         (copy / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, copy / name)
+        (copy / name).chmod(0o644)
     (copy / "data").mkdir()
     (copy / "data/fomo.duckdb").write_bytes(FULL_RUN_DB)
     return copy
@@ -202,6 +208,33 @@ def test_both_scripts_set_the_same_sample_settings():
         (in_powershell,) = set(re.findall(rf'\$env:{name} = "(/app/[^"]+)"', powershell))
         assert sample[name] == in_powershell, name
     assert interpolate(AGENT_DB, sample) == exported_next_to(interpolate(CORPUS_DB, sample)) == SAMPLE_DB
+
+
+def test_run_all_starts_its_helper_scripts_through_bash():
+    # `./scripts/snapshot.sh` as a command needs the file's executable bit. Without it the run stopped there on
+    # Linux with "Permission denied", after the data steps and before the stack was started.
+    # The runs below show that only on a file system that keeps the bit, so the script's text is checked as well.
+    script = (ROOT / "scripts/run_all.sh").read_text(encoding="utf-8")
+    direct = [line.strip() for line in script.splitlines() if re.match(r"\s*(\./)?scripts/\w+\.sh\b", line)]
+    assert direct == []
+    assert re.search(r"(?m)^\s*bash \./scripts/snapshot\.sh$", script)
+
+
+def test_git_records_every_shell_script_as_executable():
+    # The README and the scripts' own hints start them directly (./scripts/corpus_up.sh, scripts/deploy_rag.sh ...),
+    # which works on Linux and macOS only when git records the executable bit. The bit is read from git's index:
+    # the file system cannot be trusted for it (Windows shows every file as executable).
+    git = shutil.which("git")
+    if not git or not (ROOT / ".git").exists():
+        pytest.skip("not a git checkout")
+    listed = subprocess.run([git, "ls-files", "--stage", "--", "scripts"], cwd=ROOT, capture_output=True, text=True)
+    if listed.returncode != 0:
+        pytest.skip(f"git cannot read this checkout: {listed.stderr.strip()}")
+    modes = {line.split("\t", 1)[1]: line.split()[0] for line in listed.stdout.splitlines() if line.endswith(".sh")}
+    assert "scripts/run_all.sh" in modes and "scripts/snapshot.sh" in modes
+    assert {path: mode for path, mode in modes.items() if mode != "100755"} == {}
+    for path in modes:                                          # and each one names its interpreter
+        assert (ROOT / path).read_text(encoding="utf-8").startswith("#!/usr/bin/env bash\n"), path
 
 
 def test_the_stand_in_health_answer_has_the_shape_of_the_real_one(db_path, tmp_path):

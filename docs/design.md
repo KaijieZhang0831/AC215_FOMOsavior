@@ -830,6 +830,12 @@ Each folder under `src/` is one service with its own `Dockerfile`, dependency lo
 Python services; `src/test/` and `e2e/` in the frontend). `data/` and `secrets/` exist in a checkout but are
 git-ignored: they hold the generated data and local credentials.
 
+Every shell script in `scripts/` starts with `#!/usr/bin/env bash` and is recorded as executable in git, so the
+commands in this document and in the README that start one directly (`./scripts/run_all.sh`,
+`scripts/deploy_rag.sh deploy`) work as written in a Linux or macOS clone. `run_all.sh` starts its one helper,
+`snapshot.sh`, through `bash`, so that step also works where the executable bit has been lost, for example in a
+zip download.
+
 ## 9. Local startup and deployment readiness
 
 ### Credential-free demo
@@ -1028,13 +1034,14 @@ Notes:
 Milestone 4 asks for at least 50% line coverage for the API and backend. CI enforces 50% for each Python service
 separately (`--cov-fail-under=50`), writes the coverage table to the job summary and uploads `coverage.xml`.
 
-Measured on 2026-11-24 with the start-up fix and its tests in place, on Windows and again in a Linux container
-with the commands CI runs. These are local runs; this document does not report the result of any GitHub Actions
-run.
+Measured on 2026-11-24 with the start-up fix and its tests in place, on Windows and again on Linux in a git clone
+of the repository, with the commands CI runs. The clone matters: it gives every file the mode git records, which a
+Windows checkout does not show. These are local runs; this document does not report the result of any GitHub
+Actions run.
 
 | Suite | Tests | Line coverage | Gate |
 |---|---|---|---|
-| `agent` (the API and backend) | 248 passed: 17 of them in `test_demo.py`, 25 in `test_startup.py` | 93% | 50% |
+| `agent` (the API and backend) | 250 passed: 17 of them in `test_demo.py`, 27 in `test_startup.py` | 93% | 50% |
 | `rag` | 74 passed | 96% | 50% |
 | `corpus` | 57 passed | 95% | 50% |
 | `training` | 47 passed | 92% | 50% |
