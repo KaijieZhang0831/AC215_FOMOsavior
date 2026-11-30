@@ -126,6 +126,8 @@ def main(argv=None) -> int:
     e.add_argument("--no-fetch", action="store_true", help="the snapshot is already in --data-dir")
     e.add_argument("--no-wandb", action="store_true")
     e.add_argument("--report-out", help="also write the report to this path (pipeline output)")
+    e.add_argument("--limit", type=int, help="smoke run: only the first N questions of the split")
+    e.add_argument("--max-llm-calls", type=int, help="stop the run when N model calls have been sent")
     e.set_defaults(fn=cmd_evaluate)
     pp = sub.add_parser("pipeline")
     pp.add_argument("action", choices=["compile", "run"])

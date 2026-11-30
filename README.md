@@ -607,6 +607,53 @@ uv run --project src/training --group pipeline python -m training pipeline compi
 ```
 
 
+### Evaluation safety: a refused model stops the run
+
+Every model call of `agent evaluate` goes through a circuit breaker
+([`circuit.py`](src/agent/agent/circuit.py)); `training evaluate` and the pipeline's three evaluation steps run
+that same command. It was added on 2026-11-30. In Run 1 the baseline evaluations went on after the first `403`
+and the tuned model's evaluation was refused on every question
+([Run 1](#run-1-2026-11-11-project-fomo-ivy)); at that time the command returned exit code 0 whatever happened
+to its model calls.
+
+- **What stops a run.** A `403` from Gemini: a policy restriction ("Request rejected in accordance with our terms
+  of use and policies", reported as `policy_restriction`) or any other permission error (`permission_denied`). The
+  first one stops the run: the question in progress is not judged and no further question is sent. A `403` is
+  never retried.
+- **What does not.** Timeouts, quota errors (`429`), server errors and unusable replies. The run goes on as
+  before; the report counts failed calls by kind (`model_calls`) and names them on the question (`model_errors`).
+- **Exit code 3.** A complete run returns `0`. A run returns `3` when it stopped early, or when it finished but
+  no model call succeeded. A pipeline evaluation step that is refused therefore fails instead of passing as an
+  evaluation. Vertex AI still runs the pipeline's other steps (its default, fail-slow): the tuning job continues,
+  and each later evaluation step stops at its own first refused call.
+- **Partial report.** The report is still written (`benchmark/results/`, `--report-out`, W&B). Its `stopped`
+  field is `null` after a complete run; otherwise it gives the reason, the step and the question where the run
+  stopped, the error text and `not_run`, the questions without a score. `items` holds only the questions scored
+  before the stop, so every score in such a report covers part of the benchmark. In W&B the run's name ends in
+  `-stopped` and its state is failed, and `analyze_eval.py` names a partial report in its output.
+- **`--limit N`** runs only the first N questions (of the split, when `--split` is given): a small check before
+  a full run. The report carries `limit`; it is not a benchmark score.
+- **`--max-llm-calls N`** stops the run, with exit code `3` and reason `call_budget`, once N model calls (agent
+  and judge together) have been sent.
+
+```bash
+# both lines send real requests to Gemini (and the first one downloads the frozen snapshot from the bucket)
+uv run --project src/training python -m training evaluate --limit 5 --no-wandb
+uv run --project src/agent python -m agent evaluate --agent workflow --bench <file> --judge --max-llm-calls 100
+```
+
+These controls limit the requests that follow a restriction. They do not prevent a restriction: what triggered
+the earlier ones is unknown ([known limitations](docs/design.md#known-limitations)), and nothing here changes
+what the agent sends to the model.
+
+**Offline tests are not real evaluations.** The tests of this behaviour
+([`test_eval_circuit.py`](src/agent/tests/test_eval_circuit.py),
+[`test_eval_stop.py`](src/training/tests/test_eval_stop.py)) use scripted model functions and the SDK's own error
+objects: no network call, no credentials, and they run in CI. They show that the code stops on a `403` shaped
+like the ones recorded in November. A real evaluation is any `agent evaluate` or `training evaluate` run with
+`FOMO_LLM=vertex` (the default) or `gemini`: it sends every question to Gemini, with `--limit` too. The breaker
+has not been run against a live `403`.
+
 ### Milestone 3 runs: evidence and results
 
 Two pipeline runs on Vertex AI, in order; each tuning run is tracked in W&B (project `fomosavior`).
@@ -752,6 +799,10 @@ Actions page.
 | [`src/frontend`](src/frontend/src/test/), Vitest | 3 | 21 | not measured | none |
 | browser end to end, Playwright | 1 | 6 | not applicable | none |
 | retrieval end to end, `scripts/e2e_local.sh` | 1 script | 5 checks | not applicable | none |
+
+The [evaluation circuit breaker](#evaluation-safety-a-refused-model-stops-the-run) of 2026-11-30 added tests to two
+of these suites after that measurement: `src/agent` then had 289 tests in 20 files at 95.3% line coverage, and
+`src/training` 49 tests in 5 files at 92.5%. These two numbers were measured on Windows only (Python 3.12).
 
 **Run them yourself** (each line from the repository root; needs [uv](https://docs.astral.sh/uv/) and Node 22):
 

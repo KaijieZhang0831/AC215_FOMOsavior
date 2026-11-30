@@ -12,8 +12,18 @@
                                                 (report on this after fine-tuning: train/validation were tuned on)
   ... --wandb                                   also log the scores to Weights & Biases (tracking.py)
   ... --report-out PATH                         also copy the report there (pipeline step output)
+  ... --limit 5                                 smoke run: only the first 5 questions (the report says so)
+  ... --max-llm-calls 40                        stop when that many model calls (agent + judge) have been sent
 With LLM_ANSWER_MODEL set (llm.py), the workflow's answer step uses that model, e.g. a fine-tuned one;
 only rubric benchmarks with --judge grade answer text, so compare answer models that way.
+
+Every model call of a run goes through a circuit breaker (circuit.py). When the provider denies access (a
+403, e.g. "Request rejected in accordance with our terms of use and policies") the run stops at once: no
+further question is sent and the question in progress is not judged. The questions scored so far are kept,
+the report's "stopped" says why and lists the questions not run, and the command exits with
+EXIT_MODEL_FAILURE instead of 0, which fails the pipeline step. It also exits with that code when the run
+finished but no model call succeeded. Timeouts, quota errors and bad replies do not stop a run: the report
+counts them by kind ("model_calls") and names them on the item ("model_errors").
 
 Gold-SQL benchmarks (questions_ms2.json) are scored by execution result, not SQL text:
   answer  -> behavior answer (or partial) AND result rows match expected_result
@@ -43,6 +53,7 @@ from pathlib import Path
 
 from . import rubric, sqlguard, workflow
 from .baseline import Answer, answer
+from .circuit import CircuitBreaker
 from .memory import SessionMemory, Turn
 from .llm import answer_model_name, get_answer_llm, get_llm, model_name, models_label, provider_name
 from .retrieval import get_retriever
@@ -52,6 +63,9 @@ ANSWERING = workflow.ANSWERING
 BENCH = Path("benchmark/questions/questions_ms2.json")
 RESULTS = Path("benchmark/results")
 SPLITS = Path("benchmark/splits/split_v1.json")   # written by src/training (`python -m training split`)
+# exit code of a run whose scores are not a result: it stopped early (the provider denied access, or
+# --max-llm-calls ran out), or no model call succeeded. `training evaluate` passes it on to the pipeline.
+EXIT_MODEL_FAILURE = 3
 
 
 def select_split(bench: dict, split_file: Path, split: str) -> dict:
@@ -219,22 +233,28 @@ def seeded_memory(q: dict) -> tuple[SessionMemory | None, str | None]:
     return memory, sid
 
 
-def workflow_agent(q: dict, con, llm, retriever, today: date) -> Answer:
+def workflow_agent(q: dict, con, llm, retriever, today: date, guard=None) -> Answer:
     """Run the workflow on one question (a fresh session, or one seeded with a multi-turn item's earlier turns)
-    and adapt it for scoring."""
+    and adapt it for scoring. `guard` (CircuitBreaker.guard) wraps each model function of the run."""
+    guard = guard or (lambda fn, role: fn)
     memory, sid = seeded_memory(q)
-    r = workflow.run(q["question"], con, llm=llm or get_llm(), retriever=retriever, today=today,
+    answer_llm = get_answer_llm() if llm is None else None
+    r = workflow.run(q["question"], con, llm=guard(llm or get_llm(), "plan"), retriever=retriever, today=today,
                      memory=memory, session_id=sid,
                      model=models_label() if llm is None else "custom",
-                     answer_llm=get_answer_llm() if llm is None else None)
+                     answer_llm=guard(answer_llm, "answer") if answer_llm is not None else None)
     rows = [tuple(row) for row in r.table.rows] if r.table else []
     return Answer(r.behavior, r.sql, r.answer, r.table.columns if r.table else [], rows, r.error,
                   definition=r.definition or "")
 
 
-def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None, judge_llm=None) -> dict:
+def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None, judge_llm=None,
+             limit: int | None = None, max_llm_calls: int | None = None) -> dict:
     """Run every question through `agent` and score it. For rubric benchmarks the
-    "result" is the behavior match; pass judge_llm to also grade the answers."""
+    "result" is the behavior match; pass judge_llm to also grade the answers.
+    limit: only the first `limit` questions. max_llm_calls: stop when that many model calls have been sent.
+    A run stops early when the provider denies access (module docstring): report["stopped"] is then set and
+    report["items"] holds only the questions that were scored before that."""
     is_rubric = rubric.is_rubric(bench)
     if is_rubric and agent == "gold":
         raise ValueError("--agent gold needs a gold-SQL benchmark; rubric benchmarks have no gold_sql")
@@ -242,15 +262,31 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
         check_compare(bench)
     # gold-SQL benchmarks store "today"; rubric ones store as_of, the last day of data
     today = date.fromisoformat(bench["snapshot_date"]) + timedelta(days=1 if is_rubric else 0)
+    breaker = CircuitBreaker(max_llm_calls)
+    judge_fn = breaker.guard(judge_llm, "judge") if judge_llm is not None else None
+    baseline_llm = None
+    if agent == "baseline":
+        if llm is None:
+            from .llm import complete as llm   # what baseline.answer itself would call
+        baseline_llm = breaker.guard(llm, "baseline")
+    questions = active(bench) if limit is None else active(bench)[:limit]
     per_cat = defaultdict(lambda: Counter())
     items = []
-    for q in active(bench):
-        if agent == "gold":
-            a = gold_agent(q, con)
-        elif agent == "workflow":
-            a = workflow_agent(q, con, llm, retriever, today)
-        else:
-            a = answer(q["question"], con, llm=llm, today=today)
+    at = None   # the question during which the breaker opened
+    for q in questions:
+        try:
+            if agent == "gold":
+                a = gold_agent(q, con)
+            elif agent == "workflow":
+                a = workflow_agent(q, con, llm, retriever, today, breaker.guard)
+            else:
+                a = answer(q["question"], con, llm=baseline_llm, today=today)
+        except Exception:
+            if breaker.stopped is None:
+                raise   # as before; only the baseline agent lets a failed model call through
+        if breaker.stopped is not None:   # refused while answering this question: not a score, and no judge call
+            at = q["id"]
+            break
         ok = (a.behavior == q["expected_behavior"]) if is_rubric else score(q, a)
         key = {True: "correct", False: "wrong", None: "unlabeled"}[ok]
         per_cat[q["category"]][key] += 1
@@ -266,13 +302,27 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
                       and not a.error and bool(a.definition.strip()))
             item["result_lenient"] = "correct" if (ok or stated) else key
             item["definition"] = a.definition
-        if is_rubric and judge_llm is not None:
-            item["judge"] = rubric.judge(q, a.behavior, a.message, judge_llm)
+        if is_rubric and judge_fn is not None:
+            item["judge"] = rubric.judge(q, a.behavior, a.message, judge_fn)
+        failed_calls = breaker.drain()
+        if failed_calls:   # a model call failed for this question: tells it apart from an ordinary wrong answer
+            item["model_errors"] = failed_calls
         items.append(item)
+        if breaker.stopped is not None:   # refused at the judge call: the agent's result above stands
+            at = q["id"]
+            break
+    stopped = None
+    if breaker.stopped is not None:
+        scored = {it["id"] for it in items}
+        stopped = {**breaker.stopped, "question_id": at, "completed": len(items),
+                   "not_run": [q["id"] for q in questions if q["id"] not in scored]}
     report = {"agent": agent, "run_at": datetime.now().isoformat(timespec="seconds"),
               "benchmark": bench.get("version"), "scoring": "behavior + rubric" if is_rubric else "result rows",
               "per_category": {c: dict(v) for c, v in per_cat.items()}, "items": items,
-              "skipped": [{"id": q["id"], "reason": q["disabled"]} for q in bench["questions"] if q.get("disabled")]}
+              "skipped": [{"id": q["id"], "reason": q["disabled"]} for q in bench["questions"] if q.get("disabled")],
+              "model_calls": breaker.calls(), "stopped": stopped}
+    if limit is not None:
+        report["limit"] = limit
     if is_rubric:
         report["lenient"] = dict(Counter(it["result_lenient"] for it in items))
     if is_rubric and judge_llm is not None:
@@ -305,18 +355,39 @@ def print_report(report: dict) -> None:
     errors = sum(it.get("got") == "error" for it in report["items"])
     if errors:
         print(f"\n{errors} of {len(report['items'])} questions ended in an agent error (see each item's error)")
+    calls = report.get("model_calls") or {}
+    if calls.get("sent"):
+        failed = ", ".join(f"{n} {kind}" for kind, n in calls["failed"].items())
+        print(f"\nmodel calls: {calls['sent']} sent, {calls['succeeded']} succeeded"
+              + (f", failed: {failed} (see each item's model_errors)" if failed else ""))
+    if report.get("limit") is not None:
+        print(f"smoke run: only the first {report['limit']} questions (--limit), not a benchmark score")
+    stopped = report.get("stopped")
+    if stopped:
+        print(f"\nSTOPPED at {stopped['question_id']} ({stopped['step']} call): {stopped['reason']}. "
+              f"{stopped['completed']} questions scored, {len(stopped['not_run'])} not run; "
+              f"the scores above cover only the scored ones.\n  {stopped['error']}")
+    elif model_failure(report):
+        print("\nNo model call succeeded: the scores above are not a result.")
+
+
+def model_failure(report: dict) -> bool:
+    """True when the scores are not a result: the run stopped early, or no model call succeeded."""
+    calls = report.get("model_calls") or {}
+    return bool(report.get("stopped")) or bool(calls.get("sent") and not calls.get("succeeded"))
 
 
 def main(args) -> int:
     path = Path(args.bench) if getattr(args, "bench", None) else BENCH
-    bench = json.loads(path.read_text())
+    # the benchmark files are UTF-8; without the encoding Windows reads (and writes) them in its code page
+    bench = json.loads(path.read_text(encoding="utf-8"))
     if args.fill_expected:
         if rubric.is_rubric(bench):
             print(f"{path} is a rubric benchmark: it has reference answers, not gold SQL to fill in")
             return 1
         con = sqlguard.connect_readonly()
         n = fill_expected(bench, con, overwrite=args.overwrite)
-        path.write_text(json.dumps(bench, indent=2, ensure_ascii=False) + "\n")
+        path.write_text(json.dumps(bench, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         print(f"filled {n} expected results -> {path}. Now two people verify each one "
               f"and add their names to verified_by.")
         return 0
@@ -333,7 +404,9 @@ def main(args) -> int:
         print(f"{split} split of {split_file.name}: {len(bench['questions'])} questions")
     con = sqlguard.connect_readonly()
     retriever = get_retriever() if args.agent == "workflow" else None
-    report = evaluate(bench, con, agent=args.agent, retriever=retriever, judge_llm=judge_llm)
+    limit = getattr(args, "limit", None)
+    report = evaluate(bench, con, agent=args.agent, retriever=retriever, judge_llm=judge_llm,
+                      limit=limit, max_llm_calls=getattr(args, "max_llm_calls", None))
     report["split"] = split
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"{path.stem}_{args.agent}{f'_{split}' if split else ''}_{datetime.now():%Y%m%d_%H%M%S}.json"
@@ -348,7 +421,8 @@ def main(args) -> int:
         url = log_eval(report, {"benchmark_file": path.name, "benchmark_version": bench.get("version"),
                                 "agent": args.agent, "llm": provider_name(), "model": model_name(),
                                 "answer_model": answer_model_name(),
-                                "split": split, "judge": judge_llm is not None,
+                                "split": split, "judge": judge_llm is not None, "limit": limit,
                                 "data_version": db_data_version(con), "report_file": out.name})
         print(f"W&B: {url}")
-    return 0
+    # the report is written (and logged) first, so a stopped run keeps what it scored
+    return EXIT_MODEL_FAILURE if model_failure(report) else 0

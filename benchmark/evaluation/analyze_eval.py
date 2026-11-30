@@ -66,11 +66,13 @@ def pct(k, n):
 
 
 def main(paths: list[str]) -> None:
-    runs = {}
+    runs, stopped = {}, {}
     for p in paths:
         r = json.loads(Path(p).read_text())
         name = Path(p).stem.removeprefix("report_")
         runs[name] = {it["id"]: it for it in r["items"]}
+        if r.get("stopped"):   # agent evaluate stopped early: this report holds only the questions scored before
+            stopped[name] = r["stopped"]
     names = list(runs)
     ids_all = sorted(set.intersection(*(set(v) for v in runs.values())))
     dropped = sorted(i for i in ids_all if any(failed(runs[n][i]) for n in names))
@@ -81,6 +83,10 @@ def main(paths: list[str]) -> None:
     for n in names:
         errs = sum(failed(runs[n][i]) for i in ids_all)
         print(f"- `{n}`: {len(ids_all)} items, {errs} with an agent or judge failure")
+    for n, s in stopped.items():
+        print(f"- **`{n}` is not a full evaluation**: the run stopped early ({s['reason']}, at the {s['step']} call) "
+              f"after scoring {s['completed']} questions; the {len(s['not_run'])} it did not run are in no run's "
+              f"paired set below.")
     print(f"\nPaired set: **{len(ids)} items** that ran cleanly in every run "
           f"({len(dropped)} dropped: {', '.join(dropped)}).")
     print(f"Expected behaviour in the paired set: {dict(Counter(exp.values()))}. "

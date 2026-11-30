@@ -12,8 +12,15 @@ model (LLM_MODEL) and the answer step gets --answer-model (LLM_ANSWER_MODEL in s
 Behaviour and SQL are the same for every answer model; what differs is the answer text, which only the
 rubric judge grades, so the run always uses --judge on the agent-written benchmark's test split.
 
+    python -m training evaluate --limit 5 --no-wandb              smoke run: the first 5 test questions only
+
 Steps: copy the frozen snapshot (fomo.duckdb + documents) the benchmark was written on from the bucket,
 then run `agent evaluate --agent workflow --split test --judge --wandb` on it.
+
+The exit code is `agent evaluate`'s: 0, or agent.evaluate.EXIT_MODEL_FAILURE (3) when the run stopped because
+the provider denied access (or --max-llm-calls ran out), or when no model call succeeded. A pipeline step
+(pipeline.py) runs this command as its container, so such a run fails the step instead of passing as an
+evaluation. The report, with the questions scored before the stop, is still written to --report-out.
 """
 from __future__ import annotations
 
@@ -61,6 +68,9 @@ def main(args) -> int:
     argv = ["evaluate", "--agent", "workflow", "--bench", str(bench_path), "--split", args.split, "--judge"]
     if args.report_out:
         argv += ["--report-out", str(Path(args.report_out).resolve())]
+    for flag in ("limit", "max_llm_calls"):   # run controls of `agent evaluate`; it rejects values below 1
+        if getattr(args, flag, None) is not None:
+            argv += [f"--{flag.replace('_', '-')}", str(getattr(args, flag))]
     if not args.no_wandb:
         load_wandb_key()
         argv.append("--wandb")

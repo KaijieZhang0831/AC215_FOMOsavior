@@ -17,6 +17,9 @@ evaluate_tuned with evaluate_base shows what tuning changed, and with evaluate_d
 what is in production. Step outputs (tuning files, endpoint, reports) are kept as pipeline artifacts under
 the pipeline root in GCS.
 
+An evaluation step fails (exit code 3, evaluate.py) when the provider denies the model calls or none of them
+succeeds, so the pipeline run ends as failed instead of reporting scores from a run that had no model.
+
 The W&B key reaches the steps by name only (WANDB_API_KEY_SECRET, credentials.py), never as a parameter.
 """
 # no `from __future__ import annotations`: KFP reads the component signatures as real types

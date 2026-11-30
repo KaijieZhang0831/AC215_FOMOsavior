@@ -9,6 +9,9 @@ project as the fine-tuning runs of src/training, so a tuned model's scores sit n
            for rubric benchmarks graded with --judge, coverage of must_address, pass rate and red flags hit
   table    one row per question: expected vs got, result, error
 
+A run that stopped early (evaluate.py: the provider denied access, or the call budget ran out) is logged with
+what it scored, but marked: `stopped` and `n_not_run` in the summary, "-stopped" in the name, state failed.
+
 Needs the optional dependency group: `uv run --group tracking python -m agent evaluate ... --wandb`.
 WANDB_API_KEY logs in; WANDB_MODE=offline keeps the run on disk.
 """
@@ -32,6 +35,9 @@ def summarize(report: dict) -> dict:
     out = {"accuracy": acc(total), "n_items": len(report["items"]), "n_correct": total["correct"],
            "n_agent_errors": sum(it.get("got") == "error" for it in report["items"]),
            "n_wrong": total["wrong"], "n_unlabeled": total["unlabeled"], "n_skipped": len(report.get("skipped") or [])}
+    if report.get("stopped"):   # the run ended early (evaluate.py): the numbers cover only the questions scored
+        out["stopped"] = report["stopped"]["reason"]
+        out["n_not_run"] = len(report["stopped"].get("not_run") or [])
     out.update({f"accuracy/behaviour/{b}": acc(c) for b, c in by_behaviour.items()})
     out.update({f"accuracy/category/{k}": acc(c) for k, c in by_category.items()})
     if report.get("rubric"):
@@ -56,15 +62,26 @@ def answer_tag(answer_model: str | None) -> str:
     return "-answer-" + (f"endpoint-{parts[-1]}" if len(parts) > 1 else parts[-1])
 
 
+def run_name(report: dict, config: dict) -> str:
+    """The W&B run name. A run on the first N questions (--limit) and a run that stopped early say so in the
+    name, so neither reads as a full evaluation in the run list; a full run's name is unchanged."""
+    name = (f"eval-{config.get('benchmark_file', 'bench')}-{config.get('agent')}-{config.get('split') or 'all'}"
+            + answer_tag(config.get("answer_model")))
+    if config.get("limit"):
+        name += f"-limit{config['limit']}"
+    return name + ("-stopped" if report.get("stopped") else "")
+
+
 def log_eval(report: dict, config: dict) -> str | None:
     import wandb
     run = wandb.init(project=os.environ.get("WANDB_PROJECT", "fomosavior"), entity=os.environ.get("WANDB_ENTITY"),
-                     job_type="eval", config=config,
-                     name=f"eval-{config.get('benchmark_file', 'bench')}-{config.get('agent')}-{config.get('split') or 'all'}"
-                          + answer_tag(config.get("answer_model")))
+                     job_type="eval", config=config, name=run_name(report, config))
     run.summary.update(summarize(report))
     cols = ["id", "category", "expected", "got", "result", "error"]
     run.log({"items": wandb.Table(columns=cols, data=[[it.get(c) for c in cols] for it in report["items"]])})
     url = run.url
-    run.finish()
+    if report.get("stopped"):
+        run.finish(exit_code=1)   # listed as failed in W&B, not as a finished evaluation
+    else:
+        run.finish()
     return url
