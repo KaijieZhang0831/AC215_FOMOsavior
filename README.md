@@ -21,13 +21,14 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
   [`/health`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/health). It scales to zero when idle, so the first
   request after a while takes 10–30 s.
-- **Gemini access (status on 2026-11-24).** Google restricted Gemini access for the team's cloud project on
+- **Gemini access (status on 2026-11-30).** Google restricted Gemini access for the team's cloud project on
   2026-11-21, shortly after the retrieval evaluation of that day
   ([note](benchmark/evaluation/retrieval_ms4.md#end-to-end-85-test-questions)): every model call returned `403`
-  and the deployed app could not answer. **Access was restored on 2026-11-24.** Google has not confirmed what
-  triggered the restriction, so its cause is unknown. Live answers from the deployed app have not been checked
-  again since the restoration. The local demo and the automated tests use a fake LLM, so they pass with or without
-  Gemini access and say nothing about it.
+  and the deployed app could not answer. Access was reported restored on 2026-11-24, but **a manual test of the
+  live Cloud Run app on 2026-11-30 returned a policy-related `403 PERMISSION_DENIED`**, so the deployed app may
+  not answer today. The cause remains unconfirmed: Google has not said what triggers the restrictions
+  ([known limitations](#milestone-4-known-limitations)). The local demo and the automated tests use a fake LLM,
+  so they pass with or without Gemini access and say nothing about it.
 - Training runs tracked in W&B (project `fomosavior`), pipeline runs, tuning results and scores:
   [Milestone 3 runs](#milestone-3-runs-evidence-and-results)
 - The deployed service answering a request (curl and the web app): [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3)
@@ -35,18 +36,302 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
 
 ## Milestone 4: what was added and where it is
 
-Milestone 4 connects the components into one application that starts with one command and is tested
-automatically. Deployment to Cloud Run is still done by hand; continuous deployment is planned for Milestone 5.
+Milestones 2 and 3 built the parts of FOMOsavior: the data pipeline, the vector index, the agent and its API, the
+web page, fine-tuning on Vertex AI, and the Cloud Run deployment with its monitoring. Milestone 4 connects those
+parts into one application, documents its design, starts it with one command and tests it automatically.
 
-| Topic | Where it is |
+- **Frontend and backend integrated.** The React page calls `POST /ask` on the FastAPI agent, and browser tests
+  drive the page against the running containers.
+- **Retrieval connected to the agent.** The retrieval service `rag-api` is part of the default local stack, and
+  the Cloud Run agent was configured for hybrid retrieval (keyword plus vector search) on 2026-11-21.
+- **Application design documented.** [`docs/design.md`](docs/design.md): UI mock-ups and user flows, solution and
+  technical architecture, data flow, sequence diagrams and the API contract.
+- **One-command start in Docker.** `./scripts/run_all.sh --demo` needs only Docker and no credentials;
+  `./scripts/run_all.sh` runs the whole pipeline and the stack.
+- **Continuous integration.** One GitHub Actions workflow lints, tests, builds every image and runs two
+  end-to-end jobs on every pull request and every push to the milestone branches. It does not deploy.
+- **Unit, integration and end-to-end tests.** 469 Python tests in four suites, 21 frontend tests, 6 browser tests
+  and a retrieval check of 5 steps. None of them needs credentials or a real model.
+- **Coverage above the required 50%.** Line coverage is 95.29% for the API and backend (`src/agent`) and between
+  92.53% and 96.18% for the other three Python suites.
+- **Safer evaluation.** A benchmark run now stops at the first `403` from the model instead of sending the rest
+  of its questions ([Evaluation safety](#evaluation-safety-a-refused-model-stops-the-run)).
+
+Deployment to Cloud Run is still started by hand; continuous deployment is planned for Milestone 5.
+
+In this section: [the web application](#the-working-web-application) ·
+[architecture](#application-architecture-milestone-4) · [one-command demo](#one-command-local-demo) ·
+[CI and tests](#ci-and-automated-testing) · [deliverables](#milestone-4-deliverables-item-by-item) ·
+[known limitations](#milestone-4-known-limitations)
+
+### The working web application
+
+FOMOsavior is one web page in front of an agent API. A question goes through these steps:
+
+1. The user types a question into the page and presses **Ask**.
+2. The React page sends it to the FastAPI agent as `POST /ask`.
+3. The agent retrieves the documents closest to the question (READMEs, release notes, Hacker News threads) and
+   gets the numbers from the structured metrics in a DuckDB file, with SQL that a guard checks and that runs
+   read-only.
+4. Gemini (`gemini-3.8-flash` on Vertex AI) makes the model calls: it plans the query and writes that SQL, and
+   it writes the answer from the result rows and the retrieved text. In the local demo a fake LLM takes its
+   place.
+5. The page shows the answer and, where they apply, the result table, the SQL, the metric definition, the data
+   window and links to the sources. A vague question gets one clarifying question, and a question the data
+   cannot answer gets a refusal.
+
+| Deployed on Cloud Run | Address |
 |---|---|
-| Application design document | [`docs/design.md`](docs/design.md): UI and user flows, [solution architecture](docs/design.md#3-solution-architecture), [technical architecture](docs/design.md#4-technical-architecture), [data flow](docs/design.md#5-data-flow), [sequence diagrams](docs/design.md#6-sequence-diagrams), [API contract](docs/design.md#7-api-contract), [code organization](docs/design.md#8-code-organization) |
-| Frontend and API working together | the React page ([`src/frontend`](src/frontend/README.md)) calls `POST /ask` on the FastAPI service ([`src/agent/agent/api.py`](src/agent/agent/api.py)); browser tests drive the page against the running containers |
-| Retrieval connected | `rag-api` is part of the default local stack and `agent-api` waits for it; the Cloud Run agent is configured for hybrid retrieval; measured in [`benchmark/evaluation/retrieval_ms4.md`](benchmark/evaluation/retrieval_ms4.md) |
-| One-command local run, no credentials | `./scripts/run_all.sh --demo` ([Demo mode](#demo-mode-one-command-no-credentials)) |
-| Automated tests and coverage | four Python suites, the frontend's unit tests and two end-to-end checks; coverage is at least 92% in every Python suite, against the required 50% ([Tests](#tests)) |
-| Continuous integration | [`.github/workflows/test.yml`](.github/workflows/test.yml): the workflow from Milestone 2 (tests, a check of the Compose definition) now also lints, enforces 50% coverage, builds every image, tests the frontend and runs two end-to-end jobs; it does not deploy ([Tests](#tests)) |
-| Known limitations and next steps | [`docs/design.md`](docs/design.md#known-limitations) |
+| Web app (`fomo-frontend`) | https://fomo-frontend-ob5msenqia-ue.a.run.app |
+| Agent API (`fomo-agent-api`) | https://fomo-agent-api-ob5msenqia-ue.a.run.app, interactive docs at [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs) |
+| Retrieval API (`fomo-rag-api`, added in Milestone 4) | https://fomo-rag-api-ob5msenqia-ue.a.run.app |
+
+**The deployed app may not answer today.** Its answers depend on Gemini access for the team's cloud project,
+which Google has restricted more than once. On 2026-11-30 a manual test of the deployed app returned
+`403 PERMISSION_DENIED` ([known limitations](#milestone-4-known-limitations)). The screenshot below is therefore
+evidence that the deployment worked on 2026-11-21, not of its state today.
+
+<p align="center"><img src="docs/ms4_evidence/app_hybrid_answer.png" alt="The deployed web app answering from retrieved release notes with Gemini, 2026-11-21" width="760"><br>
+<b>Cloud Run deployment, Gemini and hybrid retrieval: historical evidence from 2026-11-21</b></p>
+
+In this screenshot the deployed web app answers "What changed in recent ollama releases?" with `gemini-3.8-flash`
+in 14.5 seconds. The answer is written from three retrieved ollama release notes, which the page links under
+Sources. The screenshot was added with the commit that records the retrieval service being connected to the
+deployed agent (`764994a`); it is cropped to the question, the answer and the evidence panel.
+
+<table>
+<tr>
+<td width="50%"><img src="docs/ms4_evidence/demo_answer.png" alt="Local demo with the fake LLM and synthetic data: an answer with its result table"></td>
+<td width="50%"><img src="docs/ms4_evidence/demo_sources.png" alt="Local demo with the fake LLM and synthetic data: an answer from a README, with its source"></td>
+</tr>
+<tr>
+<td align="center"><b>Local Demo — Fake LLM / Synthetic Data.</b> An answer with its result table; the evidence panel shows the definition, the data window and the latency</td>
+<td align="center"><b>Local Demo — Fake LLM / Synthetic Data.</b> "What is uv?" answered from a sample README, with its source linked</td>
+</tr>
+</table>
+
+The two screenshots above are the credential-free demo ([below](#one-command-local-demo)), not the deployment.
+The model is the offline fake LLM (its answers start with `[fake LLM]`, and the latency line reads `fake`) and
+the data is synthetic. They show the page, the API, the SQL guard, the database and the source display working
+together. They are not evidence of answer quality: the fake LLM runs one fixed query, the five repositories with
+the most stars in total, for every metrics question. The table on the left is therefore not a ranking of Rust
+databases by stars gained, and it even lists a Python packaging project. Both images are cropped to the page:
+only empty page background was cut, and the full screenshots are in
+[`docs/ms4_evidence/original/`](docs/ms4_evidence/original/).
+
+### Application architecture (Milestone 4)
+
+The diagram is the current solution architecture, the same as Figure 5 of
+[`docs/design.md`](docs/design.md#solution-architecture-diagram). Two halves meet in three data files.
+
+- **Online, for every question (blue).** The browser loads the React page from `frontend` and sends `POST /ask`
+  to `agent-api` (FastAPI). The agent retrieves text through `rag-api` (FastAPI over a Chroma store), runs
+  guarded SQL on the DuckDB metrics database and calls Gemini.
+- **Offline, in batches (grey).** The corpus pipeline collects GitHub and Hacker News data every day and writes
+  the cleaned documents and the metrics database. `rag index` embeds the documents into the Chroma store.
+- Yellow: the data files that connect the two halves. Purple: services outside the repository. A dashed arrow
+  is a path that only some configurations use.
+
+```mermaid
+flowchart LR
+    classDef runtime fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef store fill:#fde68a,stroke:#d97706,color:#111827
+    classDef offline fill:#e5e7eb,stroke:#6b7280,color:#111827
+    classDef external fill:#ede9fe,stroke:#7c3aed,color:#111827
+    classDef person fill:#d1fae5,stroke:#059669,color:#111827
+
+    U(["User's browser<br/>runs the React page"]):::person
+
+    subgraph RUNTIME ["Runtime: containers that serve a question"]
+        FE["frontend<br/>nginx with the built page<br/>host port 3000"]:::runtime
+        subgraph API ["agent-api: FastAPI, port 8000"]
+            WF["agent workflow<br/>retrieve, plan,<br/>guarded SQL, answer,<br/>session memory"]:::runtime
+            RET["retriever, set by FOMO_RETRIEVER<br/>http: vector search<br/>hybrid: keyword + vector, merged by rank<br/>corpus: keyword search<br/>fake: sample chunks"]:::runtime
+        end
+        RAG["rag-api: FastAPI, port 8001<br/>Chroma store + MiniLM embeddings"]:::runtime
+    end
+
+    subgraph SRC ["External services: data sources"]
+        GH["GitHub API"]:::external
+        HN["Hacker News APIs"]:::external
+    end
+
+    subgraph OFFLINE ["Offline data preparation: batch"]
+        CORPUS["corpus pipeline, daily on the VM<br/>select, ingest, process,<br/>publish, verify"]:::offline
+        IDX["rag index, on request<br/>chunk, embed, store"]:::offline
+    end
+
+    subgraph FILES ["Data files, under data/"]
+        DB[("fomo.duckdb<br/>metrics tables and views,<br/>opened read-only")]:::store
+        VDB[("vector_db<br/>Chroma collection<br/>fomo_docs")]:::store
+        DOCS[("docs.jsonl<br/>cleaned documents")]:::store
+    end
+
+    subgraph GCP ["External services: Google Cloud"]
+        GEM["Gemini 3.8 Flash<br/>on Vertex AI"]:::external
+        GCS[("GCS bucket<br/>copies for Cloud Run:<br/>published data,<br/>index archives")]:::external
+    end
+
+    U -- "loads the page" --> FE
+    U -- "POST /ask" --> WF
+    WF --> RET
+    WF -- "plan and answer prompts" --> GEM
+    WF -- "guarded read-only SQL" --> DB
+    RET -- "POST /retrieve" --> RAG
+    RAG -- "vector search" --> VDB
+    RET -. "keyword search:<br/>hybrid and corpus" .-> DOCS
+    GH -- "repositories, texts" --> CORPUS
+    HN -- "stories" --> CORPUS
+    CORPUS -- "exports" --> DB
+    CORPUS -- "publishes" --> DOCS
+    CORPUS -- "docs.jsonl" --> IDX
+    IDX -- "writes" --> VDB
+    FILES -.-> GCS
+```
+
+While it answers, the agent never calls GitHub or Hacker News: it reads what the batch half prepared. The design
+document has the rest: the [solution architecture](docs/design.md#3-solution-architecture) with the
+[three ways the stack runs](docs/design.md#three-run-modes), the
+[technical architecture](docs/design.md#4-technical-architecture) with the
+[Cloud Run deployment view](docs/design.md#cloud-run-deployment-view), the [data flow](docs/design.md#5-data-flow),
+two [sequence diagrams](docs/design.md#6-sequence-diagrams) and the [API contract](docs/design.md#7-api-contract).
+
+### One-command local demo
+
+The demo needs only Docker: no `.env`, no GitHub token, no Gemini or Google Cloud credentials.
+
+Bash (Linux, macOS, Git Bash on Windows):
+
+```bash
+./scripts/run_all.sh --demo
+```
+
+Windows PowerShell:
+
+```powershell
+.\scripts\run_all.ps1 -Demo
+```
+
+| Address | What is there |
+|---|---|
+| http://localhost:3000 | the React page |
+| http://localhost:8000/docs | FastAPI's Swagger UI for the agent API: `POST /ask`, `GET /health`, `DELETE /sessions/{id}` |
+
+- **What runs.** `agent-api` and `frontend` from [`docker-compose.demo.yml`](docker-compose.demo.yml), the same
+  stack that CI starts for the browser tests.
+- **Data.** A synthetic DuckDB metrics database (7 repositories, 197 days ending 2026-10-14), built inside the
+  container at every start, so the numbers are the same on every machine.
+- **Model and retrieval.** The offline fake LLM and a demo retriever over 10 sample chunks packaged with the
+  agent. Gemini and vector search take no part.
+- **What to try.** The four example questions under the question box show an answer with its SQL and result
+  table, a clarifying question (reply "GitHub stars" and it answers), an answer from a sample document with its
+  source, and a refusal. Each one is a real `POST /ask` from the browser to the API.
+
+<p align="center"><img src="docs/ms4_evidence/demo_api.png" alt="Local demo with the fake LLM and synthetic data: Swagger UI, POST /ask returns HTTP 200 and an AgentResponse" width="640"><br>
+<b>Local Demo — Fake LLM / Synthetic Data.</b> Swagger UI at <code>localhost:8000/docs</code>: <code>POST /ask</code> with
+"What is uv?" returns HTTP 200 and the <code>AgentResponse</code> JSON (2026-11-30, 20:43 US Eastern)</p>
+
+Stop the demo with `./scripts/run_all.sh --demo-down` (PowerShell: `.\scripts\run_all.ps1 -DemoDown`). The default
+stack with real data, sample mode, ports and clean-up are described in [Run it](#run-it-one-command) and
+[Demo mode](#demo-mode-one-command-no-credentials).
+
+### CI and automated testing
+
+<p align="center"><img src="docs/ms4_evidence/ci_success.png" alt="GitHub Actions run #90 on commit 2b82228: all nine jobs passed" width="760"><br>
+<b>GitHub Actions, workflow <code>tests</code>, run #90 on commit <code>2b82228</code> (push to <code>milestone4</code>): 9 of 9 jobs passed in 2 min 29 s</b></p>
+
+The image is the left half of the run's page. The right half, which is empty apart from the search box and the
+page's buttons, is cut; the full screenshot is
+[`original/ci_success.png`](docs/ms4_evidence/original/ci_success.png).
+
+| Component | Tests | Line coverage |
+|---|---:|---:|
+| Agent / API ([`src/agent`](src/agent/tests/)) | 289 | 95.29% |
+| RAG ([`src/rag`](src/rag/tests/)) | 74 | 96.18% |
+| Corpus ([`src/corpus`](src/corpus/tests/)) | 57 | 95.15% |
+| Training ([`src/training`](src/training/tests/)) | 49 | 92.53% |
+| Frontend, Vitest ([`src/frontend/src/test`](src/frontend/src/test/)) | 21 | not measured |
+| Browser end to end, Playwright ([`app.spec.js`](src/frontend/e2e/app.spec.js)) | 6 | n/a |
+| Retrieval end to end ([`scripts/e2e_local.sh`](scripts/e2e_local.sh)) | 5 checks | n/a |
+
+The screenshot and the table are two different kinds of evidence:
+
+- **GitHub Actions (the screenshot).** Every job of run #90 passed on GitHub's Linux runners: lint, the four
+  Python suites, the image builds, the frontend tests and both end-to-end jobs. A Python suite passes only when
+  its line coverage is at least 50%.
+- **Local measurement (the table).** The four Python rows were measured on 2026-11-30 at the same commit, on
+  Windows, with the commands CI runs (Python 3.12 for `agent` and `training`, 3.14 for `rag` and `corpus`). CI
+  writes its own coverage table to each job summary; those figures are not copied here. The last three rows count
+  the tests in the linked files, which ran in the `frontend`, `e2e` and `e2e-retrieval` jobs of run #90.
+
+How the workflow ([`.github/workflows/test.yml`](.github/workflows/test.yml)) works:
+
+- It has existed since Milestone 2, with a test job and a check of the Compose definition. Milestone 4 added
+  lint, the coverage gate, the image builds, the frontend job and the two end-to-end jobs.
+- It runs on every pull request and on every push to `main` and the milestone branches.
+- It has six jobs that do not depend on each other. `test` is a matrix over `corpus`, `rag`, `agent` and
+  `training`, which gives the nine job runs of the screenshot. A failure in one component does not hide the
+  result of another.
+- Each Python suite fails under 50% line coverage (`--cov-fail-under=50`).
+- `compose` validates the Docker Compose definition and builds every image.
+- `frontend` runs ESLint, the Vitest tests and the production build. `e2e` starts the demo stack and runs the
+  Playwright tests in Chromium. `e2e-retrieval` runs `scripts/e2e_local.sh` on the default stack.
+- **It does not deploy.** The workflow has no deployment step and uses no secrets; deployment to Cloud Run is
+  started by hand. Continuous deployment is not implemented.
+- **It has no path filters.** Every job runs on every change, including a change to documentation only. Why a
+  simple filter by folder would not be safe is explained in
+  [`docs/design.md`](docs/design.md#continuous-integration).
+
+Test levels, tools and the commands to run each suite yourself are in [Tests](#tests).
+
+### Milestone 4 deliverables, item by item
+
+| Deliverable | Where it is |
+|---|---|
+| 1. Complete application design document | [`docs/design.md`](docs/design.md): 11 sections and 9 figures, written from the code on the `milestone4` branch; [code organization](docs/design.md#8-code-organization) |
+| 2. Solution architecture | [`design.md` section 3](docs/design.md#3-solution-architecture): Figure 5 (also [above](#application-architecture-milestone-4)); process, execution and state; what each component is responsible for; the three ways the stack runs |
+| 3. Technical architecture | [`design.md` section 4](docs/design.md#4-technical-architecture): technology choices and the reason for each, the Google Cloud components in use, Figure 6 (the Cloud Run deployment view), the contracts between components |
+| 4. Data flow | [`design.md` section 5](docs/design.md#5-data-flow): Figure 7 (sources, ingestion, preprocessing, storage, index, online inference), the stages with their code, how each store is written and queried |
+| 5. Sequence diagrams | [`design.md` section 6](docs/design.md#6-sequence-diagrams): Figure 8 (one question from the page to the answer, with the error paths) and Figure 9 (clarification and a new chat) |
+| 6. API contract | [`design.md` section 7](docs/design.md#7-api-contract): endpoints, request and response fields, error behaviour and examples for the agent API and the retrieval API; the models in [`contracts.py`](src/agent/agent/contracts.py) and [`rag/api.py`](src/rag/rag/api.py); the live schema at `/docs` ([screenshot](docs/ms4_evidence/demo_api.png)) |
+| 7. UI mock-ups and user flow | [`design.md` section 2](docs/design.md#2-ui-design-and-user-flows): three mock-ups ([`frontend1.png`](slides_n_screenshots/frontend/frontend1.png), [`frontend2.png`](slides_n_screenshots/frontend/frontend2.png), [`frontend3.png`](slides_n_screenshots/frontend/frontend3.png); as one page in [`mockup.html`](slides_n_screenshots/mockup.html)), the running page, the page layout, five user flows, the page states, and what is not built |
+| 8. Frontend and backend integration | the React page ([`api.js`](src/frontend/src/api.js)) calls `POST /ask` on the FastAPI service ([`api.py`](src/agent/agent/api.py)); six browser tests drive the page against the running containers ([`app.spec.js`](src/frontend/e2e/app.spec.js), CI job `e2e`); screenshots in [The working web application](#the-working-web-application) |
+| 9. Retrieval integration | `rag-api` is in the default stack and `agent-api` waits for it ([`docker-compose.yml`](docker-compose.yml)); the agent's retrievers, including hybrid, are in [`retrieval.py`](src/agent/agent/retrieval.py); tested by [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`test_hybrid.py`](src/agent/tests/test_hybrid.py) and [`scripts/e2e_local.sh`](scripts/e2e_local.sh) (CI job `e2e-retrieval`); measured in [`retrieval_ms4.md`](benchmark/evaluation/retrieval_ms4.md): on 131 questions, Hit@5 is 0.176 with keyword search and 0.672 with hybrid retrieval; screenshots from Cloud Run: [the retrieval service answering `curl`](docs/ms4_evidence/rag_cloudrun_curl.png) (with an earlier index of 7,981 chunks) and [the web app answering from release notes](docs/ms4_evidence/app_hybrid_answer.png) (2026-11-21) |
+| 10. One-command start | [`scripts/run_all.sh`](scripts/run_all.sh) and [`scripts/run_all.ps1`](scripts/run_all.ps1): `--demo` / `-Demo`, sample mode and the full run ([Run it](#run-it-one-command)); both scripts are tested against a stand-in `docker` in [`test_demo.py`](src/agent/tests/test_demo.py) and [`test_startup.py`](src/agent/tests/test_startup.py) |
+| 11. Docker Compose configuration | [`docker-compose.yml`](docker-compose.yml) (the default stack, with health checks), [`docker-compose.demo.yml`](docker-compose.demo.yml) (the demo), one `Dockerfile` per service under `src/`; CI job `compose` validates the definition and builds every image ([`design.md`, Docker configuration](docs/design.md#docker-configuration)) |
+| 12. CI workflow | [`.github/workflows/test.yml`](.github/workflows/test.yml): six jobs, nine job runs; run #90 on `2b82228` passed ([screenshot](docs/ms4_evidence/ci_success.png)) |
+| 13. Unit tests | for example the SQL guard and result matching ([`test_agent.py`](src/agent/tests/test_agent.py)), rank fusion ([`test_hybrid.py`](src/agent/tests/test_hybrid.py)), the content filter ([`test_content_filter.py`](src/agent/tests/test_content_filter.py)), chunking ([`test_chunker.py`](src/rag/tests/test_chunker.py)), each React component ([`components.test.jsx`](src/frontend/src/test/components.test.jsx)) |
+| 14. Integration tests | the agent workflow with a scripted model and a real DuckDB file ([`test_workflow.py`](src/agent/tests/test_workflow.py)); both HTTP APIs through FastAPI's test client ([agent](src/agent/tests/test_api.py), [rag](src/rag/tests/test_api.py)); the corpus pipeline against a fake GitHub and Hacker News ([`test_corpus.py`](src/corpus/tests/test_corpus.py)); the agent's retrievers against the retrieval service ([`test_agent_contract.py`](src/rag/tests/test_agent_contract.py)); the page with a faked network ([`App.test.jsx`](src/frontend/src/test/App.test.jsx)) |
+| 15. Browser and system end-to-end tests | six Playwright tests against the running demo stack ([`app.spec.js`](src/frontend/e2e/app.spec.js)) and five checks of the default stack with the retrieval service ([`scripts/e2e_local.sh`](scripts/e2e_local.sh)); both run in CI |
+| 16. Backend test coverage above 50% | 95.29% for the API and backend (`src/agent`), 92.53% to 96.18% for the other Python suites, measured locally ([table](#ci-and-automated-testing)); CI fails a suite under 50% |
+| 17. README and reproducibility instructions | this section; [Run it](#run-it-one-command) and [Demo mode](#demo-mode-one-command-no-credentials) for start-up; [Tests](#tests) for the commands of every suite; [`design.md` section 9](docs/design.md#9-local-startup-and-deployment-readiness) for local start-up and deployment readiness |
+
+### Milestone 4 known limitations
+
+1. **The credential-free demo is a simulation.** It uses a fake LLM, a demo retriever over sample chunks and a
+   synthetic database. It shows that the parts work together and says nothing about answer quality. The
+   automated tests use the same kind of fakes, so a green CI run is no evidence of Gemini access either.
+2. **Gemini access has been inconsistent.** Google restricted Gemini access for the team's cloud project on
+   2026-11-06 and again on 2026-11-21, and for a second project during a pipeline run on 2026-11-11
+   ([Run 1](#run-1-2026-11-11-project-fomo-ivy)). During a restriction every model call returns `403`, and the
+   app replies to each question with an error.
+3. **The deployed app was refused again on 2026-11-30.** Access was reported restored on 2026-11-24, but a manual
+   test of the deployed Cloud Run app on 2026-11-30 returned `403 PERMISSION_DENIED` with Google's terms-of-use
+   policy message. This README does not claim that the deployed app can answer today.
+4. **The cause is not confirmed.** Google has not said what triggered the restrictions. The content filter keeps
+   some scraped text out of the prompts, but nothing shows that this text was the cause, and the filter does not
+   guarantee that access stays open.
+5. **The evaluation circuit breaker limits the damage; it does not prevent it.** It stops a benchmark run at the
+   first `403`, so a restricted project is not sent the rest of the questions
+   ([Evaluation safety](#evaluation-safety-a-refused-model-stops-the-run)). It does not prevent the restriction
+   itself, and it does not cover the production `POST /ask` route, which also has no authentication and no rate
+   limit.
+6. **Continuous deployment is future work.** Deployment to Cloud Run is started by hand with scripts. CI tests and
+   builds and does not deploy.
+
+The full list, written on 2026-11-24 and so before the test of 2026-11-30, is in
+[`docs/design.md`](docs/design.md#known-limitations), with the planned next steps under
+[Future work](docs/design.md#future-work).
 
 ## What changed since Milestone 2
 
