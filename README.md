@@ -746,7 +746,10 @@ through indirect signals.
   model on the same test split in the same run. The tuned model replaces the deployed answer step only if it
   beats the deployed setup there; the switch is one setting on the running service
   (`gcloud run services update fomo-agent-api --region us-east1 --update-env-vars LLM_ANSWER_MODEL=<endpoint>,GCP_ANSWER_LOCATION=us`),
-  and removing it switches back.
+  and removing it switches back. "Beats" is a bar fixed before the result is seen: better rubric coverage with a
+  95% CI above 0, behaviour no more than 5 points worse, no more red flags, under 5% failed items, in at least
+  two runs ([`benchmark/evaluation/promotion_gate.md`](benchmark/evaluation/promotion_gate.md),
+  `python -m training.gate`). Neither run so far clears it, so the deployed answer model stays.
 - **Online signals.** The request logs (layer 3) record the behaviour of every answer and the number of SQL
   attempts. A rise in errors, refusals or SQL retries after a data or model change is the signal to rerun the
   benchmark.
