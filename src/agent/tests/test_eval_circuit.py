@@ -88,9 +88,9 @@ def test_a_run_without_provider_errors_scores_every_question_as_before(con):
     m = Model()
     report = run(m, con, n=2)
     assert m.calls == Q1 + [("plan", 2), ("answer", 2), ("judge", 2)]
-    # the report of earlier versions, plus two keys that say the run was complete
+    # the report of earlier versions, plus two keys that say the run was complete and the over-refusal rate
     assert set(report) == {"agent", "run_at", "benchmark", "scoring", "per_category", "items", "skipped",
-                           "lenient", "rubric", "model_calls", "stopped"}
+                           "lenient", "rubric", "model_calls", "stopped", "over_refusal"}
     assert report["stopped"] is None
     assert report["model_calls"] == {"sent": 6, "succeeded": 6, "failed": {}, "blocked": 0}
     assert report["per_category"] == {"c": {"correct": 2}} and report["lenient"] == {"correct": 2}

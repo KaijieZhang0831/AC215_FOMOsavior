@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from agent.contracts import AgentResponse
-from agent.evaluate import evaluate, fill_expected
+from agent.evaluate import evaluate, fill_expected, over_refusal
 from agent.llm import get_llm
 from agent.memory import SessionMemory, Turn
 from agent.retrieval import FakeRetriever, HttpRetriever
@@ -64,6 +64,53 @@ def test_answer_from_retrieved_context_without_sql(con):
     assert [c.id for c in r.sources] == ["readme:astral-sh/uv"]
     assert "readme:astral-sh/uv" in r.trace.retrieved_ids
     assert "[readme:astral-sh/uv]" in llm.prompts[0]  # context reached the plan prompt
+
+
+def test_plan_prompt_answers_from_documents_before_refusing(con):
+    llm = ScriptedLLM(plan("refuse", message="no data"), plan("refuse", message="no data"))
+    run("Did SurrealDB change its license?", con, llm=llm, retriever=FakeRetriever(), today=TODAY)
+    prompt = llm.prompts[0]
+    assert "what a release changed" in prompt and "release notes or a README" in prompt
+    assert "only when neither a SQL query over the views nor the retrieved context" in prompt
+    assert 'use "partial", not "refuse"' in prompt
+    assert 'closer thing the views can show, that is not a refusal: answer it as "partial"' in prompt
+    assert 'When the data has a standard definition for what is asked, answer\n  with it ("answer", not "partial")' in prompt
+
+
+def test_a_refusal_with_the_named_project_in_context_is_asked_once_more(con):
+    llm = ScriptedLLM(plan("refuse", message="licenses are not tracked"),
+                      plan("partial", message="no license history", context_ids=["readme:surrealdb/surrealdb"]),
+                      {"answer": "From the README: ..."})
+    r = run("Did SurrealDB change its license?", con, llm=llm, retriever=FakeRetriever(), today=TODAY)
+    assert r.behavior == "partial" and r.error is None and r.answer == "From the README: ..."
+    assert [c.id for c in r.sources] == ["readme:surrealdb/surrealdb"]
+    assert r.trace.llm_calls == 3 and "recheck" in r.trace.steps_ms
+    assert 'You chose "refuse"' in llm.prompts[1] and "documents of the project(s)" in llm.prompts[1]
+    assert "readme:surrealdb/surrealdb" in llm.prompts[1].split("You chose")[1]
+    assert "licenses are not tracked" in llm.prompts[1]   # its previous reason
+
+
+def test_a_failed_recheck_keeps_the_refusal(con):
+    llm = ScriptedLLM(plan("refuse", message="licenses are not tracked"), "not json")
+    r = run("Did SurrealDB change its license?", con, llm=llm, retriever=FakeRetriever(), today=TODAY)
+    assert r.behavior == "refuse" and r.answer == "licenses are not tracked" and r.error is None
+
+
+def test_a_refusal_without_the_named_project_in_context_stands(con):
+    llm = ScriptedLLM(plan("refuse", message="a prediction"))
+    r = run("Which project will be hot next year?", con, llm=llm, retriever=FakeRetriever(), today=TODAY)
+    assert r.behavior == "refuse" and r.trace.llm_calls == 1
+
+
+def test_partial_answer_from_retrieved_context_without_sql(con):
+    llm = ScriptedLLM(plan("partial", message="the data has no license history",
+                           context_ids=["readme:surrealdb/surrealdb"]),
+                      {"answer": "The README describes SurrealDB; its license history is not in the data."})
+    r = run("Is SurrealDB still under the BSL?", con, llm=llm, retriever=FakeRetriever(), today=TODAY)
+    assert r.behavior == "partial" and r.error is None and r.table is None and r.sql == ""
+    assert [c.id for c in r.sources] == ["readme:surrealdb/surrealdb"]
+    assert "[readme:surrealdb/surrealdb]" in llm.prompts[1]  # the answer step sees the cited document
+    assert "the data has no license history" in llm.prompts[1]  # and what the answer cannot tell
 
 
 @pytest.mark.parametrize("behavior", ["clarify", "refuse"])
@@ -228,6 +275,14 @@ def test_workflow_agent_scores_100_with_an_oracle_llm(con, bench):
     report = evaluate(bench, con, agent="workflow", llm=oracle)
     wrong = [i for i in report["items"] if i["result"] != "correct"]
     assert not wrong, wrong
+    assert report["over_refusal"]["refused"] == 0 and report["over_refusal"]["answerable"] > 0
+
+
+def test_over_refusal_counts_refused_answerable_questions():
+    items = [{"id": "a", "expected": "answer", "got": "refuse"}, {"id": "b", "expected": "partial", "got": "partial"},
+             {"id": "c", "expected": "refuse", "got": "refuse"}, {"id": "d", "expected": "answer", "got": "error"}]
+    assert over_refusal(items) == {"answerable": 2, "refused": 1, "rate": 0.5, "ids": ["a"]}
+    assert over_refusal([])["rate"] is None
 
 
 # ---------- latency breakdown ----------

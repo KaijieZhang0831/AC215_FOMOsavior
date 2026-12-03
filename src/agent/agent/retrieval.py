@@ -14,6 +14,8 @@ FOMO_RETRIEVER:
                   package: `uv run --project src/agent --with-editable src/rag ...`
   http            a RAG service at FOMO_RETRIEVER_URL:
                     POST {url}/retrieve  {"query": "...", "k": 5}  ->  {"chunks": [Chunk, ...]}
+                  a question that names a tracked repository is also asked with the service's
+                  repo_name filter, and a release of a version it names comes first (HttpRetriever)
   hybrid          corpus and http together (HybridRetriever): both run for every question and their
                   rankings are merged, so exact names and versions (keyword) and paraphrases (vector)
                   both find their document. If the RAG service fails, the keyword results are used alone.
@@ -34,7 +36,7 @@ import threading
 import urllib.request
 from importlib import resources
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 from .contracts import Chunk
 
@@ -83,6 +85,8 @@ def to_chunk(d: dict) -> Chunk:
         name = fields["title"] or fields["repo"] or file
         fields["title"] = f"{name} > {section}" if section else name
         fields["metadata"].update(section=section, distance=dist)
+        if d.get("chunk_index") is not None:
+            fields["metadata"]["chunk_index"] = d["chunk_index"]
         # one document has many chunks, so the id comes from the content even when doc_id is known
         digest = hashlib.sha1(f"{file}|{section}|{d['text']}".encode()).hexdigest()[:12]
         cid = d.get("id") or d.get("chunk_id") or f"{d.get('doc_id') or 'rag'}:{digest}"
@@ -179,20 +183,172 @@ class RagRetriever:
 
 
 class HttpRetriever:
-    """Client for a RAG service. Accepts {"chunks": [...]}, {"results": [...]} or a bare list."""
+    """Client for a RAG service. Accepts {"chunks": [...]}, {"results": [...]} or a bare list.
+
+    With `repos` (a function returning the tracked repositories' names), a question that names a tracked
+    repository is asked twice: as it is, and restricted to those repositories (the service's repo_name
+    filter). The two rankings are merged per document by reciprocal rank fusion, and a release whose
+    version the question names ("Polars 2.0", "Gitea 28.x") comes first. On the 131 benchmark questions
+    that name their evidence documents (`agent retrieval-eval`, 2026-12-01) this raised Hit@5 from 0.649 to
+    0.756 and MRR from 0.541 to 0.610, and lost no question.
+
+    A document is returned as one chunk, except two kinds that get up to `max_parts` chunks joined:
+    - a release of the version the question names also brings its "Breaking changes" section and its
+      start (chunk 0, where release notes put the highlights), when the filtered search found them;
+    - for a question about licences, each named repository's README passage closest to "license" is
+      searched (filtered to that repository's README) and added to that README.
+    """
     name = "http"
 
-    def __init__(self, url: str, timeout: float = 10):
-        self.url, self.timeout = url.rstrip("/"), timeout
+    def __init__(self, url: str, timeout: float = 10, repos: Callable[[], list[str]] | None = None,
+                 pool: int = 20, repo_pool: int = 50, rrf_k: int = 60, max_parts: int = 3):
+        self.url, self.timeout, self.repos = url.rstrip("/"), timeout, repos
+        self.pool, self.repo_pool, self.rrf_k = pool, repo_pool, rrf_k   # the service allows k <= 50
+        self.max_parts = max_parts
 
-    def retrieve(self, query: str, k: int = 5) -> list[Chunk]:
+    def _post(self, query: str, k: int, repo_name: list[str] | None = None,
+              doc_type: str | None = None) -> list[Chunk]:
+        payload: dict = {"query": query, "k": k}
+        if repo_name:
+            payload["repo_name"] = repo_name
+        if doc_type:
+            payload["doc_type"] = doc_type
         req = urllib.request.Request(
-            f"{self.url}/retrieve", data=json.dumps({"query": query, "k": k}).encode(),
+            f"{self.url}/retrieve", data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             body = json.load(r)
         items = body if isinstance(body, list) else (body.get("chunks") or body.get("results") or [])
         return [to_chunk(c) for c in items]
+
+    def _named(self, query: str) -> list[str]:
+        if self.repos is None:
+            return []
+        try:
+            return named_repos(query, self.repos())
+        except Exception as e:   # no repository list yet: plain retrieval
+            log.warning("repository names unavailable: %s: %s", type(e).__name__, e)
+            return []
+
+    def retrieve(self, query: str, k: int = 5) -> list[Chunk]:
+        names = self._named(query)
+        if not names:
+            return self._post(query, k)
+        plain = self._post(query, max(k, self.pool))
+        only = self._post(query, self.repo_pool, names)
+        versions = question_versions(query)
+        scores: dict[str, float] = {}
+        found: dict[str, list[Chunk]] = {}      # every chunk seen per document, best ranked first
+        for hits in (plain, only):
+            ranked: list[str] = []
+            for chunk in hits:
+                doc = document_id(chunk)
+                if chunk.id not in {c.id for c in found.get(doc, [])}:
+                    found.setdefault(doc, []).append(chunk)
+                if doc in ranked:
+                    continue
+                ranked.append(doc)
+                scores[doc] = scores.get(doc, 0.0) + 1 / (self.rrf_k + len(ranked))
+        parts = {doc: chunks[:1] for doc, chunks in found.items()}
+        for doc in scores:
+            release = release_version(doc)
+            if release and any(same_line(release, v) for v in versions):
+                scores[doc] += 1.0   # more than any fused score (at most 2 / (rrf_k + 1))
+                parts[doc] += [c for c in found[doc][1:] if _release_highlight(c)]
+        if _LICENSE.search(query):
+            for repo in names:
+                try:
+                    found_licence = self._post(LICENSE_QUERY, 1, [repo], doc_type="readme")
+                except Exception as e:   # an extra search: its failure leaves the results as they are
+                    log.warning("licence search failed for %s: %s: %s", repo, type(e).__name__, e)
+                    continue
+                for chunk in found_licence:
+                    doc = document_id(chunk)
+                    scores[doc] = scores.get(doc, 0.0) + 0.5   # above fused scores, below a named version
+                    parts[doc] = [chunk] + parts.get(doc, [])
+        order = sorted(scores, key=lambda doc: scores[doc], reverse=True)
+        return [_join(parts[doc][:self.max_parts]) for doc in order[:k]]
+
+
+# ---------- repositories and versions a question names ----------
+
+LICENSE_QUERY = "license open source licensing terms"
+_LICENSE = re.compile(r"licen[cs]|open[- ]?source|\b(?:bsl|sspl|a?gpl|lgpl|mit|apache)\b", re.I)
+_NAME_WORD = re.compile(r"[a-z0-9][a-z0-9._-]*[a-z0-9]")
+_VERSION = re.compile(r"(?<![\w.])v?(\d+(?:\.\d+)+|\d+\.x)(?!\w)", re.I)
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def named_repos(question: str, repos: list[str], n: int = 3) -> list[str]:
+    """The tracked repositories a question names, best match first: the repository name as written
+    ("polars", "node-red"), the name without punctuation ("yugabytedb"), or the owner ("cockroachdb").
+    Names shorter than 3 characters are ignored."""
+    words = set(_NAME_WORD.findall(question.lower()))
+    words |= {_plain(w) for w in words}
+    best: dict[str, tuple[int, int]] = {}
+    for repo in repos:
+        owner, _, name = repo.lower().partition("/")
+        for alias, strength in ((name, 3), (_plain(name), 2), (owner, 1), (_plain(owner), 1)):
+            if len(alias) >= 3 and alias in words:
+                best[repo] = max(best.get(repo, (0, 0)), (strength, len(alias)))
+    return sorted(best, key=lambda repo: best[repo], reverse=True)[:n]
+
+
+def question_versions(question: str) -> list[str]:
+    """Version numbers in a question: "2.0", "v0.32" -> "0.32", "28.x" -> "28"."""
+    return [v.lower().removesuffix(".x") for v in _VERSION.findall(question)]
+
+
+def release_version(doc_id: str) -> str | None:
+    """The version of a release note from its id "gh_release:<repo id>:<tag>": "py-2.0.0" -> "2.0.0",
+    "v3_4_12" -> "3.4.12"; None for other documents."""
+    if not doc_id.startswith("gh_release:"):
+        return None
+    m = re.search(r"\d+(?:[._]\d+)*", doc_id.rsplit(":", 1)[-1])
+    return m.group().replace("_", ".") if m else None
+
+
+def _release_highlight(chunk: Chunk) -> bool:
+    """A release-note chunk worth adding to the best one: its "Breaking changes" section or its start."""
+    return "breaking" in (chunk.metadata.get("section") or "").lower() or chunk.metadata.get("chunk_index") == 0
+
+
+def _join(chunks: list[Chunk]) -> Chunk:
+    """Several chunks of one document as one, in the given order (id and fields of the first)."""
+    once: dict[str, Chunk] = {}
+    for c in chunks:
+        once.setdefault(c.id, c)                  # each chunk once, at its first place
+    chunks = list(once.values())
+    if len(chunks) == 1:
+        return chunks[0]
+    return chunks[0].model_copy(update={
+        "text": "\n\n".join(c.text for c in chunks),
+        "metadata": {**chunks[0].metadata, "sections": [c.metadata.get("section") for c in chunks]}})
+
+
+def same_line(release: str, version: str) -> bool:
+    """Whether a release belongs to the version a question names: "2.0.0" and "2.0.1" are in "2.0"."""
+    return release == version or release.startswith(version + ".")
+
+
+def tracked_repos(path: Path | str | None = None) -> Callable[[], list[str]]:
+    """A function returning the repositories in the metrics database (repos.repo_name), read on first use:
+    on Cloud Run the database is downloaded after the retriever is built. It raises until the file exists."""
+    names: list[str] = []
+
+    def load() -> list[str]:
+        if not names:
+            from . import sqlguard
+            con = sqlguard.connect_readonly(path or sqlguard.DB_PATH)
+            try:
+                names.extend(r[0] for r in con.execute("SELECT repo_name FROM repos").fetchall())
+            finally:
+                con.close()
+        return names
+    return load
 
 
 # ---------- keyword + vector ----------
@@ -325,11 +481,12 @@ def get_retriever(kind: str | None = None) -> Retriever | None:
         url = os.environ.get("FOMO_RETRIEVER_URL")
         if not url:
             raise ValueError("FOMO_RETRIEVER=http needs FOMO_RETRIEVER_URL")
-        return HttpRetriever(url)
+        return HttpRetriever(url, repos=tracked_repos())
     if kind == "hybrid":
         url = os.environ.get("FOMO_RETRIEVER_URL")
         if not url:
             raise ValueError("FOMO_RETRIEVER=hybrid needs FOMO_RETRIEVER_URL (the RAG service)")
-        return HybridRetriever(CorpusRetriever(os.environ.get("FOMO_CORPUS_DIR") or "data"), HttpRetriever(url),
+        return HybridRetriever(CorpusRetriever(os.environ.get("FOMO_CORPUS_DIR") or "data"),
+                               HttpRetriever(url, repos=tracked_repos()),
                                weights=hybrid_weights(os.environ.get("FOMO_HYBRID_WEIGHTS")))
     raise ValueError(f"unknown FOMO_RETRIEVER {kind!r} (none | fake | corpus | rag | http | hybrid)")

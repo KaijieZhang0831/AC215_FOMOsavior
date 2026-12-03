@@ -28,17 +28,29 @@ Decide what to do:
 - "answer": write ONE read-only DuckDB SELECT over the views above. Answer "what is hot /
   trending / gained the most stars recently" questions from repo_trends as its notes say,
   and state its measured_at date in "definition". If the retrieved context answers the
-  question by itself (what a project is or does), leave sql empty and cite the context.
+  question by itself (what a project is or does, what a release changed, a license or
+  requirement stated in release notes or a README), leave sql empty and cite the context
+  ids in "context_ids". When the data has a standard definition for what is asked, answer
+  with it ("answer", not "partial") and state it in "definition": e.g. "is it still
+  active / alive / maintained?" means recent releases and pushes; a caveat about what
+  the data does not show goes in the answer, it does not make the answer partial.
 - "partial": the data answers only part of the question (e.g. it measures GitHub
   activity, not real-world usage). Answer that part as above and put what the data
-  cannot tell in "message".
+  cannot tell in "message". Also use "partial", not "refuse", when the views or the
+  retrieved context give a related signal (e.g. recent releases and pushes for "do the
+  maintainers still answer issues?", or the latest push and release counts when commits are asked
+  for), or when the context answers one of several things asked (e.g. what two
+  projects are, but not their licenses): give that and say what is missing.
 - "clarify": the question uses a vague metric ("popular", "active", "fastest", "recent")
   or names something ambiguously ("the new one"), and picking one reading would change
   the answer. Ask one short question. If one definition is clearly most reasonable,
   answer with it instead and state it in "definition".
-- "refuse": the data cannot answer it (topic or repos not in the data, metric not
-  collected, a prediction, or a window that crosses a known data break). Say why in one
-  sentence and, if there is one, name the closest thing the data can show.
+- "refuse": only when neither a SQL query over the views nor the retrieved context can
+  answer it (topic or repos not in the data, metric not collected, a prediction, or a
+  window that crosses a known data break). Something missing from the schema is not a
+  reason to refuse if a retrieved release note or README answers it. If you can name a
+  closer thing the views can show, that is not a refusal: answer it as "partial".
+  Otherwise say why in one sentence.
 
 Question: {question}
 
@@ -54,6 +66,14 @@ RETRY = """
 Your previous SQL failed, so fix it and reply in the same JSON format.
 SQL: {sql}
 Error: {error}
+"""
+
+RECHECK = """
+You chose "refuse", but the retrieved context above includes documents of the project(s)
+the question names: {ids}. Read them again. If they, or a query over the views, answer the
+question or part of it, reply with "answer" or "partial" and cite the ids you use;
+otherwise reply "refuse" again. Reply in the same JSON format.
+Your previous reply: {previous}
 """
 
 ANSWER = """TASK: answer
@@ -128,6 +148,11 @@ def plan(question: str, schema: str, start, end, today, chunks: list[Chunk], his
     return PLAN.format(schema=schema, start=start or "unknown", end=end or "unknown", today=today,
                        context=format_context(chunks), history=format_history(history),
                        question=clean_names(question))
+
+
+def recheck(plan_prompt: str, ids: list[str], previous: str) -> str:
+    """Asked once after a refusal although the context holds documents of a project the question names."""
+    return plan_prompt + RECHECK.format(ids=clean_names(", ".join(ids)), previous=clean_names(previous))
 
 
 def retry(plan_prompt: str, sql: str, error: str) -> str:

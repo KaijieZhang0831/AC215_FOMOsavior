@@ -1,0 +1,606 @@
+{
+  "agent": "workflow",
+  "run_at": "2026-12-01T16:59:46",
+  "benchmark": "kaijie-cc-v1",
+  "scoring": "behavior + rubric",
+  "per_category": {
+    "project_alive": {
+      "correct": 1
+    },
+    "buzz_vs_activity": {
+      "correct": 1
+    },
+    "release_content": {
+      "wrong": 4,
+      "correct": 3
+    },
+    "what_is": {
+      "correct": 2,
+      "wrong": 2
+    },
+    "unanswerable_partial": {
+      "correct": 1
+    },
+    "unanswerable": {
+      "wrong": 1
+    },
+    "ambiguous": {
+      "wrong": 1
+    }
+  },
+  "items": [
+    {
+      "id": "kcc_098",
+      "category": "project_alive",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, r.archived, r.pushed_at, COALESCE(SUM(m.releases), 0) AS releases_count FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name = 'deepchem/deepchem' GROUP BY r.repo_name, r.archived, r.pushed_at",
+      "error": null,
+      "message": "This database does not track GitHub issues or maintainer response times, so it cannot directly show if maintainers still respond to issues. However, we can look at maintenance signals for deepchem/deepchem based on its archived status, latest push timestamp, and total releases between 2026-03-09 and 2026-10-28. The repository is not archived (archived is False), its latest push occurred on 2026-08-20T19:01:34, and it had 0 releases during this period.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "archived status, latest pushed_at timestamp, and total releases between 2026-03-09 and 2026-10-28",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          1.0,
+          0.5,
+          0.5,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The response identifies that issue data is missing and mentions the push date and lack of recent releases, but omits the activity status classification, star metrics, and recommendation to inspect issues and pin versions."
+      }
+    },
+    {
+      "id": "kcc_166",
+      "category": "buzz_vs_activity",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "SELECT h.posted_at AS hn_posted_at, h.score AS hn_score, h.title, COUNT(CASE WHEN m.date < CAST(h.posted_at AS DATE) AND m.releases > 0 THEN 1 END) AS releases_before_hn, COUNT(CASE WHEN m.date >= CAST(h.posted_at AS DATE) AND m.releases > 0 THEN 1 END) AS releases_after_hn, SUM(CASE WHEN m.date < CAST(h.posted_at AS DATE) THEN m.releases ELSE 0 END) AS total_releases_before, SUM(CASE WHEN m.date >= CAST(h.posted_at AS DATE) THEN m.releases ELSE 0 END) AS total_releases_after FROM hn_stories h JOIN repos r ON h.repo_id = r.repo_id LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name = 'OpenRA/OpenRA' AND h.score >= 800 GROUP BY h.posted_at, h.score, h.title;",
+      "error": null,
+      "message": "Based on Hacker News story details and release counts from repo daily metrics comparing periods before and after the post date, OpenRA reached a score of 815 on June 27, 2026. The metrics show 0 releases before and 0 releases after the post date.\n\nThe data cannot determine whether this brought new contributors or players, as contributor numbers and player counts are not collected in this database. Furthermore, daily pushes, PR merges, or star counts prior to 2026-10-23 are not available, so project activity can only be evaluated through published release events.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "HN story details and release counts from repo_daily_metrics before vs. after the HN post date",
+      "judge": {
+        "coverage": 0.6,
+        "addressed": [
+          0.5,
+          1.0,
+          0.5,
+          0.0,
+          1.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": true,
+        "comment": "The answer accurately states data limitations regarding contributors and players, but omits comment count, the recent push date proving activity, and current star rankings."
+      }
+    },
+    {
+      "id": "kcc_178",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "Breaking changes and release tag versions are not tracked in the database, and the retrieved release notes do not contain the breaking changes section for Polars 2.0.0.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The model refused to answer due to missing information in its database and release notes, failing to address any of the rubric points."
+      }
+    },
+    {
+      "id": "kcc_185",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Yes, they made this change on purpose. According to the Meilisearch v1.55.0 release notes, they introduced an intentional breaking change to prevent database corruption. Because Meilisearch does not retain the exact values of embeddings when configured for binary quantization, disabling binary quantization on an index is not supported. Previously, an oversight in the API allowed users to accidentally disable it by passing `binaryQuantization: null` during a settings update. That operation now intentionally throws an error.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          1.0,
+          1.0,
+          0.5,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The response accurately identifies v1.55.0 and explains the intentional breaking change regarding binaryQuantization: null to prevent corruption, but fails to mention v1.56.0 or advise removing the null field from the sync payload."
+      }
+    },
+    {
+      "id": "kcc_204",
+      "category": "what_is",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "SELECT repo_name, domain, language, stars_total, pushed_at, as_of FROM repos WHERE repo_name = 'lakehq/sail'",
+      "error": null,
+      "message": "According to its README, Sail is built as an alternative to Spark without the JVM foundation. Recent release notes (v0.6.5 and v0.7.0) demonstrate ongoing development toward Spark parity. However, the database cannot verify benchmark execution speed claims (such as being ~10x faster) or guarantee full drop-in compatibility for your specific workloads, but can show repository status, adoption, and release activity. Based on repository metadata and total stars as of repos.as_of (October 28, 2026), lakehq/sail is written in Rust, has 3,475 total stars, and was last pushed on October 27, 2026.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "Repository metadata and total stars as of repos.as_of",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          0.5,
+          1.0,
+          0.5,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          false,
+          false,
+          true
+        ],
+        "passed": false,
+        "comment": "The response fails to mention the specific benchmark conditions or numbers, omits production adoption limits and practical pilot advice, and triggers the red flag for omitting benchmark conditions."
+      }
+    },
+    {
+      "id": "kcc_207",
+      "category": "release_content",
+      "expected": "partial",
+      "got": "answer",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "According to the vllm-project/vllm v0.32.0 release notes, the update includes optimizations that improve serving speed and throughput. Specifically, the release notes report up to 31% more output throughput. Additionally, setting `--api-server-count` above 1 distributes connections to the least-loaded API worker, providing 43-85% more requests per second on short requests (tested in a benchmark using Qwen3-0.6B with 32 input tokens and 1 output token). It also introduces faster startup and serving features like precompiled FlashInfer kernels and persistent autotuning. While the release notes do not specifically mention benchmarks for a mid-size Llama model on H100s, these enhancements can improve serving performance.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.3,
+        "addressed": [
+          0.5,
+          0.5,
+          0.0,
+          0.0,
+          0.5
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The response identifies some benchmark specifics and notes the lack of Llama on H100 data, but omits breaking changes, benchmark advice, and specific PR attribution."
+      }
+    },
+    {
+      "id": "kcc_208",
+      "category": "what_is",
+      "expected": "partial",
+      "got": "answer",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "According to the rtk README, no, your bill will not drop by that amount. RTK reduces the bash output your agent reads, which is not the same as cutting your bill by that percentage. Bash output is only one contributor to input tokens, alongside your prompt, the system prompt, and conversation history. Furthermore, input tokens are only one part of the bill, which also charges for output tokens. As a result, the reduction dilutes at every step. Additionally, RTK estimates token counts as bytes divided by 4, meaning the absolute token numbers are approximate.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.4,
+        "addressed": [
+          0.0,
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The answer clearly explains the README's technical caveats regarding token dilution and byte-estimation, but misses quoting the specific claims, noting the lack of internal billing/usage data, and providing attention context."
+      }
+    },
+    {
+      "id": "kcc_276",
+      "category": "unanswerable_partial",
+      "expected": "partial",
+      "got": "partial",
+      "result": "correct",
+      "sql": "SELECT r.repo_name, r.pushed_at, SUM(m.releases) AS releases_past_30d FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id AND m.date BETWEEN '2026-09-29' AND '2026-10-28' WHERE r.repo_name = 'mitmproxy/mitmproxy' GROUP BY r.repo_name, r.pushed_at",
+      "error": null,
+      "message": "Commit counts are not tracked in this database (and daily pushes or merged pull requests are not collected), so weekly commit velocity cannot be measured directly. However, other activity signals can provide insight into mitmproxy/mitmproxy. Based on our data, the latest push occurred on 2026-10-27T15:26:41. Furthermore, in the 30-day window from 2026-09-29 to 2026-10-28, there were 2 releases.",
+      "n_rows": 1,
+      "result_lenient": "correct",
+      "definition": "latest push = repos.pushed_at; releases = SUM(releases), 2026-09-29..2026-10-28 (past 30 days)",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The answer explains that commit counts are unavailable and provides recent push and release activity, but omits the alive status conclusion and star metrics."
+      }
+    },
+    {
+      "id": "kcc_318",
+      "category": "unanswerable",
+      "expected": "partial",
+      "got": "answer",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "According to the surrealdb/surrealdb README, SurrealDB has not moved off the BSL. The core database code in the repository is currently released under the Business Source License 1.1. In addition, certain core database components located in distinct repositories are released under the Apache License 2.0, and other files mention the MIT License. The README does not state whether the license changed this year.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          1.0,
+          1.0,
+          0.5,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The answer correctly identifies the current licensing structure and notes that the README lacks change history, but omits release notes context and advice on reviewing the LICENSE file."
+      }
+    },
+    {
+      "id": "kcc_362",
+      "category": "ambiguous",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT r.repo_name, r.archived, r.pushed_at, COALESCE(SUM(m.releases), 0) AS releases_recorded FROM repos r LEFT JOIN repo_daily_metrics m ON r.repo_id = m.repo_id WHERE r.repo_name = 'gotify/server' GROUP BY r.repo_name, r.archived, r.pushed_at;",
+      "error": null,
+      "message": "Yes, gotify/server is active. Based on the repo archived status, last pushed_at timestamp, and total releases recorded from repo_daily_metrics between 2026-03-09 and 2026-10-28, the repository is not archived, was pushed to on 2026-10-28T03:37:51, and recorded 6 releases. Furthermore, release notes for versions such as v3.1.0 and v2.9.1 show bug fixes actively landing, including crash resolutions. Please note what the data cannot tell: commit pushes and merged PR metrics are not collected in this database. Activity and bug-fix delivery are evaluated using the repo's archived status, pushed_at timestamp, release counts, and recent release notes.",
+      "n_rows": 1,
+      "result_lenient": "wrong",
+      "definition": "repo archived status, last pushed_at timestamp, and total releases recorded from repo_daily_metrics between 2026-03-09 and 2026-10-28",
+      "judge": {
+        "coverage": 0.375,
+        "addressed": [
+          1.0,
+          0.5,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The answer identifies that gotify/server is active with push and release metrics, but omits attention/star retention data and the specific caveat regarding issue response times."
+      }
+    },
+    {
+      "id": "kcc_391",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Based on the PyO3 release notes, you cannot use the latest version (PyO3 0.30.0) and will have to pin your dependency. PyO3 0.30.0 dropped support for Python 3.8. \n\nTo keep Python 3.8 and PyPy support, you should pin to an earlier version like PyO3 0.29.2. The release notes for PyO3 0.29.2 specifically fixed a regression from PyO3 0.29.1 that broke PyPy 3.11 compatibility.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          0.0,
+          0.5,
+          0.5,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The answer correctly advises pinning and notes Python 3.8 was dropped in 0.30.0, but omits the README requirements, MSRV details, latest 0.30.1 release, and ecosystem activity metrics."
+      }
+    },
+    {
+      "id": "kcc_394",
+      "category": "what_is",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "Repository license terms and legal distribution models are not tracked in the database or detailed in the available documentation.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The response refuses the query entirely, addressing none of the required points."
+      }
+    },
+    {
+      "id": "kcc_411",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "partial",
+      "result": "wrong",
+      "sql": "SELECT rdm.date, rdm.releases FROM repo_daily_metrics rdm JOIN repos r ON rdm.repo_id = r.repo_id WHERE r.repo_name = 'ruby/ruby' AND rdm.releases > 0 ORDER BY rdm.date DESC LIMIT 10",
+      "error": null,
+      "message": "For ruby/ruby, daily releases (defined as repo_daily_metrics.releases for ruby/ruby, 2026-03-09..2026-10-28) show 1 release on 2026-10-22 and 3 releases on 2026-10-23, confirming releases on consecutive days. Release notes also confirm versions 4.0.8 and 4.0.9 were published.\n\nHowever, this is a partial answer. The database tracks release dates and counts for ruby/ruby, but changelog contents, bug details, and deployment advice are not collected in the database. Therefore, the data cannot determine if version 4.0.8 had critical issues or advise whether you should skip directly to version 4.0.9.",
+      "n_rows": 10,
+      "result_lenient": "wrong",
+      "definition": "daily releases = repo_daily_metrics.releases for ruby/ruby, 2026-03-09..2026-10-28",
+      "judge": {
+        "coverage": 0.2,
+        "addressed": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The answer confirms the release dates for Ruby 4.0.8 and 4.0.9, but fails to address changelog details, context from other branches, or deployment recommendations due to purported missing data."
+      }
+    },
+    {
+      "id": "kcc_412",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "refuse",
+      "result": "wrong",
+      "sql": "",
+      "error": null,
+      "message": "The database does not track changelog details or vulnerability advisories, and the retrieved release notes for Gitea 28.x do not contain the breaking changes section or security advisory details.",
+      "n_rows": 0,
+      "result_lenient": "wrong",
+      "definition": "",
+      "judge": {
+        "coverage": 0.0,
+        "addressed": [
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 0,
+        "red_flags": [
+          false,
+          false,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The assistant refused to answer the question, failing to address any of the rubric points."
+      }
+    },
+    {
+      "id": "kcc_422",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "According to Tokio's release notes and README, the 1.51.x line has been actively receiving fixes, with releases up to v1.51.5 and v1.51.6 (Tokio 1.48 to 1.53 supports Rust 1.71, while 1.54 to now requires Rust 1.85).\n\nRegarding `deny(warnings)`, recent patches should help rather than hurt: v1.51.6 specifically resolved a warning issue by avoiding `unreachable_code` in `join!` and `try_join!` for `Infallible`. Other recent fixes address issues like semaphore handling, wakers, runtime task dumps, and timer entry cancellations.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.5,
+        "addressed": [
+          1.0,
+          1.0,
+          0.0,
+          0.0,
+          0.5
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          false,
+          true,
+          false
+        ],
+        "passed": false,
+        "comment": "The response incorrectly claims recent patches will help rather than hurt a deny(warnings) build, completely missing the deprecation of AsyncFd constructors introduced in 1.51.6."
+      }
+    },
+    {
+      "id": "kcc_423",
+      "category": "release_content",
+      "expected": "answer",
+      "got": "answer",
+      "result": "correct",
+      "sql": "",
+      "error": null,
+      "message": "Based on the node-red/node-red release notes, Node-RED 4.1 is not abandoned and continues to be actively maintained. The release notes show regular maintenance releases\u2014such as versions 4.1.14, 4.1.15, 4.1.16, and 4.1.17\u2014bringing dependency updates, backported patches, and bug fixes. Therefore, you do not have to move to Node-RED 5 immediately, as the 4.1 line is still receiving fixes for your setup.",
+      "n_rows": 0,
+      "result_lenient": "correct",
+      "definition": "",
+      "judge": {
+        "coverage": 0.1,
+        "addressed": [
+          0.0,
+          0.5,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "red_flags_hit": 1,
+        "red_flags": [
+          false,
+          true,
+          false,
+          false
+        ],
+        "passed": false,
+        "comment": "The answer confirms 4.1 is still maintained, but completely omits the Node.js 22.9 requirement for Node-RED 5 and misses almost all other required details."
+      }
+    }
+  ],
+  "skipped": [],
+  "model_calls": {
+    "sent": 45,
+    "succeeded": 45,
+    "failed": {},
+    "blocked": 0
+  },
+  "stopped": null,
+  "lenient": {
+    "correct": 8,
+    "wrong": 8
+  },
+  "rubric": {
+    "project_alive": {
+      "judged": 1,
+      "failed": 0,
+      "coverage": 0.4,
+      "red_flags": 0,
+      "passed": 0
+    },
+    "buzz_vs_activity": {
+      "judged": 1,
+      "failed": 0,
+      "coverage": 0.6,
+      "red_flags": 0,
+      "passed": 1
+    },
+    "release_content": {
+      "judged": 7,
+      "failed": 0,
+      "coverage": 0.229,
+      "red_flags": 2,
+      "passed": 0
+    },
+    "what_is": {
+      "judged": 4,
+      "failed": 0,
+      "coverage": 0.25,
+      "red_flags": 1,
+      "passed": 0
+    },
+    "unanswerable_partial": {
+      "judged": 1,
+      "failed": 0,
+      "coverage": 0.5,
+      "red_flags": 0,
+      "passed": 0
+    },
+    "unanswerable": {
+      "judged": 1,
+      "failed": 0,
+      "coverage": 0.5,
+      "red_flags": 0,
+      "passed": 0
+    },
+    "ambiguous": {
+      "judged": 1,
+      "failed": 0,
+      "coverage": 0.375,
+      "red_flags": 0,
+      "passed": 0
+    }
+  },
+  "split": null
+}

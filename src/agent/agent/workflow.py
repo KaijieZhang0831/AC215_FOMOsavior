@@ -2,7 +2,9 @@
 
   1. retrieve   top-k chunks from the RAG retriever (optional)
   2. plan       LLM decides answer / partial / clarify / refuse and writes SQL + metric
-                definition (or answers from the retrieved context, e.g. a README)
+                definition (or answers from the retrieved context, e.g. a README); a refusal
+                although the context holds documents of a project the question names is
+                asked about once more (prompts.RECHECK)
   3. execute    sqlguard checks and runs the SQL read-only; on failure the LLM gets the
                 error and one more try
   4. answer     LLM turns the rows (and cited context) into a short answer
@@ -27,7 +29,7 @@ import duckdb
 from . import prompts, sqlguard
 from .contracts import AgentResponse, Chunk, DataWindow, Table, Trace, jsonable
 from .memory import SessionMemory, Turn
-from .retrieval import Retriever
+from .retrieval import Retriever, named_repos
 from .schema_context import data_window, describe
 
 LLM = Callable[[str], str]
@@ -140,6 +142,15 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         behavior = plan.get("behavior")
         if behavior not in BEHAVIORS:
             return fail(f"unknown behavior {behavior!r}")
+        if behavior == "refuse":
+            own = [c.id for c in chunks if c.repo and named_repos(question, [c.repo])]
+            if own:   # the planner's largest error was refusing with the answer in the context
+                with timed("recheck"):
+                    again = call(prompts.recheck(plan_prompt, own, plan.get("message") or ""))
+                if again is not None and again.get("behavior") in BEHAVIORS:
+                    plan, behavior = again, again["behavior"]
+                else:
+                    resp.error = None   # the first refusal stands
         cited = set(plan.get("context_ids") or [])
         resp.behavior = behavior
         resp.sources = [c for c in chunks if c.id in cited]

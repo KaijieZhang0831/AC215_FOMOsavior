@@ -1,0 +1,2833 @@
+[
+ {
+  "retriever": "http",
+  "k": 5,
+  "summary": {
+   "n": 131,
+   "hit_at_k": 0.7557,
+   "recall_at_k": 0.6492,
+   "mrr": 0.6104,
+   "latency_ms_mean": 1264,
+   "latency_ms_p95": 1735,
+   "errors": 0,
+   "degraded": 0
+  },
+  "by_category": {
+   "ambiguous": {
+    "n": 2,
+    "hit_at_k": 0,
+    "recall_at_k": 0.0,
+    "mrr": 0.0,
+    "latency_ms_mean": 938,
+    "latency_ms_p95": 1422,
+    "errors": 0,
+    "degraded": 0
+   },
+   "buzz_vs_activity": {
+    "n": 6,
+    "hit_at_k": 0.6667,
+    "recall_at_k": 0.6667,
+    "mrr": 0.4722,
+    "latency_ms_mean": 1042,
+    "latency_ms_p95": 1234,
+    "errors": 0,
+    "degraded": 0
+   },
+   "decision": {
+    "n": 4,
+    "hit_at_k": 0.5,
+    "recall_at_k": 0.5,
+    "mrr": 0.5,
+    "latency_ms_mean": 1152,
+    "latency_ms_p95": 1516,
+    "errors": 0,
+    "degraded": 0
+   },
+   "decision_context": {
+    "n": 8,
+    "hit_at_k": 0.625,
+    "recall_at_k": 0.4375,
+    "mrr": 0.4792,
+    "latency_ms_mean": 1285,
+    "latency_ms_p95": 1453,
+    "errors": 0,
+    "degraded": 0
+   },
+   "project_alive": {
+    "n": 5,
+    "hit_at_k": 0.6,
+    "recall_at_k": 0.5,
+    "mrr": 0.25,
+    "latency_ms_mean": 1519,
+    "latency_ms_p95": 1766,
+    "errors": 0,
+    "degraded": 0
+   },
+   "release_content": {
+    "n": 47,
+    "hit_at_k": 0.7872,
+    "recall_at_k": 0.5771,
+    "mrr": 0.5901,
+    "latency_ms_mean": 1190,
+    "latency_ms_p95": 1563,
+    "errors": 0,
+    "degraded": 0
+   },
+   "unanswerable": {
+    "n": 9,
+    "hit_at_k": 0.5556,
+    "recall_at_k": 0.5185,
+    "mrr": 0.4444,
+    "latency_ms_mean": 1359,
+    "latency_ms_p95": 1766,
+    "errors": 0,
+    "degraded": 0
+   },
+   "unanswerable_partial": {
+    "n": 10,
+    "hit_at_k": 0.6,
+    "recall_at_k": 0.6,
+    "mrr": 0.525,
+    "latency_ms_mean": 1326,
+    "latency_ms_p95": 1906,
+    "errors": 0,
+    "degraded": 0
+   },
+   "was_hot": {
+    "n": 3,
+    "hit_at_k": 0.6667,
+    "recall_at_k": 0.5,
+    "mrr": 0.5,
+    "latency_ms_mean": 1464,
+    "latency_ms_p95": 1531,
+    "errors": 0,
+    "degraded": 0
+   },
+   "what_is": {
+    "n": 37,
+    "hit_at_k": 0.9459,
+    "recall_at_k": 0.9122,
+    "mrr": 0.8532,
+    "latency_ms_mean": 1327,
+    "latency_ms_p95": 1766,
+    "errors": 0,
+    "degraded": 0
+   }
+  },
+  "items": [
+   {
+    "id": "kcc_073",
+    "category": "project_alive",
+    "retrieved": [
+     "gh_readme:384219990",
+     "gh_release:384219990:v0.2026.06.03.09.49.dev_00",
+     "gh_release:384219990:v0.2026.06.06.09.03.dev_00",
+     "gh_release:384219990:v0.2026.06.08.09.48.dev_00",
+     "gh_release:384219990:v0.2026.06.07.09.13.dev_00"
+    ],
+    "evidence": [
+     "gh_release:384219990:v0.2026.06.09.19.54.dev_00"
+    ],
+    "latency_ms": 1688.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_086",
+    "category": "project_alive",
+    "retrieved": [
+     "gh_release:105379569:actix-http-v3.20.0",
+     "gh_readme:105379569",
+     "gh_release:105379569:actix-web-v4.17.0",
+     "gh_release:1211361116:v13.3.1",
+     "gh_release:1226911245:v2.12.1"
+    ],
+    "evidence": [
+     "gh_release:105379569:actix-web-v4.18.1"
+    ],
+    "latency_ms": 1375.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_087",
+    "category": "project_alive",
+    "retrieved": [
+     "hn_story:46054787",
+     "gh_release:136570231:releases/4.4.0",
+     "gh_readme:136570231",
+     "gh_release:136570231:releases/4.4.1",
+     "gh_release:142608764:v0.57.0"
+    ],
+    "evidence": [
+     "gh_release:136570231:releases/4.4.1"
+    ],
+    "latency_ms": 1047.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.25
+   },
+   {
+    "id": "kcc_147",
+    "category": "buzz_vs_activity",
+    "retrieved": [
+     "hn_story:46726526",
+     "hn_story:47694983",
+     "hn_story:49714239",
+     "hn_story:48508726",
+     "hn_story:47527590"
+    ],
+    "evidence": [
+     "hn_story:50180873"
+    ],
+    "latency_ms": 1125.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_150",
+    "category": "buzz_vs_activity",
+    "retrieved": [
+     "hn_story:46686273",
+     "hn_story:49996286",
+     "gh_readme:147886080",
+     "hn_story:47293415",
+     "gh_readme:189640071"
+    ],
+    "evidence": [
+     "hn_story:49996286"
+    ],
+    "latency_ms": 531.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_153",
+    "category": "buzz_vs_activity",
+    "retrieved": [
+     "hn_story:49843174",
+     "gh_readme:1036865607",
+     "gh_readme:1245614371",
+     "gh_release:1036865607:v0.93.6",
+     "hn_story:47567969"
+    ],
+    "evidence": [
+     "hn_story:50180873",
+     "hn_story:50189232"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_163",
+    "category": "buzz_vs_activity",
+    "retrieved": [
+     "hn_story:47501426",
+     "gh_readme:671269505",
+     "gh_release:671269505:v1.109.0-dev.1",
+     "gh_release:671269505:v1.105.5",
+     "gh_release:671269505:v1.104.7"
+    ],
+    "evidence": [
+     "hn_story:47501426"
+    ],
+    "latency_ms": 1094.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_164",
+    "category": "buzz_vs_activity",
+    "retrieved": [
+     "hn_story:50189232",
+     "gh_release:519832:v12.3.0",
+     "gh_release:519832:v12.0.1",
+     "gh_release:519832:v12.2.0",
+     "gh_release:519832:v12.2.3"
+    ],
+    "evidence": [
+     "hn_story:50189232"
+    ],
+    "latency_ms": 1234.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_166",
+    "category": "buzz_vs_activity",
+    "retrieved": [
+     "gh_release:959908:playtest-20151114",
+     "gh_readme:959908",
+     "hn_story:48697560",
+     "gh_release:747319327:openlit-1.24.2",
+     "gh_release:747319327:otel-gpu-collector-0.0.7"
+    ],
+    "evidence": [
+     "hn_story:48697560"
+    ],
+    "latency_ms": 1157.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_174",
+    "category": "release_content",
+    "retrieved": [
+     "gh_readme:599547518",
+     "gh_release:599547518:v0.32.0",
+     "gh_release:599547518:v0.30.0",
+     "gh_release:599547518:v0.31.0",
+     "gh_release:599547518:v0.29.0"
+    ],
+    "evidence": [
+     "gh_release:599547518:v0.32.0",
+     "gh_release:599547518:v0.31.0"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_175",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:122299416:v4.5.0",
+     "gh_release:122299416:v4.9.0",
+     "gh_release:122299416:v5.0.0",
+     "gh_release:122299416:v4.4.0",
+     "gh_release:122299416:v4.3.0"
+    ],
+    "evidence": [
+     "gh_release:122299416:v5.0.0",
+     "gh_release:122299416:v5.0.0-rc1"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_176",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:43723161:v4.3.0",
+     "gh_release:43723161:v4.3.1",
+     "gh_release:43723161:v3.22.0",
+     "gh_release:43723161:v3.22.1",
+     "gh_release:43723161:v4.2.3"
+    ],
+    "evidence": [
+     "gh_release:43723161:v4.3.1",
+     "gh_release:43723161:v3.22.1"
+    ],
+    "latency_ms": 1094.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_177",
+    "category": "what_is",
+    "retrieved": [
+     "gh_release:43723161:v4.3.0-rc.1",
+     "gh_release:43723161:v4.2.4",
+     "gh_release:43723161:v3.22.0-rc.1",
+     "gh_release:43723161:v4.2.3",
+     "gh_release:43723161:v4.3.1"
+    ],
+    "evidence": [
+     "hn_story:45902604"
+    ],
+    "latency_ms": 1094.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_178",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:263727855:py-2.0.0-rc.1",
+     "gh_release:263727855:py-1.44.0",
+     "gh_release:263727855:py-2.0.0-rc.2",
+     "gh_release:263727855:py-2.0.0",
+     "gh_release:263727855:py-1.44.2"
+    ],
+    "evidence": [
+     "gh_release:263727855:py-2.0.0",
+     "gh_release:263727855:py-2.1.0"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.25
+   },
+   {
+    "id": "kcc_179",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:49986046:0.45.0",
+     "gh_readme:49986046",
+     "gh_release:49986046:0.42.0",
+     "gh_release:49986046:0.43.0",
+     "gh_release:49986046:0.44.0"
+    ],
+    "evidence": [
+     "gh_release:49986046:0.45.0",
+     "gh_release:49986046:0.45.1"
+    ],
+    "latency_ms": 1172.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_180",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:258469100:v2.9.0",
+     "gh_release:258469100:v2.9.4",
+     "gh_release:258469100:v2.8.8",
+     "gh_release:258469100:v2.9.5",
+     "gh_release:258469100:v2.9.2"
+    ],
+    "evidence": [
+     "gh_release:258469100:v2.10.0"
+    ],
+    "latency_ms": 516.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_181",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:165522651:0.37.0",
+     "gh_release:165522651:0.33.3",
+     "gh_readme:165522651",
+     "gh_release:165522651:0.34.0",
+     "gh_release:22067521:v1.92.8"
+    ],
+    "evidence": [
+     "gh_release:165522651:0.37.0"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_182",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:154739597:jax-v0.11.0",
+     "gh_release:154739597:jax-v0.11.1",
+     "gh_release:154739597:jax-v0.11.2",
+     "gh_readme:154739597",
+     "gh_release:154739597:jax-v0.12.0"
+    ],
+    "evidence": [
+     "gh_release:154739597:jax-v0.12.0",
+     "gh_release:154739597:jax-v0.12.0.1"
+    ],
+    "latency_ms": 1235.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.2
+   },
+   {
+    "id": "kcc_183",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:109145553:v6.2.0-rc1",
+     "gh_release:109145553:v6.1.0",
+     "gh_readme:109145553",
+     "gh_release:109145553:v5.8.6",
+     "gh_release:465844859:v1.30.0"
+    ],
+    "evidence": [
+     "gh_release:109145553:v6.2.0-rc1",
+     "gh_release:109145553:v6.1.4"
+    ],
+    "latency_ms": 1078.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_184",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:567038244:v3.0.0-beta2",
+     "gh_release:567038244:v3.0.0-EA",
+     "gh_release:567038244:v3.0.0-beta"
+    ],
+    "evidence": [
+     "gh_release:567038244:v3.0.0"
+    ],
+    "latency_ms": 547.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_185",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:1384485461:v1.1.1",
+     "gh_release:130688011:v1.55.0",
+     "gh_release:1384485461:v1.1.0",
+     "gh_release:130688011:v1.56.0",
+     "gh_release:184289291:3.7.1"
+    ],
+    "evidence": [
+     "gh_release:130688011:v1.55.0",
+     "gh_release:130688011:v1.56.0"
+    ],
+    "latency_ms": 1250.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_186",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:614026597:0.12.0",
+     "gh_release:614026597:0.11.0",
+     "gh_release:614026597:0.16.0",
+     "gh_release:614026597:0.13.0",
+     "gh_release:614026597:0.14.0"
+    ],
+    "evidence": [
+     "gh_release:614026597:0.16.0"
+    ],
+    "latency_ms": 1234.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_187",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:50060694",
+     "gh_release:965415649:rust-v0.159.2",
+     "gh_release:965415649:rust-v0.163.0",
+     "gh_release:965415649:rust-v0.164.0",
+     "hn_story:48626930"
+    ],
+    "evidence": [
+     "hn_story:50060694",
+     "gh_release:965415649:rust-v0.157.0",
+     "gh_release:965415649:rust-v0.163.0",
+     "gh_release:965415649:rust-v0.164.0"
+    ],
+    "latency_ms": 1187.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.75,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_188",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:50205816",
+     "gh_readme:512901698",
+     "hn_story:49186732",
+     "gh_release:468311851:v1.29.3",
+     "gh_release:1079084637:v2.14.0"
+    ],
+    "evidence": [
+     "hn_story:50205816"
+    ],
+    "latency_ms": 1422.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_189",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:147886080:v2.2.7",
+     "gh_release:17882588:v4.15.1",
+     "hn_story:45871531",
+     "gh_release:17882588:v4.18.0",
+     "gh_release:982587624:v2.5.14"
+    ],
+    "evidence": [
+     "gh_release:9384267:v42.11.16",
+     "hn_story:50189232"
+    ],
+    "latency_ms": 1188.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_190",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:455229168:v3.3.0-rc.0",
+     "gh_release:455229168:v3.3.0-rc.2",
+     "gh_release:455229168:v3.3.0",
+     "gh_release:48109239:v1.20.3",
+     "gh_release:455229168:v3.3.0-rc.1"
+    ],
+    "evidence": [
+     "gh_release:455229168:v3.3.5",
+     "gh_release:65214191:v1.40.2"
+    ],
+    "latency_ms": 1187.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_191",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:9384267:v43.8.3",
+     "gh_release:9384267:v43.8.4",
+     "gh_release:9384267:v45.0.0",
+     "gh_release:9384267:v42.11.18",
+     "gh_release:9384267:v45.0.0-beta.7"
+    ],
+    "evidence": [
+     "gh_release:9384267:v43.8.1",
+     "gh_release:9384267:v45.1.0"
+    ],
+    "latency_ms": 1157.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_192",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:47501426",
+     "gh_readme:671269505",
+     "gh_release:671269505:v1.105.5",
+     "gh_release:671269505:v1.106.3",
+     "gh_release:671269505:v1.104.7"
+    ],
+    "evidence": [
+     "hn_story:47501426",
+     "hn_story:47501729"
+    ],
+    "latency_ms": 1093.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_193",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:48132488",
+     "hn_story:48150900",
+     "hn_story:48016880",
+     "hn_story:48132522",
+     "hn_story:48133323"
+    ],
+    "evidence": [
+     "hn_story:48132488",
+     "hn_story:48150900",
+     "hn_story:48016880"
+    ],
+    "latency_ms": 1110.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_194",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:1419746236",
+     "gh_release:1419746236:v2026.10.1",
+     "hn_story:50100170",
+     "gh_release:38380543:releases/v0.22.0",
+     "gh_readme:38380543"
+    ],
+    "evidence": [
+     "gh_readme:1419746236",
+     "hn_story:50100170"
+    ],
+    "latency_ms": 1203.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_195",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:1277471539",
+     "gh_release:1277471539:v0.2.0",
+     "gh_release:1277471539:v0.2.1"
+    ],
+    "evidence": [
+     "gh_readme:1277471539"
+    ],
+    "latency_ms": 500.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_196",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:1406529981",
+     "gh_readme:22893402",
+     "gh_readme:946178371",
+     "gh_release:197020652:v2.0.0rc1",
+     "gh_release:946178371:v0.5.19"
+    ],
+    "evidence": [
+     "gh_readme:1406529981"
+    ],
+    "latency_ms": 1203.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_197",
+    "category": "what_is",
+    "retrieved": [
+     "gh_release:1139971460:v0.51.0",
+     "gh_release:1139971460:v1.0.0",
+     "gh_readme:1139971460",
+     "gh_release:1139971460:v1.1.0",
+     "gh_release:1139971460:v0.50.0"
+    ],
+    "evidence": [
+     "gh_readme:1139971460"
+    ],
+    "latency_ms": 1234.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_198",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:46460319",
+     "gh_readme:475553026",
+     "hn_story:49996286",
+     "hn_story:47311129",
+     "hn_story:47206009"
+    ],
+    "evidence": [
+     "hn_story:46460319"
+    ],
+    "latency_ms": 1078.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_199",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:75413130:v0.20.0",
+     "gh_release:75413130:v0.15.1",
+     "gh_readme:75413130",
+     "gh_release:75413130:v0.16.0",
+     "gh_release:75413130:v0.17.0"
+    ],
+    "evidence": [
+     "gh_release:75413130:v0.20.0"
+    ],
+    "latency_ms": 1110.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_200",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:193833307:v7.0.0-beta.1",
+     "gh_release:193833307:v5.0.1",
+     "gh_release:193833307:nightly",
+     "gh_release:193833307:v5.0.0",
+     "gh_release:193833307:v5.1.0"
+    ],
+    "evidence": [
+     "gh_release:193833307:v7.0.0-beta.1"
+    ],
+    "latency_ms": 1219.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_201",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:23496542:v3.7.0",
+     "gh_release:23496542:v3.5.0",
+     "gh_release:23496542:v3.6.0",
+     "gh_release:29811166:v0.5",
+     "gh_release:23496542:v3.4.0"
+    ],
+    "evidence": [
+     "gh_release:23496542:v3.9.0"
+    ],
+    "latency_ms": 1156.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_202",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:46547740",
+     "gh_readme:297701481",
+     "gh_readme:476642602",
+     "gh_readme:681143264",
+     "hn_story:45832051"
+    ],
+    "evidence": [
+     "gh_readme:297701481",
+     "hn_story:46547740"
+    ],
+    "latency_ms": 1219.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_203",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:139199684:3.9.0",
+     "gh_release:139199684:3.8.9.dev4",
+     "gh_release:139199684:3.9.1.dev2",
+     "gh_release:261373023:v2.9.2",
+     "gh_release:59858718:6.10.0"
+    ],
+    "evidence": [
+     "gh_release:139199684:3.9.0"
+    ],
+    "latency_ms": 1296.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_204",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:734174248",
+     "gh_release:734174248:v0.7.0",
+     "gh_release:734174248:v0.6.3",
+     "gh_release:734174248:v0.6.5",
+     "gh_release:734174248:v0.6.2"
+    ],
+    "evidence": [
+     "gh_readme:734174248"
+    ],
+    "latency_ms": 1125.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_205",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:31792824:3.18.0-0.1.pre",
+     "gh_release:31792824:3.17.0-0.1.pre",
+     "gh_release:31792824:3.13.0-0.1.pre",
+     "gh_readme:31792824",
+     "gh_release:31792824:3.15.0-15.1.pre"
+    ],
+    "evidence": [
+     "hn_story:49280061"
+    ],
+    "latency_ms": 1204.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_206",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:11225014:v3.6.16",
+     "gh_release:11225014:v3.6.14",
+     "gh_release:11225014:v3.6.15",
+     "gh_release:11225014:v3.7.3",
+     "gh_release:11225014:v3.7.0"
+    ],
+    "evidence": [
+     "gh_release:11225014:v3.6.16",
+     "gh_release:11225014:v3.7.3"
+    ],
+    "latency_ms": 1156.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_207",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:599547518:v0.32.0",
+     "gh_release:599547518:v0.30.0",
+     "gh_release:599547518:v0.27.0",
+     "gh_release:599547518:v0.25.0",
+     "gh_release:599547518:v0.29.0"
+    ],
+    "evidence": [
+     "gh_release:599547518:v0.32.0"
+    ],
+    "latency_ms": 1094.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_208",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:1139971460",
+     "gh_release:1139971460:v0.51.0",
+     "gh_release:1139971460:v1.1.0",
+     "hn_story:47189599",
+     "gh_release:1139971460:v0.50.0"
+    ],
+    "evidence": [
+     "gh_readme:1139971460"
+    ],
+    "latency_ms": 1218.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_209",
+    "category": "release_content",
+    "retrieved": [
+     "hn_story:48132488",
+     "hn_story:48150900",
+     "hn_story:48132522",
+     "hn_story:48016880",
+     "hn_story:48133323"
+    ],
+    "evidence": [
+     "hn_story:48132488",
+     "gh_release:357728969:bun-v1.4.0",
+     "gh_release:357728969:bun-v1.4.4"
+    ],
+    "latency_ms": 1203.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.3333333333333333,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_210",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:263727855:py-2.0.0-rc.2",
+     "gh_release:263727855:py-2.0.0",
+     "gh_release:263727855:py-2.0.0-rc.1",
+     "gh_release:263727855:py-1.44.0",
+     "gh_readme:263727855"
+    ],
+    "evidence": [
+     "gh_release:263727855:py-2.0.0",
+     "gh_release:263727855:py-2.1.0"
+    ],
+    "latency_ms": 1188.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_251",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "gh_release:214587193:1.25.12",
+     "gh_release:214587193:1.25.03",
+     "gh_release:214587193:v1.26.07",
+     "gh_release:214587193:v1.26.04",
+     "gh_release:214587193:v1.26.03"
+    ],
+    "evidence": [
+     "hn_story:49934784"
+    ],
+    "latency_ms": 1141.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_255",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "hn_story:46769606",
+     "hn_story:48585879",
+     "gh_readme:15634981",
+     "gh_release:15634981:4.7-stable",
+     "gh_release:15634981:4.6-stable"
+    ],
+    "evidence": [
+     "hn_story:46769606"
+    ],
+    "latency_ms": 1234.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_264",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "hn_story:47192505",
+     "gh_release:725205304:v0.1.911-beta",
+     "gh_release:725205304:v0.1.907-beta",
+     "hn_story:47414372",
+     "gh_release:725205304:v0.1.902-beta"
+    ],
+    "evidence": [
+     "hn_story:49365443"
+    ],
+    "latency_ms": 1250.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_265",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "hn_story:49156011",
+     "hn_story:45877770",
+     "hn_story:48546890",
+     "gh_readme:60246359",
+     "gh_readme:512901698"
+    ],
+    "evidence": [
+     "hn_story:49156011",
+     "hn_story:48546890"
+    ],
+    "latency_ms": 1172.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_272",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "hn_story:46006016",
+     "gh_release:806618581:v3.6.3",
+     "hn_story:49890647",
+     "hn_story:49367350",
+     "gh_release:806618581:v3.8.0"
+    ],
+    "evidence": [
+     "hn_story:46006016"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_282",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "gh_readme:134012064",
+     "gh_release:617502359:v0.22.0-beta.1",
+     "hn_story:46370192",
+     "gh_release:617502359:v0.21.0-beta.1",
+     "gh_release:134012064:v4.2.23"
+    ],
+    "evidence": [
+     "gh_release:134012064:v4.2.0",
+     "gh_release:134012064:v4.2.25"
+    ],
+    "latency_ms": 1172.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_284",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "hn_story:50160877",
+     "hn_story:49857132",
+     "gh_release:6838921:v3.13.2",
+     "gh_release:402945349:4.0.12",
+     "hn_story:49127031"
+    ],
+    "evidence": [
+     "hn_story:50160877"
+    ],
+    "latency_ms": 1703.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_285",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "gh_readme:1301584",
+     "gh_release:1301584:v1.7.1",
+     "gh_release:1301584:v1.8.0",
+     "gh_release:1301584:v1.7.0",
+     "gh_release:1301584:v1.10.0"
+    ],
+    "evidence": [
+     "gh_release:1301584:v1.10.2"
+    ],
+    "latency_ms": 1906.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_291",
+    "category": "decision",
+    "retrieved": [
+     "hn_story:46646645",
+     "gh_release:348060227:@astrojs/cloudflare@14.4.2",
+     "hn_story:48821653",
+     "gh_readme:348060227",
+     "gh_release:831066597:v2.7.4"
+    ],
+    "evidence": [
+     "hn_story:46646645",
+     "hn_story:48821653"
+    ],
+    "latency_ms": 1516.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_292",
+    "category": "decision",
+    "retrieved": [
+     "hn_story:46569512",
+     "gh_readme:351806852",
+     "gh_release:351806852:release-9067",
+     "gh_release:351806852:release-compute-9073",
+     "gh_release:351806852:release-9129"
+    ],
+    "evidence": [
+     "hn_story:46569512"
+    ],
+    "latency_ms": 1438.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_293",
+    "category": "decision",
+    "retrieved": [
+     "hn_story:47454017",
+     "gh_release:1149107700:v2.0.0-rc.1",
+     "gh_readme:180687624",
+     "gh_readme:610316941",
+     "gh_readme:1168714080"
+    ],
+    "evidence": [
+     "hn_story:47450142"
+    ],
+    "latency_ms": 1156.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_304",
+    "category": "decision",
+    "retrieved": [
+     "gh_release:470579591:unlshd-089",
+     "gh_readme:470579591",
+     "gh_release:470579591:unlshd-085",
+     "gh_release:1109112755:v1.5.0-rc-4"
+    ],
+    "evidence": [
+     "hn_story:48021901"
+    ],
+    "latency_ms": 500.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_315",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_readme:569041",
+     "hn_story:46678710",
+     "hn_story:45759199",
+     "gh_readme:1245355924",
+     "gh_release:605673387:v4.16.0"
+    ],
+    "evidence": [
+     "gh_release:569041:curl-8_23_0"
+    ],
+    "latency_ms": 1515.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_317",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_release:72495579:v1.26.4",
+     "gh_release:72495579:v1.27.3",
+     "gh_release:72495579:v28.2.0",
+     "gh_release:72495579:v1.26.3",
+     "gh_release:72495579:v1.27.0-rc0"
+    ],
+    "evidence": [
+     "gh_release:72495579:v28.0.0",
+     "gh_release:72495579:v1.27.2"
+    ],
+    "latency_ms": 1766.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_318",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_readme:436658287",
+     "hn_story:48323844",
+     "hn_story:47047825",
+     "gh_release:436658287:v1.5.6",
+     "gh_release:436658287:v2.1.1"
+    ],
+    "evidence": [
+     "gh_readme:436658287"
+    ],
+    "latency_ms": 1406.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_319",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_readme:147886080",
+     "gh_release:147886080:v1.20.12",
+     "gh_release:147886080:v2.4.3",
+     "gh_release:147886080:v2.3.6",
+     "gh_release:147886080:v2.2.6"
+    ],
+    "evidence": [
+     "gh_readme:147886080"
+    ],
+    "latency_ms": 1516.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_327",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_readme:147886080",
+     "gh_readme:155220641",
+     "gh_release:276901861:v1.5.0",
+     "hn_story:46764156",
+     "gh_release:276901861:v1.3.0"
+    ],
+    "evidence": [
+     "gh_release:155220641:v5.21"
+    ],
+    "latency_ms": 1562.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_328",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_release:1151617003:v2.5.1",
+     "gh_readme:100982449",
+     "gh_release:100982449:v4.0.14",
+     "gh_release:1151617003:v1.9.0",
+     "gh_release:1151617003:v2.5.0"
+    ],
+    "evidence": [
+     "gh_release:100982449:v4.1.5",
+     "gh_release:100982449:v4.1.6"
+    ],
+    "latency_ms": 532.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_329",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_release:15111821:v12.4.13",
+     "gh_release:15111821:v12.4.14",
+     "gh_release:15111821:v13.3.0",
+     "gh_release:15111821:v13.2.4",
+     "gh_release:15111821:v13.2.5"
+    ],
+    "evidence": [
+     "gh_release:15111821:v12.4.3+security-02",
+     "gh_release:15111821:v12.4.14",
+     "gh_release:15111821:v13.3.0"
+    ],
+    "latency_ms": 1187.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.6666666666666666,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_331",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_readme:10062775",
+     "gh_readme:503137448",
+     "gh_release:1036865607:v0.92.6",
+     "gh_readme:152246072",
+     "gh_release:1036865607:v1.0.1"
+    ],
+    "evidence": [
+     "gh_readme:503137448"
+    ],
+    "latency_ms": 1485.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_334",
+    "category": "unanswerable",
+    "retrieved": [
+     "gh_readme:1152193330",
+     "gh_readme:1207153645",
+     "gh_release:250510075:v1.10.0",
+     "gh_release:155220641:v5.21",
+     "gh_readme:928102730"
+    ],
+    "evidence": [
+     "gh_readme:1152193330"
+    ],
+    "latency_ms": 1265.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_348",
+    "category": "ambiguous",
+    "retrieved": [
+     "gh_release:1074561042:v1.3.0",
+     "gh_release:863835427:1.25.0-rc.0",
+     "gh_release:863835427:1.24.0-rc.0",
+     "gh_release:1149107700:v2.0.0-rc.1",
+     "gh_release:863835427:1.23.0-rc.0"
+    ],
+    "evidence": [
+     "gh_release:1149107700:v2.0.0-rc.4",
+     "gh_release:47508644:v2.0.0-beta.2",
+     "gh_release:640079149:v2.0.0-alpha.7",
+     "gh_release:47508644:v1.15.2",
+     "gh_release:263727855:py-2.0.0",
+     "gh_release:531380835:v2.0.0"
+    ],
+    "latency_ms": 453.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_353",
+    "category": "ambiguous",
+    "retrieved": [
+     "gh_release:531380835:v1.13.8",
+     "gh_readme:531380835",
+     "gh_release:531380835:asr-models-qnn-binary-3",
+     "gh_release:531380835:asr-models-qnn-3",
+     "gh_release:531380835:v2.0.1"
+    ],
+    "evidence": [
+     "gh_release:531380835:v2.0.0"
+    ],
+    "latency_ms": 1422.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_367",
+    "category": "was_hot",
+    "retrieved": [
+     "gh_release:82208127:140.0",
+     "gh_release:82208127:144.0",
+     "gh_release:249480042:150.0",
+     "gh_release:82208127:135.0",
+     "gh_release:249480042:148.0"
+    ],
+    "evidence": [
+     "gh_release:82208127:144.0",
+     "gh_release:249480042:154.0"
+    ],
+    "latency_ms": 1531.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_368",
+    "category": "was_hot",
+    "retrieved": [
+     "gh_release:197081291:0.14.0",
+     "hn_story:46185323",
+     "gh_readme:197081291",
+     "hn_story:45830829",
+     "gh_release:197081291:0.9.0"
+    ],
+    "evidence": [
+     "gh_release:197081291:0.14.0"
+    ],
+    "latency_ms": 1391.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_370",
+    "category": "was_hot",
+    "retrieved": [
+     "gh_release:490677825:v3.1.10",
+     "gh_release:490677825:v3.1.9",
+     "gh_release:490677825:v3.1.13",
+     "gh_release:490677825:v3.1.12",
+     "gh_release:490677825:v3.1.14"
+    ],
+    "evidence": [
+     "gh_release:490677825:v3.1.18"
+    ],
+    "latency_ms": 1469.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_385",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:49412556",
+     "gh_release:49412556:0.24.1",
+     "gh_release:49412556:0.26.1",
+     "gh_release:49412556:0.25.0",
+     "gh_release:49412556:0.21"
+    ],
+    "evidence": [
+     "gh_readme:49412556",
+     "gh_readme:357707809"
+    ],
+    "latency_ms": 1094.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_386",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:131212638",
+     "hn_story:49954243",
+     "gh_readme:107505869",
+     "gh_release:131212638:release-20260831.0",
+     "gh_release:131212638:release-20261005.0"
+    ],
+    "evidence": [
+     "gh_readme:107505869",
+     "gh_readme:131212638"
+    ],
+    "latency_ms": 1671.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_387",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:245166720",
+     "gh_release:245166720:v0.9.7",
+     "gh_release:245166720:v0.8.3",
+     "gh_release:245166720:v0.9.8",
+     "gh_release:245166720:v0.10.0"
+    ],
+    "evidence": [
+     "gh_readme:245166720"
+    ],
+    "latency_ms": 1235.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_388",
+    "category": "what_is",
+    "retrieved": [
+     "gh_release:436297812:v0.29.1",
+     "gh_release:436297812:v0.31.0",
+     "gh_release:436297812:v0.30.0",
+     "gh_release:436297812:v0.29.0",
+     "gh_release:436297812:v0.31.0-rc.2"
+    ],
+    "evidence": [
+     "gh_readme:436297812"
+    ],
+    "latency_ms": 1406.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_389",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:438803890",
+     "gh_release:438803890:v2025.118.151840",
+     "gh_release:438803890:v2026.906.222525",
+     "gh_release:438803890:v2026.1018.5342",
+     "gh_release:438803890:v2026.1017.185028"
+    ],
+    "evidence": [
+     "gh_readme:438803890"
+    ],
+    "latency_ms": 1453.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_390",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:486815039",
+     "gh_readme:1128025899",
+     "gh_readme:116817549",
+     "gh_readme:117591846",
+     "gh_readme:638513786"
+    ],
+    "evidence": [
+     "gh_readme:486815039"
+    ],
+    "latency_ms": 1188.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_391",
+    "category": "what_is",
+    "retrieved": [
+     "gh_release:91151442:v0.29.0",
+     "gh_release:91151442:v0.29.2",
+     "gh_release:91151442:v0.30.0",
+     "gh_readme:91151442",
+     "gh_release:91151442:v0.28.3"
+    ],
+    "evidence": [
+     "gh_readme:91151442",
+     "gh_release:91151442:v0.30.0"
+    ],
+    "latency_ms": 1453.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_392",
+    "category": "what_is",
+    "retrieved": [
+     "gh_release:13836499:5.5",
+     "gh_release:13836499:4.0.0",
+     "hn_story:47874854",
+     "gh_release:13836499:5.0",
+     "gh_readme:13836499"
+    ],
+    "evidence": [
+     "gh_readme:13836499"
+    ],
+    "latency_ms": 1656.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.2
+   },
+   {
+    "id": "kcc_393",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:44804216",
+     "hn_story:46854642",
+     "gh_release:44804216:v0.119.0-beta.1",
+     "gh_release:44804216:v0.119.0-beta.2",
+     "gh_release:44804216:v0.119.0-beta.3"
+    ],
+    "evidence": [
+     "gh_readme:44804216"
+    ],
+    "latency_ms": 1391.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_394",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:105944401",
+     "gh_readme:16563587",
+     "gh_release:105944401:v2026.1.1.1",
+     "gh_release:105944401:v2026.1.1.2",
+     "gh_release:105944401:v2026.1.1.0"
+    ],
+    "evidence": [
+     "gh_readme:16563587",
+     "gh_readme:105944401"
+    ],
+    "latency_ms": 1609.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_395",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:46185323",
+     "gh_readme:197081291",
+     "gh_readme:261124045",
+     "gh_readme:165522651",
+     "gh_release:197081291:0.13.1"
+    ],
+    "evidence": [
+     "gh_readme:261124045",
+     "gh_readme:197081291"
+    ],
+    "latency_ms": 1375.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_396",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:660776503",
+     "gh_release:660776503:v0.26.0-rc.2",
+     "gh_release:660776503:v0.26.0-rc.3",
+     "gh_release:660776503:v0.26.0-rc.4",
+     "hn_story:49924275"
+    ],
+    "evidence": [
+     "gh_readme:660776503"
+    ],
+    "latency_ms": 1406.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_397",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:643647588",
+     "gh_release:1318916159:v1.1.8",
+     "gh_release:643647588:v0.20.0-Beta",
+     "gh_release:1318916159:v1.1.9",
+     "gh_release:643647588:v0.21.0-Beta"
+    ],
+    "evidence": [
+     "gh_readme:643647588"
+    ],
+    "latency_ms": 1766.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_398",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:60667730",
+     "gh_readme:145338929",
+     "gh_readme:208325027",
+     "gh_readme:1083590674",
+     "gh_release:145338929:v2.0"
+    ],
+    "evidence": [
+     "gh_readme:60667730"
+    ],
+    "latency_ms": 1219.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_399",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:15333471",
+     "gh_readme:22887094",
+     "gh_release:15333471:v17.6.0",
+     "gh_release:22887094:5.4.0-rc1",
+     "gh_release:22887094:5.4.0"
+    ],
+    "evidence": [
+     "gh_readme:22887094",
+     "gh_readme:15333471"
+    ],
+    "latency_ms": 1187.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_400",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:531380835",
+     "gh_release:531380835:v1.13.8",
+     "gh_release:531380835:v2.0.1",
+     "gh_release:531380835:tauri",
+     "gh_release:531380835:v1.13.5"
+    ],
+    "evidence": [
+     "gh_readme:531380835"
+    ],
+    "latency_ms": 1344.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_401",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:155297903",
+     "gh_release:155297903:v11.1.1",
+     "gh_release:155297903:v11.3.2",
+     "gh_release:155297903:v11.3.4",
+     "gh_release:155297903:v11.3.3"
+    ],
+    "evidence": [
+     "gh_readme:155297903"
+    ],
+    "latency_ms": 1672.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_402",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:5298790",
+     "gh_release:5298790:v1.17.0",
+     "gh_release:5298790:v1.18.0-alpha1",
+     "gh_release:5298790:v1.16.1",
+     "gh_release:5298790:v1.16.2"
+    ],
+    "evidence": [
+     "gh_readme:5298790"
+    ],
+    "latency_ms": 1187.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_403",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:230660669",
+     "gh_release:230660669:v1.19.1",
+     "gh_release:230660669:v1.19.0",
+     "gh_release:230660669:v1.21.2",
+     "gh_release:230660669:v1.21.3"
+    ],
+    "evidence": [
+     "gh_readme:230660669"
+    ],
+    "latency_ms": 1782.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_404",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:146327667",
+     "gh_readme:1241706788",
+     "gh_readme:208728772",
+     "gh_release:146327667:v0.52.0",
+     "gh_readme:537603333"
+    ],
+    "evidence": [
+     "gh_readme:146327667"
+    ],
+    "latency_ms": 1406.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_405",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:48299818",
+     "gh_release:410749029:v2.0.0-alpha.1",
+     "gh_release:48299818:v0.22.0",
+     "gh_readme:1147961398",
+     "gh_release:48299818:v0.23.0"
+    ],
+    "evidence": [
+     "gh_readme:48299818"
+    ],
+    "latency_ms": 1453.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_406",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:708266011",
+     "gh_release:616505806:v24.01.1",
+     "gh_release:708266011:v2.5.0",
+     "gh_release:1122873619:v2.6.16",
+     "gh_release:708266011:v2.10.0"
+    ],
+    "evidence": [
+     "gh_readme:708266011"
+    ],
+    "latency_ms": 1547.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_407",
+    "category": "what_is",
+    "retrieved": [
+     "hn_story:46769606",
+     "hn_story:48686190",
+     "hn_story:48585879",
+     "gh_readme:15634981",
+     "gh_readme:395341383"
+    ],
+    "evidence": [
+     "gh_readme:395341383"
+    ],
+    "latency_ms": 1500.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.2
+   },
+   {
+    "id": "kcc_409",
+    "category": "what_is",
+    "retrieved": [
+     "gh_readme:551376520",
+     "gh_release:9384267:v45.0.0",
+     "gh_release:9384267:v46.0.0-alpha.1",
+     "gh_readme:9384267",
+     "gh_release:9384267:v42.11.18"
+    ],
+    "evidence": [
+     "gh_readme:551376520"
+    ],
+    "latency_ms": 1422.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_410",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:1903522:php-8.2.35",
+     "gh_release:1903522:php-8.2.34",
+     "gh_release:1903522:php-8.4.27",
+     "gh_release:1903522:php-8.5.12",
+     "gh_release:1903522:php-8.3.36"
+    ],
+    "evidence": [
+     "gh_release:1903522:php-8.2.35",
+     "gh_release:1903522:php-8.5.12"
+    ],
+    "latency_ms": 1484.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_411",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:538746:v4.0.9",
+     "gh_release:538746:v4.0.8",
+     "gh_release:538746:v4.1.0-preview1",
+     "gh_release:538746:v4.0.7",
+     "gh_release:538746:v4.0.6"
+    ],
+    "evidence": [
+     "gh_release:538746:v4.0.9",
+     "gh_release:538746:v4.0.8",
+     "gh_release:538746:v3_4_12",
+     "gh_release:538746:v3_3_13"
+    ],
+    "latency_ms": 1375.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_412",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:72495579:v1.27.2",
+     "gh_release:72495579:v1.27.0",
+     "gh_release:72495579:v28.2.0",
+     "gh_release:72495579:v1.27.3",
+     "gh_release:72495579:v28.0.0"
+    ],
+    "evidence": [
+     "gh_release:72495579:v28.0.0",
+     "gh_release:72495579:v28.2.0"
+    ],
+    "latency_ms": 1563.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_413",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:437245741:v2.0.0",
+     "gh_release:437245741:v1.40.0",
+     "gh_release:437245741:v1.40.2",
+     "gh_release:437245741:v1.38.0",
+     "gh_readme:437245741"
+    ],
+    "evidence": [
+     "gh_release:437245741:v2.0.0",
+     "gh_release:437245741:v2.0.2"
+    ],
+    "latency_ms": 1093.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_414",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:29028775:v0.88.0-rc.5",
+     "gh_release:29028775:v0.88.0-rc.1",
+     "gh_release:29028775:v0.88.0",
+     "gh_release:29028775:v0.88.1",
+     "gh_release:29028775:v0.88.0-rc.6"
+    ],
+    "evidence": [
+     "gh_release:29028775:v0.88.0",
+     "gh_release:29028775:v0.88.1"
+    ],
+    "latency_ms": 1735.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_415",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:498011141:v0.41.0",
+     "gh_release:498011141:v0.40.0",
+     "gh_release:498011141:v0.38.0",
+     "gh_release:498011141:v0.42.1",
+     "gh_release:498011141:v0.39.0"
+    ],
+    "evidence": [
+     "gh_release:498011141:v0.42.1",
+     "gh_release:498011141:v0.42.0"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.25
+   },
+   {
+    "id": "kcc_416",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:155220641:v5.21",
+     "gh_release:155220641:v5.17.0",
+     "gh_readme:155220641",
+     "gh_release:155220641:v5.16.0",
+     "gh_release:155220641:v5.18.0"
+    ],
+    "evidence": [
+     "gh_release:155220641:v5.19.0",
+     "gh_release:155220641:v5.20.0",
+     "gh_release:155220641:v5.21"
+    ],
+    "latency_ms": 1438.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.3333333333333333,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_417",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:15111821:v12.4.13",
+     "gh_release:15111821:v13.1.9",
+     "gh_release:15111821:v13.3.0",
+     "gh_release:15111821:v13.2.3",
+     "gh_release:15111821:v13.0.11"
+    ],
+    "evidence": [
+     "gh_release:15111821:v12.4.14",
+     "gh_release:15111821:v12.4.13",
+     "gh_release:15111821:v13.2.5",
+     "gh_release:15111821:v13.3.0"
+    ],
+    "latency_ms": 1796.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_419",
+    "category": "release_content",
+    "retrieved": [
+     "hn_story:45907259",
+     "gh_release:53238813:7.0.9",
+     "gh_release:53238813:7.0.5",
+     "hn_story:48469658",
+     "gh_release:1156604835:v1.8.1-rc1"
+    ],
+    "evidence": [
+     "gh_release:53238813:7.0.0"
+    ],
+    "latency_ms": 1157.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_420",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:221654678:v3.4.0",
+     "gh_release:221654678:v3.1.0",
+     "gh_release:221654678:v3.0.0",
+     "gh_release:221654678:v3.2.0",
+     "gh_release:221654678:v3.3.0"
+    ],
+    "evidence": [
+     "gh_release:221654678:v2.31.0",
+     "gh_release:221654678:v3.0.0",
+     "gh_release:221654678:v3.1.0",
+     "gh_release:221654678:v3.2.0"
+    ],
+    "latency_ms": 1078.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.75,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_421",
+    "category": "release_content",
+    "retrieved": [
+     "gh_readme:56342508",
+     "gh_release:56342508:v2.16.0",
+     "gh_release:56342508:v2.22.0",
+     "gh_release:56342508:v2.19.0",
+     "gh_release:56342508:v2.18.0"
+    ],
+    "evidence": [
+     "gh_release:56342508:v1.76.0",
+     "gh_release:56342508:v2.14.0",
+     "gh_release:56342508:v2.21.0"
+    ],
+    "latency_ms": 1390.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_422",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:67836789:tokio-1.51.5",
+     "gh_release:67836789:tokio-1.51.6",
+     "gh_release:67836789:tokio-1.51.4",
+     "gh_readme:67836789",
+     "gh_release:67836789:tokio-1.54.0"
+    ],
+    "evidence": [
+     "gh_release:67836789:tokio-1.51.6",
+     "gh_release:67836789:tokio-1.54.0",
+     "gh_readme:67836789"
+    ],
+    "latency_ms": 1266.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_423",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:12618379:4.1.16",
+     "gh_release:12618379:4.1.15",
+     "gh_release:12618379:4.1.14",
+     "gh_release:12618379:4.1.13",
+     "gh_release:12618379:4.1.17"
+    ],
+    "evidence": [
+     "gh_release:12618379:5.0.0",
+     "gh_release:12618379:4.1.17",
+     "gh_release:12618379:5.0.9"
+    ],
+    "latency_ms": 1250.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.3333333333333333,
+    "rr": 0.2
+   },
+   {
+    "id": "kcc_424",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:15452919:v1.17.9",
+     "gh_release:537233603:v2.8.1",
+     "gh_release:15452919:v1.17.10",
+     "gh_release:537233603:v2.8.0"
+    ],
+    "evidence": [
+     "gh_release:15452919:v1.17.9",
+     "gh_release:15452919:v1.17.10",
+     "gh_release:15452919:v1.17.8"
+    ],
+    "latency_ms": 453.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.6666666666666666,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_425",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:125266328:26.10.1",
+     "gh_release:125266328:26.10.0",
+     "gh_release:125266328:26.5.1",
+     "gh_release:125266328:26.3.0",
+     "gh_release:1157102282:v3.8.51"
+    ],
+    "evidence": [
+     "gh_release:125266328:26.10.0",
+     "gh_release:125266328:26.10.1",
+     "gh_release:125266328:26.1.0"
+    ],
+    "latency_ms": 1422.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.6666666666666666,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_426",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:75785240:v4.39.20",
+     "gh_release:75785240:v4.39.28",
+     "gh_readme:75785240",
+     "gh_release:75785240:v4.39.23",
+     "gh_release:75785240:v4.39.21"
+    ],
+    "evidence": [
+     "gh_release:75785240:v4.39.20",
+     "gh_release:75785240:v4.39.28",
+     "gh_release:75785240:v4.39.23"
+    ],
+    "latency_ms": 1344.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_427",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:49609581:v7.6.9",
+     "gh_release:49609581:v7.6.8",
+     "gh_release:49609581:v7.5.13",
+     "gh_release:49609581:v7.6.6",
+     "gh_release:49609581:v7.4.22"
+    ],
+    "evidence": [
+     "gh_release:49609581:v7.6.8",
+     "gh_release:49609581:v7.6.9",
+     "gh_release:49609581:v7.4.22"
+    ],
+    "latency_ms": 1187.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_428",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:100060912:v1.25.2733.0",
+     "gh_release:100060912:v1.26.2734.0",
+     "gh_release:100060912:v1.25.1912.0",
+     "gh_release:100060912:v1.24.11911.0",
+     "gh_release:100060912:v1.25.1322.0"
+    ],
+    "evidence": [
+     "gh_release:100060912:v1.25.2733.0",
+     "gh_release:100060912:v1.26.2734.0",
+     "gh_release:100060912:v1.24.12741.0"
+    ],
+    "latency_ms": 1219.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.6666666666666666,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_429",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:147886080:v1.20.14",
+     "gh_release:147886080:v1.20.13",
+     "gh_release:147886080:v1.20.12",
+     "gh_release:147886080:v2.2.7",
+     "gh_release:147886080:v2.3.7"
+    ],
+    "evidence": [
+     "gh_release:147886080:v1.20.14",
+     "gh_release:147886080:v2.2.7",
+     "gh_release:147886080:v2.3.7",
+     "gh_readme:147886080"
+    ],
+    "latency_ms": 1422.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.75,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_430",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:569041:curl-8_21_0",
+     "gh_release:569041:curl-8_23_0",
+     "gh_release:569041:curl-8_22_0",
+     "gh_readme:569041",
+     "gh_release:1359743689:db-latest"
+    ],
+    "evidence": [
+     "gh_release:569041:curl-8_23_0",
+     "gh_release:569041:curl-8_22_0"
+    ],
+    "latency_ms": 1141.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_431",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:159080189:v4.0.0-rc1",
+     "gh_release:1144502403:v2026.10.0",
+     "gh_release:1161133516:v1.7.4",
+     "gh_readme:159080189",
+     "gh_release:1207816350:v4.12.0"
+    ],
+    "evidence": [
+     "gh_release:12888993:2026.10.0",
+     "gh_release:12888993:2026.10.1",
+     "gh_release:12888993:2026.10.2",
+     "gh_release:12888993:2026.10.3"
+    ],
+    "latency_ms": 515.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_432",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:235860204:v0.19.8",
+     "gh_release:235860204:v0.19.5",
+     "gh_release:235860204:v0.18.9",
+     "gh_release:235860204:v0.19.2",
+     "gh_release:235860204:v0.19.6"
+    ],
+    "evidence": [
+     "gh_release:235860204:v0.19.8",
+     "gh_release:235860204:v0.19.7"
+    ],
+    "latency_ms": 1453.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_456",
+    "category": "project_alive",
+    "retrieved": [
+     "gh_readme:567664941",
+     "hn_story:46502051",
+     "gh_readme:91350924",
+     "gh_release:141026475:5.12.0",
+     "gh_release:141026475:5.21.0"
+    ],
+    "evidence": [
+     "hn_story:46502051"
+    ],
+    "latency_ms": 1766.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_459",
+    "category": "release_content",
+    "retrieved": [
+     "gh_release:3666841:1.23.3",
+     "gh_release:3666841:1.23.1",
+     "gh_readme:1245355924",
+     "gh_release:32549942:v2.6.0",
+     "gh_release:330405184:v2.3.3"
+    ],
+    "evidence": [
+     "gh_release:32549942:v2.0.0",
+     "gh_release:3666841:1.25",
+     "gh_release:3666841:1.23.3",
+     "gh_release:27452807:4.7.0.0",
+     "gh_release:108945912:v1.3.7",
+     "gh_release:32549942:v1.12.1",
+     "gh_release:108945912:v1.3.5",
+     "gh_release:108945912:v1.3.6"
+    ],
+    "latency_ms": 1328.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.125,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_463",
+    "category": "project_alive",
+    "retrieved": [
+     "gh_readme:54168759",
+     "gh_release:54168759:v0.5.1",
+     "gh_readme:351806852",
+     "gh_readme:734174248",
+     "gh_release:54168759:v0.5.0-rc.4"
+    ],
+    "evidence": [
+     "gh_release:54168759:v0.5.2",
+     "gh_release:54168759:v0.5.1"
+    ],
+    "latency_ms": 1719.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_470",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "hn_story:48323844",
+     "hn_story:47047825",
+     "gh_readme:436658287",
+     "gh_release:436658287:v2.0.3",
+     "gh_release:436658287:v2.1.1"
+    ],
+    "evidence": [
+     "hn_story:47047825",
+     "hn_story:48323844"
+    ],
+    "latency_ms": 1484.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_472",
+    "category": "unanswerable_partial",
+    "retrieved": [
+     "gh_readme:639741520",
+     "gh_release:639741520:0.7.4",
+     "gh_readme:782634112",
+     "hn_story:46772009",
+     "gh_release:639741520:0.7.5"
+    ],
+    "evidence": [
+     "hn_story:46772009"
+    ],
+    "latency_ms": 1094.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.25
+   },
+   {
+    "id": "kcc_481",
+    "category": "decision_context",
+    "retrieved": [
+     "gh_readme:331227477",
+     "gh_release:206649463:v0.16.0",
+     "gh_readme:48109239",
+     "gh_release:206649463:v0.19.0",
+     "gh_release:206649463:v0.20.0"
+    ],
+    "evidence": [
+     "gh_release:206649463:v0.22.0",
+     "gh_release:331227477:aya-v0.14.0",
+     "gh_release:331227477:aya-v0.15.0"
+    ],
+    "latency_ms": 1219.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_482",
+    "category": "decision_context",
+    "retrieved": [
+     "gh_readme:1224172037",
+     "gh_readme:44662669",
+     "gh_release:44662669:26.2.2",
+     "gh_release:44662669:26.2.1",
+     "gh_readme:198484780"
+    ],
+    "evidence": [
+     "gh_readme:1224172037"
+    ],
+    "latency_ms": 1390.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_483",
+    "category": "decision_context",
+    "retrieved": [
+     "gh_readme:377163326",
+     "gh_readme:28647218",
+     "gh_release:377163326:v2026.2.2",
+     "gh_release:377163326:v2026.2.3",
+     "gh_release:377163326:v2026.3.1"
+    ],
+    "evidence": [
+     "gh_readme:377163326",
+     "gh_readme:197275551"
+    ],
+    "latency_ms": 1375.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_487",
+    "category": "decision_context",
+    "retrieved": [
+     "gh_release:1149107700:v2.0.0-rc.1",
+     "gh_release:1149107700:v2.0.0-rc.3",
+     "gh_readme:1149107700",
+     "gh_release:1149107700:v2.0.0-rc.4",
+     "gh_release:1149107700:v1.8.0"
+    ],
+    "evidence": [
+     "gh_readme:1149107700"
+    ],
+    "latency_ms": 1157.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 1.0,
+    "rr": 0.3333333333333333
+   },
+   {
+    "id": "kcc_490",
+    "category": "decision_context",
+    "retrieved": [
+     "gh_readme:189640071",
+     "gh_release:189640071:v3.28.0",
+     "gh_readme:33884891",
+     "gh_readme:205706595",
+     "gh_readme:980008138"
+    ],
+    "evidence": [
+     "gh_release:189640071:v3.29.1"
+    ],
+    "latency_ms": 1109.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   },
+   {
+    "id": "kcc_494",
+    "category": "decision_context",
+    "retrieved": [
+     "gh_readme:332880689",
+     "gh_release:332880689:v4.5.0",
+     "gh_release:332880689:v4.5.1",
+     "hn_story:47022745",
+     "gh_release:332880689:v4.4.4"
+    ],
+    "evidence": [
+     "gh_release:332880689:v4.3.24",
+     "gh_release:332880689:v4.5.0"
+    ],
+    "latency_ms": 1250.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 0.5
+   },
+   {
+    "id": "kcc_497",
+    "category": "decision_context",
+    "retrieved": [
+     "hn_story:49300759",
+     "gh_readme:299354207",
+     "gh_release:299354207:1.4.7",
+     "gh_release:299354207:1.4.4",
+     "gh_release:299354207:1.4.2"
+    ],
+    "evidence": [
+     "hn_story:49300759",
+     "gh_release:299354207:1.5.0",
+     "gh_release:299354207:1.4.4",
+     "gh_release:299354207:1.4.9"
+    ],
+    "latency_ms": 1453.0,
+    "error": null,
+    "degraded": null,
+    "hit": 1,
+    "recall": 0.5,
+    "rr": 1.0
+   },
+   {
+    "id": "kcc_500",
+    "category": "decision_context",
+    "retrieved": [
+     "gh_release:1167788341:v2.3.3",
+     "hn_story:46968891",
+     "gh_release:1167788341:v2.3.4",
+     "gh_release:965415649:rust-v0.164.0",
+     "hn_story:47096937"
+    ],
+    "evidence": [
+     "gh_readme:1200597263"
+    ],
+    "latency_ms": 1328.0,
+    "error": null,
+    "degraded": null,
+    "hit": 0,
+    "recall": 0.0,
+    "rr": 0.0
+   }
+  ]
+ }
+]

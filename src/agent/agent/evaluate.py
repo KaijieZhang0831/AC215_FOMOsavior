@@ -323,11 +323,21 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
               "model_calls": breaker.calls(), "stopped": stopped}
     if limit is not None:
         report["limit"] = limit
+    report["over_refusal"] = over_refusal(items)
     if is_rubric:
         report["lenient"] = dict(Counter(it["result_lenient"] for it in items))
     if is_rubric and judge_llm is not None:
         report["rubric"] = rubric.summarize(items)
     return report
+
+
+def over_refusal(items: list[dict]) -> dict:
+    """Answerable questions (expected answer or partial) the agent refused, among those that did not end in an
+    error: the planner's largest error in Milestone 3 (benchmark/evaluation/README.md)."""
+    answerable = [it for it in items if it["expected"] in ANSWERING and it["got"] != "error"]
+    refused = [it["id"] for it in answerable if it["got"] == "refuse"]
+    return {"answerable": len(answerable), "refused": len(refused),
+            "rate": round(len(refused) / len(answerable), 3) if answerable else None, "ids": refused}
 
 
 def print_report(report: dict) -> None:
@@ -345,6 +355,10 @@ def print_report(report: dict) -> None:
     if report.get("lenient"):
         lc, lw = report["lenient"].get("correct", 0), report["lenient"].get("wrong", 0)
         print(f"{'TOTAL (lenient clarify)':<24}{lc:>8}{lw:>7}{'':>11}{(lc / (lc + lw) if lc + lw else 0):>7.0%}")
+    over = report.get("over_refusal") or {}
+    if over.get("answerable"):
+        print(f"{'over-refusal':<24}{over['refused']} of {over['answerable']} answerable questions refused "
+              f"({over['rate']:.0%})")
     if report.get("skipped"):
         print(f"skipped {len(report['skipped'])} disabled: " + ", ".join(s["id"] for s in report["skipped"]))
     if report.get("rubric"):
