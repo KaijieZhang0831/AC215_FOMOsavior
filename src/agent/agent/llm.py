@@ -3,11 +3,14 @@
   vertex (default)  Gemini on Vertex AI: GCP_PROJECT (+ GCP_LOCATION) and Google credentials,
                     normally your gcloud ADC (README, "Vertex AI authentication (ADC)")
   gemini            Gemini API with GEMINI_API_KEY; no GCP project needed, handy for testing
+  openai            any OpenAI-compatible chat API (OpenAI, OpenRouter for Qwen / Kimi / ..., a local server):
+                    OPENAI_API_KEY, OPENAI_BASE_URL (unset means api.openai.com) and LLM_MODEL, which has no
+                    default here. An alternative for when Gemini is unavailable; vertex stays the default.
   fake              offline stand-in for development, tests and the frontend (fake_llm.py)
 
 LLM_MODEL picks the model (default gemini-3.8-flash). LLM_ANSWER_MODEL, if set, is used for the workflow's
 answer step only (e.g. a fine-tuned model's endpoint from src/training), with GCP_ANSWER_LOCATION for its region;
-planning and SQL stay on LLM_MODEL.
+planning and SQL stay on LLM_MODEL. Both steps use the same provider.
 """
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import time
 from functools import partial
 from typing import Callable
 
-PROVIDERS = ("vertex", "gemini", "fake")
+PROVIDERS = ("vertex", "gemini", "openai", "fake")
 DEFAULT_MODEL = "gemini-3.8-flash"
 TIMEOUT_S = 45                           # per call: a stuck call fails instead of holding the request
 RETRIES = 2                              # extra tries after a fast-failing error (RETRY_CODES), not after a
@@ -28,8 +31,11 @@ def provider_name() -> str:
 
 
 def model_name(provider: str | None = None) -> str:
-    if (provider or provider_name()) == "fake":
+    provider = provider or provider_name()
+    if provider == "fake":
         return "fake"
+    if provider == "openai":   # the Gemini default means nothing to another provider
+        return _env("LLM_MODEL", "FOMO_LLM=openai needs a model name, e.g. qwen/qwen3-235b-a22b on OpenRouter")
     return os.environ.get("LLM_MODEL") or DEFAULT_MODEL
 
 
@@ -76,6 +82,8 @@ def complete(prompt: str, provider: str | None = None, json_mode: bool = True,
         return fake(prompt)
     if provider not in PROVIDERS:
         raise ValueError(f"unknown FOMO_LLM {provider!r} ({' | '.join(PROVIDERS)})")
+    if provider == "openai":
+        return _complete_openai(prompt, json_mode=json_mode, model=model or model_name(provider))
     from google.genai import errors
 
     # keep a reference: the SDK closes its HTTP connection when the Client is garbage-collected,
@@ -97,6 +105,29 @@ def complete(prompt: str, provider: str | None = None, json_mode: bool = True,
             if e.code not in RETRY_CODES or attempt == RETRIES:
                 raise
             time.sleep(2 ** attempt)  # 1 s, then 2 s
+
+
+def _complete_openai(prompt: str, json_mode: bool, model: str) -> str:
+    """FOMO_LLM=openai: one chat completion, with the same timeout and retry policy as the Gemini path."""
+    import openai  # imported lazily, like the Gemini SDK
+
+    # max_retries=0: retries happen here, on RETRY_CODES only, so a timeout is not retried (as above).
+    # base_url=None makes the SDK use OPENAI_BASE_URL if set, else api.openai.com.
+    client = openai.OpenAI(api_key=_env("OPENAI_API_KEY", "needed for FOMO_LLM=openai"),
+                           base_url=os.environ.get("OPENAI_BASE_URL") or None,
+                           timeout=TIMEOUT_S, max_retries=0)
+    for attempt in range(RETRIES + 1):
+        try:
+            resp = client.chat.completions.create(
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                **({"response_format": {"type": "json_object"}} if json_mode else {}),
+            )
+            return resp.choices[0].message.content or ""
+        except openai.APIStatusError as e:  # 429, 5xx: retry; 403 and other 4xx: raise at once
+            if e.status_code not in RETRY_CODES or attempt == RETRIES:
+                raise
+            time.sleep(2 ** attempt)
 
 
 def get_llm(provider: str | None = None) -> Callable[[str], str]:

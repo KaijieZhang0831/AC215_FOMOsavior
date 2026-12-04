@@ -41,8 +41,10 @@ x-agent: &agent
     LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-}       # optional: tuned model for the answer step (src/agent/README.md)
     GCP_ANSWER_LOCATION: ${GCP_ANSWER_LOCATION:-}
     GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
-    FOMO_LLM: ${FOMO_LLM:-vertex}               # vertex | gemini | fake (src/agent/README.md)
+    FOMO_LLM: ${FOMO_LLM:-vertex}               # vertex | gemini | openai | fake (src/agent/README.md)
     GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}         # FOMO_LLM=openai only
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}       # empty: api.openai.com; OpenRouter: https://openrouter.ai/api/v1
     # none | fake | corpus | rag | http. Default: the rag-api service below. If it is down or its index is
     # empty, the agent answers without retrieved context (workflow.run), so the stack still comes up.
     FOMO_RETRIEVER: ${FOMO_RETRIEVER:-http}

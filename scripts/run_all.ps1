@@ -97,8 +97,8 @@ if (-not $Serve -and [string]::IsNullOrEmpty($env:GITHUB_TOKEN) -and -not (Test-
 }
 if ([string]::IsNullOrEmpty($env:FOMO_RETRIEVER)) { $env:FOMO_RETRIEVER = "http" }
 if ([string]::IsNullOrEmpty($env:FOMO_RETRIEVER_URL)) { $env:FOMO_RETRIEVER_URL = "http://rag-api:8001" }
-if ($env:FOMO_LLM -ne "fake" -and [string]::IsNullOrEmpty($env:GCP_PROJECT) -and [string]::IsNullOrEmpty($env:GEMINI_API_KEY)) {
-  Write-Host "== no GCP_PROJECT or GEMINI_API_KEY in .env: the agent will use the offline fake LLM (FOMO_LLM=fake)"
+if ($env:FOMO_LLM -ne "fake" -and [string]::IsNullOrEmpty($env:GCP_PROJECT) -and [string]::IsNullOrEmpty($env:GEMINI_API_KEY) -and [string]::IsNullOrEmpty($env:OPENAI_API_KEY)) {
+  Write-Host "== no GCP_PROJECT, GEMINI_API_KEY or OPENAI_API_KEY in .env: the agent will use the offline fake LLM (FOMO_LLM=fake)"
   $env:FOMO_LLM = "fake"
 }
 # The parameter must not be called $Args: that is PowerShell's automatic variable for undeclared arguments, so a

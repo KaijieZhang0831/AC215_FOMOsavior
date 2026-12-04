@@ -6,7 +6,10 @@
 #   scripts/deploy_cloudrun.sh deploy    build both images with Cloud Build and deploy them; run it again to
 #                                        redeploy after a code change (images are tagged with the git commit);
 #                                        LLM_ANSWER_MODEL=projects/.../endpoints/<id> (+ GCP_ANSWER_LOCATION) in
-#                                        the environment deploys agent-api with the tuned model writing answers
+#                                        the environment deploys agent-api with the tuned model writing answers;
+#                                        FOMO_LLM=openai LLM_MODEL=<name> [OPENAI_BASE_URL=...] deploys it on an
+#                                        OpenAI-compatible API instead of Gemini (e.g. OpenRouter), with the key
+#                                        read from Secret Manager (OPENAI_KEY_SECRET, default openai-api-key)
 #   scripts/deploy_cloudrun.sh refresh   start a new agent-api revision so it downloads the newest data version
 #   scripts/deploy_cloudrun.sh urls      print the two service URLs
 #
@@ -21,6 +24,8 @@ REGION="${REGION:-us-east1}"
 REPO="${AR_REPO:-fomo}"
 BUCKET="${FOMO_BUCKET:-gs://fomosavior-dvc-508704}"
 MODEL="${LLM_MODEL:-gemini-3.8-flash}"
+LLM="${FOMO_LLM:-vertex}"                        # vertex (default) or openai; see agent/llm.py
+OPENAI_SECRET="${OPENAI_KEY_SECRET:-openai-api-key}"
 SA="fomo-agent-api@$PROJECT.iam.gserviceaccount.com"
 AGENT_SVC=fomo-agent-api
 FRONT_SVC=fomo-frontend
@@ -34,7 +39,7 @@ url() { gcloud run services describe "$1" --region "$REGION" --project "$PROJECT
 case "${1:-}" in
   setup)
     gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-      aiplatform.googleapis.com logging.googleapis.com --project "$PROJECT"
+      aiplatform.googleapis.com logging.googleapis.com secretmanager.googleapis.com --project "$PROJECT"
     gcloud artifacts repositories describe "$REPO" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1 ||
       gcloud artifacts repositories create "$REPO" --repository-format docker --location "$REGION" --project "$PROJECT"
     gcloud iam service-accounts describe "$SA" --project "$PROJECT" >/dev/null 2>&1 ||
@@ -52,7 +57,20 @@ case "${1:-}" in
     # keyword search alone.
     RAG_URL="$(url fomo-rag-api 2>/dev/null || true)"
     RETRIEVER="${FOMO_RETRIEVER:-$([ -n "$RAG_URL" ] && echo hybrid || echo corpus)}"
-    log "deploying $AGENT_SVC (retriever: $RETRIEVER)"
+    SECRETS=""
+    if [ "$LLM" = "openai" ]; then
+      # the key never goes into the image or the env flags: Cloud Run reads it from Secret Manager at start-up
+      [ -n "${LLM_MODEL:-}" ] || { echo "FOMO_LLM=openai needs LLM_MODEL (the provider's model name)"; exit 1; }
+      gcloud secrets describe "$OPENAI_SECRET" --project "$PROJECT" >/dev/null 2>&1 || {
+        echo "no secret $OPENAI_SECRET; create it: printf %s \"\$KEY\" | gcloud secrets create $OPENAI_SECRET --data-file=-"
+        exit 1; }
+      gcloud secrets add-iam-policy-binding "$OPENAI_SECRET" --project "$PROJECT" --member "serviceAccount:$SA" \
+        --role roles/secretmanager.secretAccessor --condition None >/dev/null
+      SECRETS="OPENAI_API_KEY=$OPENAI_SECRET:latest"
+    elif [ "$LLM" != "vertex" ]; then
+      echo "FOMO_LLM=$LLM: deploy supports vertex or openai"; exit 1
+    fi
+    log "deploying $AGENT_SVC (retriever: $RETRIEVER, llm: $LLM $MODEL)"
     # max 1 instance: conversation memory lives in the process, and it caps Gemini cost.
     # min 0: idle costs nothing, and every cold start downloads the newest data version.
     # 4Gi: the keyword index over the full corpus takes about 1.2 GiB (91k documents, measured 2026-11-06),
@@ -60,7 +78,8 @@ case "${1:-}" in
     gcloud run deploy "$AGENT_SVC" --image "$IMAGES/agent:$TAG" --region "$REGION" --project "$PROJECT" \
       --service-account "$SA" --args serve,--host,0.0.0.0 --memory 4Gi --cpu 1 --cpu-boost \
       --min-instances 0 --max-instances 1 --concurrency 20 --timeout 300 --allow-unauthenticated \
-      --set-env-vars "FOMO_LLM=vertex,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=$RETRIEVER${RAG_URL:+,FOMO_RETRIEVER_URL=$RAG_URL},FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json${LLM_ANSWER_MODEL:+,LLM_ANSWER_MODEL=$LLM_ANSWER_MODEL}${GCP_ANSWER_LOCATION:+,GCP_ANSWER_LOCATION=$GCP_ANSWER_LOCATION}"
+      ${SECRETS:+--set-secrets $SECRETS} \
+      --set-env-vars "FOMO_LLM=$LLM,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=$RETRIEVER${RAG_URL:+,FOMO_RETRIEVER_URL=$RAG_URL},FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json${LLM_ANSWER_MODEL:+,LLM_ANSWER_MODEL=$LLM_ANSWER_MODEL}${GCP_ANSWER_LOCATION:+,GCP_ANSWER_LOCATION=$GCP_ANSWER_LOCATION}${OPENAI_BASE_URL:+,OPENAI_BASE_URL=$OPENAI_BASE_URL}"
     API_URL="$(url "$AGENT_SVC")"
 
     log "building $IMAGES/frontend:$TAG against $API_URL"

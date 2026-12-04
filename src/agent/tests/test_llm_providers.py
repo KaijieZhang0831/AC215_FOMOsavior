@@ -101,8 +101,8 @@ def test_fake_provider_needs_nothing():
 
 
 def test_unknown_provider_is_rejected():
-    with pytest.raises(ValueError, match="vertex | gemini | fake"):
-        llm.get_llm("openai")
+    with pytest.raises(ValueError, match="vertex | gemini | openai | fake"):
+        llm.get_llm("nope")
 
 
 def test_answer_model_goes_to_its_own_endpoint_and_region(monkeypatch):
