@@ -1036,20 +1036,21 @@ separately (`--cov-fail-under=50`), writes the coverage table to the job summary
 
 Measured on 2026-11-24 with the start-up fix and its tests in place, on Windows and again on Linux in a git clone
 of the repository, with the commands CI runs. The clone matters: it gives every file the mode git records, which a
-Windows checkout does not show. These are local runs; this document does not report the result of any GitHub
-Actions run.
+Windows checkout does not show. The `agent` and `training` rows were measured again on 2026-12-03, on Windows at
+commit `a71f51c`, after later changes added tests to both suites. These are local runs; this document does not
+report the result of any GitHub Actions run.
 
 | Suite | Tests | Line coverage | Gate |
 |---|---|---|---|
-| `agent` (the API and backend) | 250 passed: 17 of them in `test_demo.py`, 27 in `test_startup.py` | 93% | 50% |
+| `agent` (the API and backend) | 311 passed: 17 of them in `test_demo.py`, 27 in `test_startup.py` | 96% | 50% |
 | `rag` | 74 passed | 96% | 50% |
 | `corpus` | 57 passed | 95% | 50% |
-| `training` | 47 passed | 92% | 50% |
+| `training` | 57 passed | 93% | 50% |
 | frontend, Vitest | 21 passed in 3 files | not measured | none |
 | browser end to end, Playwright | 6 passed | not applicable | none |
 | retrieval end to end | 5 checks passed | not applicable | none |
 
-Line coverage says which lines ran, not which cases were checked. With 93% coverage, the agent suite still has
+Line coverage says which lines ran, not which cases were checked. With 96% coverage, the agent suite still has
 no test for several behaviours that matter; they are listed under [Known limitations](#known-limitations).
 
 ### Continuous integration

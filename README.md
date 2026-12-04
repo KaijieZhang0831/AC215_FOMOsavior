@@ -50,10 +50,10 @@ parts into one application, documents its design, starts it with one command and
   `./scripts/run_all.sh` runs the whole pipeline and the stack.
 - **Continuous integration.** One GitHub Actions workflow lints, tests, builds every image and runs two
   end-to-end jobs on every pull request and every push to the milestone branches. It does not deploy.
-- **Unit, integration and end-to-end tests.** 469 Python tests in four suites, 21 frontend tests, 6 browser tests
+- **Unit, integration and end-to-end tests.** 499 Python tests in four suites, 21 frontend tests, 6 browser tests
   and a retrieval check of 5 steps. None of them needs credentials or a real model.
-- **Coverage above the required 50%.** Line coverage is 95.29% for the API and backend (`src/agent`) and between
-  92.53% and 96.18% for the other three Python suites.
+- **Coverage above the required 50%.** Line coverage is 95.73% for the API and backend (`src/agent`) and between
+  93.11% and 96.18% for the other three Python suites.
 - **Safer evaluation.** A benchmark run now stops at the first `403` from the model instead of sending the rest
   of its questions ([Evaluation safety](#evaluation-safety-a-refused-model-stops-the-run)).
 
@@ -196,6 +196,19 @@ document has the rest: the [solution architecture](docs/design.md#3-solution-arc
 [Cloud Run deployment view](docs/design.md#cloud-run-deployment-view), the [data flow](docs/design.md#5-data-flow),
 two [sequence diagrams](docs/design.md#6-sequence-diagrams) and the [API contract](docs/design.md#7-api-contract).
 
+**Design patterns.** The code uses these standard patterns:
+- **Strategy and factory** for the retriever and the model client: the `Retriever` protocol and `get_retriever()`
+  in `src/agent/agent/retrieval.py`, and `get_llm()` in `src/agent/agent/llm.py`, chosen by `FOMO_RETRIEVER` and
+  `FOMO_LLM`.
+- **Composite with graceful degradation**: `HybridRetriever` answers from one retriever when the other fails.
+- **Adapter**: `HttpRetriever` connects the agent to the retrieval service.
+- **Data transfer objects**: the Pydantic models in `contracts.py` are the contract between components.
+- **Pipeline** of stages, in the corpus (`stages.py`) and in the agent workflow (`workflow.py`).
+- **Guard**: a two-layer check on the model's SQL (`sqlguard.py`).
+- **Retry** of failed model calls and failed SQL.
+- **Circuit breaker** for benchmark runs (`circuit.py`).
+- **Fake objects** (`fake_llm.py`, `fakes.py`) for the tests and the credential-free demo.
+
 ### One-command local demo
 
 The demo needs only Docker: no `.env`, no GitHub token, no Gemini or Google Cloud credentials.
@@ -246,10 +259,10 @@ page's buttons, is cut; the full screenshot is
 
 | Component | Tests | Line coverage |
 |---|---:|---:|
-| Agent / API ([`src/agent`](src/agent/tests/)) | 289 | 95.29% |
+| Agent / API ([`src/agent`](src/agent/tests/)) | 311 | 95.73% |
 | RAG ([`src/rag`](src/rag/tests/)) | 74 | 96.18% |
 | Corpus ([`src/corpus`](src/corpus/tests/)) | 57 | 95.15% |
-| Training ([`src/training`](src/training/tests/)) | 49 | 92.53% |
+| Training ([`src/training`](src/training/tests/)) | 57 | 93.11% |
 | Frontend, Vitest ([`src/frontend/src/test`](src/frontend/src/test/)) | 21 | not measured |
 | Browser end to end, Playwright ([`app.spec.js`](src/frontend/e2e/app.spec.js)) | 6 | n/a |
 | Retrieval end to end ([`scripts/e2e_local.sh`](scripts/e2e_local.sh)) | 5 checks | n/a |
@@ -259,8 +272,8 @@ The screenshot and the table are two different kinds of evidence:
 - **GitHub Actions (the screenshot).** Every job of run #90 passed on GitHub's Linux runners: lint, the four
   Python suites, the image builds, the frontend tests and both end-to-end jobs. A Python suite passes only when
   its line coverage is at least 50%.
-- **Local measurement (the table).** The four Python rows were measured on 2026-11-30 at the same commit, on
-  Windows, with the commands CI runs (Python 3.12 for `agent` and `training`, 3.14 for `rag` and `corpus`). CI
+- **Local measurement (the table).** The four Python rows were measured on Windows with the commands CI runs:
+  `rag` and `corpus` on 2026-11-30 at the same commit, `agent` and `training` on 2026-12-03 at commit `a71f51c` (Python 3.12 for `agent` and `training`, 3.14 for `rag` and `corpus`). CI
   writes its own coverage table to each job summary; those figures are not copied here. The last three rows count
   the tests in the linked files, which ran in the `frontend`, `e2e` and `e2e-retrieval` jobs of run #90.
 
@@ -303,7 +316,7 @@ Test levels, tools and the commands to run each suite yourself are in [Tests](#t
 | 13. Unit tests | for example the SQL guard and result matching ([`test_agent.py`](src/agent/tests/test_agent.py)), rank fusion ([`test_hybrid.py`](src/agent/tests/test_hybrid.py)), the content filter ([`test_content_filter.py`](src/agent/tests/test_content_filter.py)), chunking ([`test_chunker.py`](src/rag/tests/test_chunker.py)), each React component ([`components.test.jsx`](src/frontend/src/test/components.test.jsx)) |
 | 14. Integration tests | the agent workflow with a scripted model and a real DuckDB file ([`test_workflow.py`](src/agent/tests/test_workflow.py)); both HTTP APIs through FastAPI's test client ([agent](src/agent/tests/test_api.py), [rag](src/rag/tests/test_api.py)); the corpus pipeline against a fake GitHub and Hacker News ([`test_corpus.py`](src/corpus/tests/test_corpus.py)); the agent's retrievers against the retrieval service ([`test_agent_contract.py`](src/rag/tests/test_agent_contract.py)); the page with a faked network ([`App.test.jsx`](src/frontend/src/test/App.test.jsx)) |
 | 15. Browser and system end-to-end tests | six Playwright tests against the running demo stack ([`app.spec.js`](src/frontend/e2e/app.spec.js)) and five checks of the default stack with the retrieval service ([`scripts/e2e_local.sh`](scripts/e2e_local.sh)); both run in CI |
-| 16. Backend test coverage above 50% | 95.29% for the API and backend (`src/agent`), 92.53% to 96.18% for the other Python suites, measured locally ([table](#ci-and-automated-testing)); CI fails a suite under 50% |
+| 16. Backend test coverage above 50% | 95.73% for the API and backend (`src/agent`), 93.11% to 96.18% for the other Python suites, measured locally ([table](#ci-and-automated-testing)); CI fails a suite under 50% |
 | 17. README and reproducibility instructions | this section; [Run it](#run-it-one-command) and [Demo mode](#demo-mode-one-command-no-credentials) for start-up; [Tests](#tests) for the commands of every suite; [`design.md` section 9](docs/design.md#9-local-startup-and-deployment-readiness) for local start-up and deployment readiness |
 
 ### Milestone 4 known limitations
