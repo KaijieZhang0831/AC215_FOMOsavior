@@ -10,7 +10,7 @@ from agent.fakes import build_fake_db
 ROOT = Path(__file__).resolve().parents[3]
 BENCH = ROOT / "benchmark/questions/questions_ms2.json"
 BENCH_ZUN = ROOT / "benchmark/questions/questions_ms2_zun.json"  # Zun Cao's rubric questions (format of questions_ms2_kaijie.json)
-AGENT_ENV = ["FOMO_LLM", "GEMINI_API_KEY", "FOMO_RETRIEVER", "FOMO_RETRIEVER_URL", "FOMO_FAKE_CHUNKS",
+AGENT_ENV = ["FOMO_LLM", "GEMINI_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "FOMO_RETRIEVER", "FOMO_RETRIEVER_URL", "FOMO_FAKE_CHUNKS",
              "FOMO_CORPUS_DIR", "FOMO_TODAY", "LLM_MODEL", "GCP_LOCATION", "LLM_ANSWER_MODEL", "GCP_ANSWER_LOCATION",
              "FOMO_DATA_BUCKET", "FOMO_LOG_FORMAT", "K_SERVICE"]
 

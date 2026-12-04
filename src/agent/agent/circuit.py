@@ -40,8 +40,11 @@ class CircuitOpen(RuntimeError):
 
 def classify(exc: BaseException) -> str:
     """The kind of a failed model call (module docstring). Works on google.genai.errors.APIError (.code,
-    .status, .message) without importing the SDK, and on any other exception."""
+    .status, .message) and openai.APIStatusError (.status_code, .message) without importing either SDK, and on
+    any other exception."""
     code = getattr(exc, "code", None)
+    if not isinstance(code, int):   # openai's .code is a string such as "insufficient_quota"; the HTTP status is
+        code = getattr(exc, "status_code", None)   # in .status_code
     code = code if isinstance(code, int) else None
     if code == 403:
         text = f"{getattr(exc, 'message', None) or ''} {exc}"

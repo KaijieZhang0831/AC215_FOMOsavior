@@ -37,7 +37,7 @@ NORMAL_DB, SAMPLE_DB = "/app/data/fomo.duckdb", "/app/data/sample/fomo.duckdb"  
 FULL_RUN_DB = b"the full run's database"
 MODES = pytest.mark.parametrize("sample", [True, False], ids=["sample", "normal"])
 # never taken from the shell the tests run in
-HOST_ENV = (*SETTINGS, "SAMPLE", "GITHUB_TOKEN", "GCP_PROJECT", "GEMINI_API_KEY", "FOMO_LLM", "FOMO_START_TIMEOUT",
+HOST_ENV = (*SETTINGS, "SAMPLE", "GITHUB_TOKEN", "GCP_PROJECT", "GEMINI_API_KEY", "OPENAI_API_KEY", "FOMO_LLM", "FOMO_START_TIMEOUT",
             "FOMO_DEMO_TIMEOUT", "COMPOSE_FILE", "COMPOSE_PROJECT_NAME")
 
 # the stand-in docker: one line per call, "<arguments>|NAME=value|...", and progress on stderr like the real one

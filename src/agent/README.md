@@ -46,6 +46,15 @@ up as in the main README ("Vertex AI authentication (ADC)"); the ADC override co
 `agent` and `agent-api`. Or `FOMO_LLM=gemini` with a `GEMINI_API_KEY` (no GCP project
 needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
 
+**Without Gemini**: `FOMO_LLM=openai` sends both steps to any OpenAI-compatible API instead, for
+when Gemini access is restricted. Set `OPENAI_API_KEY`, `LLM_MODEL` (that provider's model name;
+there is no default) and, for a provider other than OpenAI, `OPENAI_BASE_URL`. For example, through
+OpenRouter: `OPENAI_BASE_URL=https://openrouter.ai/api/v1 LLM_MODEL=qwen/qwen3-235b-a22b`, with
+`LLM_ANSWER_MODEL=moonshotai/kimi-k2` for a different answer model. The timeout, the retries and the
+403 circuit breaker work as with Gemini. On Cloud Run: `FOMO_LLM=openai LLM_MODEL=... scripts/deploy_cloudrun.sh
+deploy`, with the key in Secret Manager (`openai-api-key`). Nothing changes unless `FOMO_LLM=openai` is
+set, and a new model should beat the deployed one on the benchmark before it serves users.
+
 **With the team's retrieval**: `FOMO_RETRIEVER=corpus` reads what the corpus daemon
 (`src/corpus`) publishes in `data/`; `FOMO_RETRIEVER=rag` queries the Chroma store built by
 `src/rag` (see Interfaces).
@@ -53,12 +62,13 @@ needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
 | Variable | Default | Meaning |
 |---|---|---|
 | `FOMO_DB_PATH` | `data/fomo.duckdb` | metrics database exported by the corpus, opened read-only |
-| `FOMO_LLM` | `vertex` | `vertex` \| `gemini` \| `fake` |
-| `LLM_MODEL` | `gemini-3.8-flash` | model for vertex / gemini |
+| `FOMO_LLM` | `vertex` | `vertex` \| `gemini` \| `openai` \| `fake` |
+| `LLM_MODEL` | `gemini-3.8-flash` | model for vertex / gemini; required for openai |
 | `GCP_PROJECT`, `GCP_LOCATION` | –, `global` | Vertex AI project and endpoint |
 | `LLM_ANSWER_MODEL` | `LLM_MODEL` | model for the answer step only, e.g. the fine-tuned endpoint `projects/<p>/locations/us-central1/endpoints/<id>` ([below](#fine-tuned-answer-model-milestone-3)) |
 | `GCP_ANSWER_LOCATION` | `GCP_LOCATION` | Vertex region of `LLM_ANSWER_MODEL` (`us-central1` for the tuned endpoint) |
 | `GEMINI_API_KEY` | – | for `FOMO_LLM=gemini` |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL` | –, api.openai.com | for `FOMO_LLM=openai` (e.g. `https://openrouter.ai/api/v1`) |
 | `FOMO_RETRIEVER` | `none` | `none` \| `fake` \| `corpus` \| `rag` \| `http` |
 | `FOMO_CORPUS_DIR` | `data` | where `corpus` finds `docs.jsonl` |
 | `FOMO_CHROMA_PATH` | `./vector_db` | Chroma store for `rag` (read by `src/rag`) |

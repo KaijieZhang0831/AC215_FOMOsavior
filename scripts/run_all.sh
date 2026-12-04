@@ -92,8 +92,9 @@ fi
 # retrieval: the agent calls the rag-api service, which serves the vector store rag-index builds from the same
 # docs.jsonl (FOMO_RETRIEVER=corpus switches back to keyword search over the published files)
 export FOMO_RETRIEVER="${FOMO_RETRIEVER:-http}" FOMO_RETRIEVER_URL="${FOMO_RETRIEVER_URL:-http://rag-api:8001}"
-if [ "${FOMO_LLM:-vertex}" != "fake" ] && [ -z "${GCP_PROJECT:-}" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
-  echo "== no GCP_PROJECT or GEMINI_API_KEY in .env: the agent will use the offline fake LLM (FOMO_LLM=fake)"
+if [ "${FOMO_LLM:-vertex}" != "fake" ] && [ -z "${GCP_PROJECT:-}" ] && [ -z "${GEMINI_API_KEY:-}" ] \
+   && [ -z "${OPENAI_API_KEY:-}" ]; then
+  echo "== no GCP_PROJECT, GEMINI_API_KEY or OPENAI_API_KEY in .env: the agent will use the offline fake LLM (FOMO_LLM=fake)"
   export FOMO_LLM=fake
 fi
 
