@@ -115,6 +115,18 @@ def test_a_failed_licence_search_keeps_the_other_results():
     assert ids(r.retrieve("is cockroachdb open source?", k=5)) == ["gh_readme:2"]
 
 
+def test_a_failed_filtered_search_keeps_the_plain_results():
+    class Down(Recording):
+        def _post(self, query, k, repo_name=None, doc_type=None):
+            if repo_name and not doc_type:
+                raise OSError("down")
+            return super()._post(query, k, repo_name, doc_type)
+    r = Down(plain=["gh_readme:9", "gh_release:1:py-2.0.0"])
+    hits = r.retrieve("Polars 2.0 is out, what broke?", k=5)
+    assert r.calls == [(20, None)]   # the filtered call raised before it was recorded
+    assert ids(hits) == ["gh_release:1:py-2.0.0", "gh_readme:9"]   # the named version still comes first
+
+
 def test_without_a_repository_list_retrieval_is_plain():
     def broken():
         raise duckdb.IOException("no database yet")

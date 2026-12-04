@@ -235,7 +235,11 @@ class HttpRetriever:
         if not names:
             return self._post(query, k)
         plain = self._post(query, max(k, self.pool))
-        only = self._post(query, self.repo_pool, names)
+        try:
+            only = self._post(query, self.repo_pool, names)
+        except Exception as e:   # an extra search, like the licence one: its failure keeps the plain ranking
+            log.warning("repository-filtered search failed for %s: %s: %s", names, type(e).__name__, e)
+            only = []
         versions = question_versions(query)
         scores: dict[str, float] = {}
         found: dict[str, list[Chunk]] = {}      # every chunk seen per document, best ranked first
