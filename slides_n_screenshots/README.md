@@ -10,3 +10,4 @@ Milestone presentations and the evidence the course asks for in picture form.
 | `frontend/mockup.html` | static mock-up of the web app: open it in a browser, switch between the five behaviors (answer / context answer / clarify / refuse / error) |
 | `frontend/frontend1.png` … `frontend3.png` | the web app (the Milestone 1 wireframe as implemented by `src/frontend`): question box, answer card with table and evidence panel, clarify / refuse cards |
 | `ms2_fomosavior.pdf` | Milestone 2 slides: motivation, what we built, evaluation, conclusions, next steps (refined until the Oct 23 presentation) |
+| `AC215 Milestone 4.pdf` | Milestone 4 slides, as presented on Dec 4: scope, product design, architecture, retrieval and the over-refusal fix, one-command start, CI and tests, the cloud suspension and wrap-up (exported from Google Slides, one image per page) |
