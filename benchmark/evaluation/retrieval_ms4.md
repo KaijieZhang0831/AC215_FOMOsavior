@@ -33,6 +33,40 @@ Hit@5 by question category, keyword / vector: release_content (47 questions) 0.1
 0.38 / 0.92, unanswerable_partial (10) 0.00 / 0.60, unanswerable (9) 0.00 / 0.56, decision_context (8)
 0.12 / 0.62; the other categories have 6 questions or fewer.
 
+## How the two rankings are merged
+
+Hybrid retrieval uses weighted reciprocal rank fusion (RRF). Each retriever returns its own ranking of up to
+20 results. A document's score is the sum of what each ranking gives it:
+
+```
+score(d) = w_keyword / (k + rank_keyword(d)) + w_vector / (k + rank_vector(d))
+
+k         = 60        the constant from the RRF paper (Cormack et al., 2009)
+w_keyword = 1
+w_vector  = 10        set with FOMO_HYBRID_WEIGHTS="1:10"
+```
+
+- Ranks start at 1 and are counted per document: several chunks of one document count once, at the rank of
+  the best chunk. A ranking that does not contain the document adds 0.
+- The scores of the two retrievers are never compared (share of query words against cosine similarity);
+  only the ranks are used.
+- The five documents with the highest score are returned, one chunk each.
+
+What the weights do, with k = 60:
+
+| document | score |
+|---|---|
+| vector rank 1 only | 10 / 61 = 0.1639 |
+| vector rank 20 only | 10 / 80 = 0.1250 |
+| keyword rank 1 only | 1 / 61 = 0.0164 |
+| vector rank 7 and keyword rank 1 | 10 / 67 + 1 / 61 = 0.1656 |
+
+So every vector hit ranks above a document that only keyword search found, and agreement between the two
+lists can lift a document a few places (here from 7th to 1st). Keyword-only documents fill the result when
+the vector list is short or the retrieval service is down.
+
+Code: `HybridRetriever.retrieve` in `src/agent/agent/retrieval.py`; tests in `src/agent/tests/test_hybrid.py`.
+
 ## Reading
 
 - Keyword retrieval finds an evidence document for 23 of 131 questions, vector retrieval for 85; only 3 are
