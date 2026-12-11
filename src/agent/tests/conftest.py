@@ -13,14 +13,18 @@ BENCH_ZUN = ROOT / "benchmark/questions/questions_ms2_zun.json"  # Zun Cao's rub
 AGENT_ENV = ["FOMO_LLM", "GEMINI_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL", "FOMO_RETRIEVER", "FOMO_RETRIEVER_URL", "FOMO_FAKE_CHUNKS",
              "FOMO_CORPUS_DIR", "FOMO_TODAY", "LLM_MODEL", "GCP_LOCATION", "LLM_ANSWER_MODEL", "GCP_ANSWER_LOCATION",
              "FOMO_DATA_BUCKET", "FOMO_LOG_FORMAT", "K_SERVICE",
-             "FOMO_RATE_PER_CLIENT", "FOMO_RATE_GLOBAL", "FOMO_DAILY_CAP", "FOMO_FORWARDED_HOPS"]
+             "FOMO_RATE_PER_CLIENT", "FOMO_RATE_GLOBAL", "FOMO_DAILY_CAP", "FOMO_FORWARDED_HOPS",
+             "FOMO_EVAL_MAX_CALLS", "FOMO_EVAL_DAILY_CALLS", "GCP_PROJECT"]
 
 
 @pytest.fixture(autouse=True)
-def hermetic_env(monkeypatch):
-    """Tests never pick up a developer's FOMO_LLM=fake, real keys, etc. from the shell."""
+def hermetic_env(monkeypatch, tmp_path):
+    """Tests never pick up a developer's FOMO_LLM=fake, real keys, etc. from the shell. Benchmark runs in tests
+    do not pause between calls and count them in a file of their own (agent/budget.py); test_budget.py sets both."""
     for name in AGENT_ENV:
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FOMO_EVAL_MIN_INTERVAL_S", "0")
+    monkeypatch.setenv("FOMO_EVAL_LEDGER", str(tmp_path / "llm_calls.json"))
 
 
 @pytest.fixture(scope="session")

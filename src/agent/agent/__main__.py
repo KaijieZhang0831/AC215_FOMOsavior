@@ -6,7 +6,8 @@
   python -m agent chat                       multi-turn session in the terminal (short-term memory)
   python -m agent serve [--port 8000]        HTTP API for the frontend (see api.py)
   python -m agent evaluate [--fill-expected [--overwrite]] [--agent baseline|workflow|gold]
-                           [--limit N] [--max-llm-calls N]   exits 3 when the model could not be used (evaluate.py)
+                           [--limit N] [--max-llm-calls N] [--min-interval SECONDS]
+                                             exits 3 when the model could not be used (evaluate.py)
   python -m agent compare [--plain gemini,claude,openai]   agent vs plain LLMs, latency per step
   python -m agent fake-db [--out data/fake.duckdb]   synthetic snapshot for offline work
 
@@ -146,6 +147,13 @@ def cmd_fake_db(args) -> int:
     return 0
 
 
+def seconds(value: str) -> float:
+    s = float(value)
+    if s < 0:
+        raise argparse.ArgumentTypeError(f"{value} is negative")
+    return s
+
+
 def positive_int(value: str) -> int:
     n = int(value)
     if n < 1:
@@ -179,7 +187,10 @@ def main(argv=None) -> int:
     e.add_argument("--report-out", help="also write the report to this path (Vertex AI pipeline output)")
     e.add_argument("--limit", type=positive_int, help="smoke run: only the first N questions (after --split)")
     e.add_argument("--max-llm-calls", type=positive_int,
-                   help="stop the run when N model calls (agent + judge) have been sent; it then exits nonzero")
+                   help="stop the run when N model calls (agent + judge) have been sent; it then exits nonzero "
+                        "(default with a real model: 300, see agent/budget.py)")
+    e.add_argument("--min-interval", type=seconds, metavar="SECONDS",
+                   help="wait at least this long between two model calls (default with a real model: 5)")
     e.set_defaults(fn=evaluate.main)
     c = sub.add_parser("compare", help="agent vs plain LLMs + latency per step (needs the compare group)")
     c.add_argument("--plain", help="comma-separated: gemini,claude,openai (default: all three)")

@@ -14,6 +14,9 @@
   ... --report-out PATH                         also copy the report there (pipeline step output)
   ... --limit 5                                 smoke run: only the first 5 questions (the report says so)
   ... --max-llm-calls 40                        stop when that many model calls (agent + judge) have been sent
+  ... --min-interval 10                         wait at least 10 s between two model calls
+A run with a real model is capped without these flags too: 300 calls per run, 5 s between calls and 300
+calls per day on this machine (budget.py; FOMO_EVAL_MAX_CALLS, FOMO_EVAL_MIN_INTERVAL_S, FOMO_EVAL_DAILY_CALLS).
 With LLM_ANSWER_MODEL set (llm.py), the workflow's answer step uses that model, e.g. a fine-tuned one;
 only rubric benchmarks with --judge grade answer text, so compare answer models that way.
 
@@ -51,7 +54,7 @@ from decimal import Decimal
 from itertools import groupby
 from pathlib import Path
 
-from . import rubric, sqlguard, workflow
+from . import budget, rubric, sqlguard, workflow
 from .baseline import Answer, answer
 from .circuit import CircuitBreaker
 from .memory import SessionMemory, Turn
@@ -249,10 +252,12 @@ def workflow_agent(q: dict, con, llm, retriever, today: date, guard=None) -> Ans
 
 
 def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None, judge_llm=None,
-             limit: int | None = None, max_llm_calls: int | None = None) -> dict:
+             limit: int | None = None, max_llm_calls: int | None = None,
+             breaker: CircuitBreaker | None = None) -> dict:
     """Run every question through `agent` and score it. For rubric benchmarks the
     "result" is the behavior match; pass judge_llm to also grade the answers.
     limit: only the first `limit` questions. max_llm_calls: stop when that many model calls have been sent.
+    breaker: the run's circuit breaker when the caller sets its limits itself (main does, from budget.py).
     A run stops early when the provider denies access (module docstring): report["stopped"] is then set and
     report["items"] holds only the questions that were scored before that."""
     is_rubric = rubric.is_rubric(bench)
@@ -262,7 +267,7 @@ def evaluate(bench: dict, con, agent: str = "baseline", llm=None, retriever=None
         check_compare(bench)
     # gold-SQL benchmarks store "today"; rubric ones store as_of, the last day of data
     today = date.fromisoformat(bench["snapshot_date"]) + timedelta(days=1 if is_rubric else 0)
-    breaker = CircuitBreaker(max_llm_calls)
+    breaker = breaker or CircuitBreaker(max_llm_calls)
     judge_fn = breaker.guard(judge_llm, "judge") if judge_llm is not None else None
     baseline_llm = None
     if agent == "baseline":
@@ -419,8 +424,28 @@ def main(args) -> int:
     con = sqlguard.connect_readonly()
     retriever = get_retriever() if args.agent == "workflow" else None
     limit = getattr(args, "limit", None)
-    report = evaluate(bench, con, agent=args.agent, retriever=retriever, judge_llm=judge_llm,
-                      limit=limit, max_llm_calls=getattr(args, "max_llm_calls", None))
+    # the gold agent calls no model; every other run gets its caps and pacing from budget.py
+    limits = None
+    if args.agent != "gold" or judge_llm is not None:
+        limits = budget.RunLimits.for_run(provider_name(), getattr(args, "max_llm_calls", None),
+                                          getattr(args, "min_interval", None), results=RESULTS)
+        print(limits.describe())
+        if limits.exhausted:
+            print(f"Not started: the budget of {limits.daily_cap} model calls per day is used up "
+                  f"({limits.used_today} calls today). It resets at 00:00 UTC; FOMO_EVAL_DAILY_CALLS changes it.")
+            return EXIT_MODEL_FAILURE
+    breaker = CircuitBreaker(limits.max_calls, limits.min_interval_s) if limits else CircuitBreaker()
+    try:
+        report = evaluate(bench, con, agent=args.agent, retriever=retriever, judge_llm=judge_llm,
+                          limit=limit, breaker=breaker)
+    finally:   # the calls count against the day even when the run ends with an exception or Ctrl-C
+        if limits:
+            limits.record(breaker.sent)
+    if limits:
+        report["run_limits"] = limits.as_dict(breaker.sent)
+        if (report["stopped"] or {}).get("reason") == "call_budget" and limits.capped_by_day:
+            report["stopped"]["error"] = (f"the budget of {limits.daily_cap} model calls per day is used up "
+                                          f"({limits.used_today} were used before this run)")
     report["split"] = split
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"{path.stem}_{args.agent}{f'_{split}' if split else ''}_{datetime.now():%Y%m%d_%H%M%S}.json"

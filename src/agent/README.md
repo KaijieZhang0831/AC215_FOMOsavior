@@ -204,6 +204,25 @@ docker compose run --rm agent evaluate --agent workflow   # this agent
 docker compose run --rm agent evaluate --bench benchmark/questions/questions_ms2_kaijie.json --agent workflow --judge
 ```
 
+### Caps on benchmark runs
+
+A benchmark run sends a few hundred model calls in a row (about three per question with `--judge`),
+so a run with a real model is capped (`agent/budget.py`):
+
+| Limit | Default | For one run | In the environment |
+|---|---|---|---|
+| model calls per run | 300 | `--max-llm-calls N` | `FOMO_EVAL_MAX_CALLS` |
+| seconds between two calls | 5 | `--min-interval S` | `FOMO_EVAL_MIN_INTERVAL_S` |
+| model calls per day (UTC), all runs from this checkout | 300 | – | `FOMO_EVAL_DAILY_CALLS` |
+
+`0` in the environment turns a limit off. A run that reaches a cap stops like a run the provider
+refuses (`agent/circuit.py`): it keeps what it scored, the report's `stopped.reason` is
+`call_budget`, and the command exits with 3. When the day's budget is used up, a new run sends
+nothing. The command prints the limits before it starts, and the report records them and the day's
+count under `run_limits`. The day's count is the file `benchmark/results/.llm_calls` (git-ignored);
+it does not know about runs from another machine or from the Vertex AI pipeline, which the per-run
+cap bounds. With `FOMO_LLM=fake` no limit applies.
+
 ## Fine-tuned answer model (Milestone 3)
 
 The workflow makes two kinds of Gemini calls: **plan** (behaviour + SQL, checked by `sqlguard`, retried once)
