@@ -1,0 +1,5 @@
+# Everything of the app lives in one namespace, so `kubectl get all -n fomo` shows the whole deployment.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: fomo
