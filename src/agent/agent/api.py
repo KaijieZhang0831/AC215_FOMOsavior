@@ -1,6 +1,7 @@
 """HTTP API for the frontend.
 
   POST   /ask                  AskRequest -> AgentResponse (see contracts.py, examples/)
+                               429 when a request limit is reached (see ratelimit.py)
   DELETE /sessions/{id}        forget a conversation
   GET    /health               provider / retriever / database status
   GET    /docs                 interactive docs with the JSON schemas
@@ -10,6 +11,7 @@ come back as 200 with behavior "error", so the frontend handles one response sha
 The database is opened read-only per request and closed again, so the corpus can
 swap in a new export between requests. Every /ask writes one log entry with the
 behaviour, time per step and any error (request_fields; JSON on Cloud Run, see logs.py).
+A request over a limit is refused before the agent runs: 429, no LLM call, one "rate_limited" log entry.
 """
 from __future__ import annotations
 
@@ -19,12 +21,13 @@ from contextlib import closing
 from pathlib import Path
 
 import duckdb
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import llm as llm_mod, sqlguard, workflow
 from .contracts import AgentResponse, AskRequest
 from .memory import SessionMemory
+from .ratelimit import RateLimiter, client_key, forwarded_hops
 from .retrieval import Retriever, get_retriever
 
 log = logging.getLogger("agent.api")
@@ -60,14 +63,21 @@ def request_fields(req: AskRequest, resp: AgentResponse, version: str | None) ->
 
 
 def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = None,
-               retriever: Retriever | None = None, memory: SessionMemory | None = None) -> FastAPI:
-    """Arguments left as None come from the environment (FOMO_DB_PATH, FOMO_LLM, FOMO_RETRIEVER)."""
+               retriever: Retriever | None = None, memory: SessionMemory | None = None,
+               limiter: RateLimiter | None = None) -> FastAPI:
+    """Arguments left as None come from the environment (FOMO_DB_PATH, FOMO_LLM, FOMO_RETRIEVER,
+    and for the request limits FOMO_RATE_PER_CLIENT, FOMO_RATE_GLOBAL, FOMO_DAILY_CAP)."""
     db_path = Path(db_path or sqlguard.DB_PATH)
+    if limiter is None:   # the default limits protect a real model; a fake or injected LLM calls nothing
+        limiter = RateLimiter.from_env(real_llm=llm is None and llm_mod.provider_name() != "fake")
+    hops = forwarded_hops()
     model = llm_mod.models_label() if llm is None else "custom"
     answer_llm = llm_mod.get_answer_llm() if llm is None else None   # LLM_ANSWER_MODEL, e.g. a tuned model
     llm = llm or llm_mod.get_llm()
     retriever = retriever if retriever is not None else get_retriever()
     memory = memory or SessionMemory()
+
+    log.info("request limits for /ask: %s", limiter.describe())
 
     app = FastAPI(title="FOMOsavior agent")
     app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("FOMO_CORS_ORIGINS", "*").split(","),
@@ -79,8 +89,17 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
                 "retriever": retriever.name if retriever else "none",
                 "db": str(db_path), "db_exists": db_path.exists()}
 
-    @app.post("/ask", response_model=AgentResponse)
-    def ask(req: AskRequest) -> AgentResponse:
+    @app.post("/ask", response_model=AgentResponse,
+              responses={429: {"description": "A request limit is reached. detail: {error, limit, retry_after_s, "
+                                              "message}; the Retry-After header has the seconds to wait."}})
+    def ask(req: AskRequest, request: Request) -> AgentResponse:
+        refused = limiter.check(client_key(request, hops))
+        if refused:
+            log.warning("ask refused: %s limit, retry after %d s", refused.limit, refused.retry_after_s,
+                        extra={"fields": {"event": "rate_limited", "limit": refused.limit,
+                                          "retry_after_s": refused.retry_after_s}})
+            raise HTTPException(status_code=429, detail=refused.detail(),
+                                headers={"Retry-After": str(refused.retry_after_s)})
         try:
             con = sqlguard.connect_readonly(db_path)
         except duckdb.Error as e:

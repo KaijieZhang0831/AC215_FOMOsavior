@@ -21,10 +21,14 @@ that is not valid JSON is not a failed call: the model answered.
 Once open, a guarded function raises CircuitOpen without calling the model. max_calls, if given, opens the
 breaker the same way (reason "call_budget") when that many calls have been sent. A call here is one call of
 the model function; llm.complete may try it up to 1 + llm.RETRIES times on a 429 or 5xx.
+
+min_interval_s, if given, paces the run: a call waits until that many seconds have passed since the previous
+call was sent. The defaults of both limits for a benchmark run are in budget.py.
 """
 from __future__ import annotations
 
 import re
+import time
 from collections import Counter
 from typing import Callable
 
@@ -70,8 +74,13 @@ def _short(exc: BaseException) -> str:
 
 
 class CircuitBreaker:
-    def __init__(self, max_calls: int | None = None):
+    def __init__(self, max_calls: int | None = None, min_interval_s: float = 0.0,
+                 clock: Callable[[], float] | None = None, sleep: Callable[[float], None] | None = None):
         self.max_calls = max_calls
+        self.min_interval_s = min_interval_s
+        self.waited_s = 0.0                 # time spent waiting between calls
+        self._clock, self._sleep = clock or time.monotonic, sleep or time.sleep
+        self._last_sent: float | None = None
         self.sent = 0                       # calls that reached a model function
         self.succeeded = 0                  # of those, the ones that returned
         self.blocked = 0                    # calls refused because the breaker was open
@@ -89,6 +98,7 @@ class CircuitBreaker:
             if self.stopped is not None:
                 self.blocked += 1
                 raise CircuitOpen(f"no model call sent, the run has stopped ({self.stopped['reason']})")
+            self._pace()
             self.sent += 1
             try:
                 out = fn(prompt)
@@ -102,6 +112,15 @@ class CircuitBreaker:
             self.succeeded += 1
             return out
         return guarded
+
+    def _pace(self) -> None:
+        """Wait until min_interval_s has passed since the previous call was sent."""
+        if self.min_interval_s > 0 and self._last_sent is not None:
+            wait = self._last_sent + self.min_interval_s - self._clock()
+            if wait > 0:
+                self._sleep(wait)
+                self.waited_s += wait
+        self._last_sent = self._clock()
 
     def drain(self) -> list[dict]:
         """The failed calls since the last drain(): the ones made for the question just run."""

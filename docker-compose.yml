@@ -51,6 +51,16 @@ x-agent: &agent
     FOMO_RETRIEVER_URL: ${FOMO_RETRIEVER_URL:-http://rag-api:8001}
     FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus publishes docs.jsonl
     FOMO_TODAY: ${FOMO_TODAY:-}
+    # request limits for POST /ask (src/agent/agent/ratelimit.py). Empty: the defaults, which are
+    # 10 / 30 per minute and 200 per day with a real model, and off with FOMO_LLM=fake.
+    FOMO_RATE_PER_CLIENT: ${FOMO_RATE_PER_CLIENT:-}
+    FOMO_RATE_GLOBAL: ${FOMO_RATE_GLOBAL:-}
+    FOMO_DAILY_CAP: ${FOMO_DAILY_CAP:-}
+    # caps of a benchmark run, `agent evaluate` (src/agent/agent/budget.py). Empty: 300 calls per run,
+    # 5 s between calls, 300 calls per day with a real model.
+    FOMO_EVAL_MAX_CALLS: ${FOMO_EVAL_MAX_CALLS:-}
+    FOMO_EVAL_MIN_INTERVAL_S: ${FOMO_EVAL_MIN_INTERVAL_S:-}
+    FOMO_EVAL_DAILY_CALLS: ${FOMO_EVAL_DAILY_CALLS:-}
   volumes:
     - ./data:/app/data            # opened read-only by the agent
     - ./benchmark:/app/benchmark  # questions in, results out

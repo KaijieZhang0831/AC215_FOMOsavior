@@ -73,13 +73,15 @@ case "${1:-}" in
     log "deploying $AGENT_SVC (retriever: $RETRIEVER, llm: $LLM $MODEL)"
     # max 1 instance: conversation memory lives in the process, and it caps Gemini cost.
     # min 0: idle costs nothing, and every cold start downloads the newest data version.
+    # FOMO_FORWARDED_HOPS=1: Cloud Run appends the caller's address to X-Forwarded-For, so the request limits of
+    # POST /ask (agent/ratelimit.py) count clients by its last entry. max-instances 1 keeps the limits in one process.
     # 4Gi: the keyword index over the full corpus takes about 1.2 GiB (91k documents, measured 2026-11-06),
     # and Cloud Run keeps the downloaded files in memory too; 2Gi left too little room as the corpus grows.
     gcloud run deploy "$AGENT_SVC" --image "$IMAGES/agent:$TAG" --region "$REGION" --project "$PROJECT" \
       --service-account "$SA" --args serve,--host,0.0.0.0 --memory 4Gi --cpu 1 --cpu-boost \
       --min-instances 0 --max-instances 1 --concurrency 20 --timeout 300 --allow-unauthenticated \
       ${SECRETS:+--set-secrets $SECRETS} \
-      --set-env-vars "FOMO_LLM=$LLM,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=$RETRIEVER${RAG_URL:+,FOMO_RETRIEVER_URL=$RAG_URL},FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json${LLM_ANSWER_MODEL:+,LLM_ANSWER_MODEL=$LLM_ANSWER_MODEL}${GCP_ANSWER_LOCATION:+,GCP_ANSWER_LOCATION=$GCP_ANSWER_LOCATION}${OPENAI_BASE_URL:+,OPENAI_BASE_URL=$OPENAI_BASE_URL}"
+      --set-env-vars "FOMO_LLM=$LLM,GCP_PROJECT=$PROJECT,GCP_LOCATION=global,LLM_MODEL=$MODEL,FOMO_RETRIEVER=$RETRIEVER${RAG_URL:+,FOMO_RETRIEVER_URL=$RAG_URL},FOMO_DATA_BUCKET=$BUCKET/serving,FOMO_DB_PATH=/app/data/fomo.duckdb,FOMO_CORPUS_DIR=/app/data,FOMO_LOG_FORMAT=json,FOMO_FORWARDED_HOPS=1${LLM_ANSWER_MODEL:+,LLM_ANSWER_MODEL=$LLM_ANSWER_MODEL}${GCP_ANSWER_LOCATION:+,GCP_ANSWER_LOCATION=$GCP_ANSWER_LOCATION}${OPENAI_BASE_URL:+,OPENAI_BASE_URL=$OPENAI_BASE_URL}"
     API_URL="$(url "$AGENT_SVC")"
 
     log "building $IMAGES/frontend:$TAG against $API_URL"
