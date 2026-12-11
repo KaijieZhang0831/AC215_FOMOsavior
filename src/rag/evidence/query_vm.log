@@ -1,0 +1,53 @@
+[Context 1]
+Source: github
+Section: New Features
+Repository: Unity-Technologies/ml-agents
+Domain: rl-embodied
+Document type: release_note
+Title: Unity-Technologies/ml-agents ML-Agents Beta 0.9.0
+
+nts.
+* Enabled [pre-training](https://github.com/Unity-Technologies/ml-agents/blob/master/docs/Training-Imitation-Learning.md) for the PPO trainer. (#2118)
+     * Pre-training can be used to bootstrap an agent's behavior using human-provided demonstrations, and helps the agent explore in the right direction during training. It can be used in conjunction with GAIL for further training speedup, especially in environments where the agent rarely sees a reward, or gets "stuck" in certain parts. See [imitation learning](https://github.com/Unity-Technologies/ml-agents/blob/master/docs/Training-Imitation-Learning.md) for more information on how to use pre-training.
+* Introduced training generalized reinforcement learning agents. (#2232)
+    * Agents trained in the same environment throughout the training process can learn to be really good at solving that particular problem. However, when introduced to variations in the environment (e.g., the terrain changes, the agent's physics changes slightly) these agents will fail.
+    * This release enables varying the environment during training, so that the trained agent is robust to environment variations. In addition, we've added changeable param
+
+[Context 2]
+Source: github
+Section: RLinf/RLinf v0.1
+Repository: RLinf/RLinf
+Domain: rl-embodied
+Document type: release_note
+Title: RLinf/RLinf v0.1
+
+RLinf/RLinf v0.1
+
+🎉 Introducing RLinf **v0.1**, our first public release.
+
+Built on robust system-level scheduling and communication components, RLinf is a scalable and flexible framework for post-training via reinforcement learning in embodiment, reasoning, and agent scenarios. The framework has been validated on popular models and tasks and achieves state-of-the-art model performance and training throughput, showcasing its extensibility, versatility, and efficiency in diverse scenarios.
+
+[Context 3]
+Source: github
+Section: RLlib
+Repository: ray-project/ray
+Domain: llm-inference
+Document type: release_note
+Title: ray-project/ray Ray-2.7.0
+
+RLlib
+
+🎉 New Features:
+
+* In Ray RLlib, we have implemented Google’s new [DreamerV3](https://github.com/ray-project/ray/tree/master/rllib/algorithms/dreamerv3), a sample-efficient, model-based, and hyperparameter hassle-free algorithm. It solves a wide variety of challenging reinforcement learning environments out-of-the-box (e.g. the MineRL diamond challenge), for arbitrary observation- and action-spaces as well as dense and sparse reward functions.
+
+💫Enhancements:
+
+* Added support for Gymnasium 0.28.1 [(#35698](https://github.com/ray-project/ray/pull/35698))
+* Dreamer V3 tuned examples and support for “XL” Dreamer models ([#38461](https://github.com/ray-project/ray/pull/38461))
+* Added an action masking example for RL Modules ([#38095](https://github.com/ray-project/ray/pull/38095))
+
+🔨 Fixes:
+
+* Multiple fixes to DreamerV3 ([#37979](https://github.com/ray-project/ray/pull/37979)) ([#38259](https://github.com/ray-project/ray/pull/38259)) ([#38461](https://github.com/ray-project/ray/pull/38461)) ([#38981](https://github.com/ray-project/ray/pull/38981))
+* Fixed TorchBinaryAutoregressiveDistribution.sampled_action_logp() returning probs not log probs. ([#37240](https://github.com/ray

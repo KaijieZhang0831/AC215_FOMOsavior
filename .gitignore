@@ -2,19 +2,47 @@
 secrets/*
 !secrets/README.md
 .env
+# local Docker Compose overrides (e.g. your own gcloud ADC mount)
+docker-compose.override.yml
+docker-compose.override.yaml
 
-# data is versioned with DVC, not git
+# data is versioned with DVC, not git (the small .dvc pointer files are what git keeps)
 data/*
 !data/.gitkeep
+!data/*.dvc
+!data/.gitignore
 *.duckdb
 *.duckdb.wal
 
 # benchmark run outputs
 benchmark/results/*
 !benchmark/results/.gitkeep
+# local Weights & Biases run folders (the runs themselves live on wandb.ai)
+wandb/
+# compiled Vertex AI pipeline (python -m training pipeline compile); the source is src/training/training/pipeline.py
+src/training/pipeline.yaml
 
 # python
 __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+
+src/rag/vector_db/
+src/rag/.venv/
+#frontend
+node_modules/
+dist/
+.DS_Store
+benchmark/evaluation/.Rhistory
+
+# local run notes (each member keeps their own)
+run_logs/
+
+# test coverage output (pytest --cov, .github/workflows/test.yml)
+.coverage
+coverage.xml
+
+# Playwright output (src/frontend: npm run test:e2e)
+test-results/
+playwright-report/

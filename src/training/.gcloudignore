@@ -1,0 +1,22 @@
+# What `gcloud builds submit . --ignore-file=src/training/.gcloudignore` uploads (scripts/run_pipeline.sh build):
+# the repo root minus everything the training image does not copy (same list as Dockerfile.dockerignore).
+/*
+!/src/
+/src/*
+!/src/agent/
+/src/agent/*
+!/src/agent/pyproject.toml
+!/src/agent/uv.lock
+!/src/agent/agent/
+!/src/training/
+/src/training/*
+!/src/training/Dockerfile
+!/src/training/pyproject.toml
+!/src/training/uv.lock
+!/src/training/training/
+!/benchmark/
+/benchmark/*
+!/benchmark/questions/
+!/benchmark/splits/
+!/benchmark/query_results/
+__pycache__/

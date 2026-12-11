@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FOMOsavior web app mock-up</title>
+<style>
+/* Colors are CSS variables; change the theme here */
+:root {
+  --bg: #0f1115;
+  --card: #181b22;
+  --border: #2a2f3a;
+  --text: #e6e8ec;
+  --muted: #8a93a3;
+  --accent: #5b8def;
+  --warn: #e5a54b;
+  --danger: #e0645c;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f5f6f8; --card: #ffffff; --border: #dfe3ea; --text: #1b1f27; --muted: #677083; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+
+.page { max-width: 1280px; margin: 0 auto; padding: 16px; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 16px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.logo { font-weight: 700; font-size: 20px; }
+.tagline { color: var(--muted); font-size: 14px; margin-left: 12px; }
+
+/* Three columns: domains / Q&A / evidence */
+.grid { display: grid; grid-template-columns: 240px 1fr 340px; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+.center, .right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.card h3 { margin: 0 0 12px; font-size: 15px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+
+.domains { display: flex; flex-direction: column; gap: 8px; }
+.domain { text-align: left; background: transparent; border: 1px solid var(--border); border-radius: 8px; padding: 10px; color: var(--text); cursor: pointer; }
+.domain.active { border-color: var(--accent); }
+.domain-name { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+
+.ask-row { display: flex; gap: 8px; }
+.ask-input { flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 15px; }
+.btn { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: white; }
+.btn.small { padding: 3px 10px; font-size: 12px; }
+.btn:disabled { opacity: 0.6; cursor: wait; }
+
+.examples { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chip { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+.chip:hover { color: var(--text); border-color: var(--accent); }
+
+.clarify { border-style: dashed; border-color: var(--warn); }
+.refusal { border-style: dashed; border-color: var(--danger); }
+.error { border-color: var(--danger); color: var(--danger); }
+
+.answer { font-size: 16px; line-height: 1.5; margin: 0 0 8px; }
+.table-wrap { overflow-x: auto; margin-top: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; }
+.caveats { color: var(--warn); font-size: 13px; padding-left: 18px; margin-bottom: 0; }
+
+.evidence dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; font-size: 13px; margin: 0 0 12px; }
+.evidence dt { color: var(--muted); }
+.evidence dd { margin: 0; }
+.sql-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; color: var(--muted); }
+.sql { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; overflow-x: auto; }
+.ctx { margin-top: 8px; }
+.tag { background: var(--border); border-radius: 4px; padding: 1px 6px; font-size: 11px; }
+summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.clarify p, .refusal p { margin-top: 0; }
+
+.label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; }
+.clarify .label { color: var(--warn); }
+.refusal .label, .error .label { color: var(--danger); }
+.card p { margin: 0 0 8px; }
+.sources { margin-top: 12px; }
+.sources a { color: var(--accent); }
+details { margin-top: 8px; }
+
+.mock-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:13px; color:var(--muted); padding:8px 0; }
+.mock-bar .chip.on { color: var(--text); border-color: var(--accent); }
+</style></head>
+<body>
+<div class="page">
+  <div class="mock-bar">Static mock-up of <code>src/frontend</code> (same layout, same CSS, real sample responses from <code>src/agent/examples/</code>). Show behavior:
+    <button class="chip" data-k="answer_sql">answer (SQL)</button><button class="chip" data-k="answer_context">answer (context)</button><button class="chip" data-k="clarify">clarify</button><button class="chip" data-k="refuse">refuse</button><button class="chip" data-k="error">error</button></div>
+  <header class="header">
+    <div><span class="logo">FOMOsavior</span><span class="tagline">Know what's actually trending before you jump in</span></div>
+    <button class="btn">New chat</button>
+  </header>
+  <main class="grid">
+    <nav class="card domains"><h3>Domains</h3>
+      <button class="domain active"><div class="domain-name">Rust databases</div><div class="muted small">11 tracked repos</div></button>
+      <button class="domain"><div class="domain-name">Python packaging</div><div class="muted small">6 tracked repos</div></button>
+    </nav>
+    <section class="center">
+      <div class="card">
+        <div class="ask-row"><input class="ask-input" id="q" placeholder="Ask about open-source trends..."><button class="btn primary">Ask</button></div>
+        <div class="examples"><button class="chip">Which Rust database projects gained the most stars in the past 30 days?</button><button class="chip">What's the most popular Python package manager?</button><button class="chip">What is uv?</button><button class="chip">Which companies use uv in production?</button></div>
+      </div>
+      <div id="result"></div>
+    </section>
+    <aside class="right" id="evidence"></aside>
+  </main>
+</div>
+<script>
+const EX = {"answer_sql": {"session_id": "89377f264b5b", "question": "Which repos have the most stars?", "behavior": "answer", "answer": "[fake LLM] The query returned 5 rows. First: repo_name=old/deaddb, domain=rust-database, stars_total=13784.", "definition": "stars_total = latest star count (the fake LLM always runs this query)", "sql": "SELECT repo_name, domain, stars_total FROM repos ORDER BY stars_total DESC LIMIT 5", "table": {"columns": ["repo_name", "domain", "stars_total"], "rows": [["old/deaddb", "rust-database", 13784], ["new/rustdb", "rust-database", 12588], ["tikv/tikv", "rust-database", 11392], ["surrealdb/surrealdb", "rust-database", 10196], ["pdm-project/pdm", "python-packaging", 3784]], "truncated": false}, "sources": [], "data_window": {"start": "2026-04-01", "end": "2026-10-14"}, "error": null, "trace": {"model": "fake", "llm_calls": 2, "sql_attempts": 1, "retrieved_ids": ["docs:stars-new"], "retrieval_error": null, "latency_ms": 14}}, "answer_context": {"session_id": "2bf8c63a4e5b", "question": "What is uv?", "behavior": "answer", "answer": "[fake LLM] uv is a Python package and project manager written in Rust. It covers installing packages, locking dependencies, managing virtual environments and Python versions, and is built to be much faster than pip.", "definition": "", "sql": "", "table": null, "sources": [{"id": "readme:astral-sh/uv", "text": "uv is a Python package and project manager written in Rust. It covers installing packages, locking dependencies, managing virtual environments and Python versions, and is built to be much faster than pip.", "source": "github_readme", "title": "astral-sh/uv README", "url": "https://github.com/astral-sh/uv", "repo": "astral-sh/uv", "score": 1.0, "metadata": {"fake": true}}], "data_window": {"start": "2026-04-01", "end": "2026-10-14"}, "error": null, "trace": {"model": "fake", "llm_calls": 2, "sql_attempts": 0, "retrieved_ids": ["readme:astral-sh/uv", "hn:fake-1"], "retrieval_error": null, "latency_ms": 11}}, "clarify": {"session_id": "959c546f62bf", "question": "What's the most popular Python package manager?", "behavior": "clarify", "answer": "[fake LLM] Do you mean GitHub stars or PyPI downloads, and over what time window?", "definition": "", "sql": "", "table": null, "sources": [], "data_window": {"start": "2026-04-01", "end": "2026-10-14"}, "error": null, "trace": {"model": "fake", "llm_calls": 1, "sql_attempts": 0, "retrieved_ids": ["readme:astral-sh/uv", "readme:pdm-project/pdm", "readme:python-poetry/poetry", "hn:fake-1", "hn:fake-2"], "retrieval_error": null, "latency_ms": 11}}, "refuse": {"session_id": "74a08d42e34f", "question": "How many companies use uv in production?", "behavior": "refuse", "answer": "[fake LLM] The database has no data that can answer this.", "definition": "", "sql": "", "table": null, "sources": [], "data_window": {"start": "2026-04-01", "end": "2026-10-14"}, "error": null, "trace": {"model": "fake", "llm_calls": 1, "sql_attempts": 0, "retrieved_ids": ["readme:astral-sh/uv", "hn:fake-1"], "retrieval_error": null, "latency_ms": 11}}, "error": {"session_id": "3c0e48699d45", "question": "Which repos have the most stars?", "behavior": "error", "answer": "Sorry, I couldn't answer that: LLM call failed: RuntimeError: GCP_PROJECT is not set (set it in .env, or use FOMO_LLM=gemini or FOMO_LLM=fake)", "definition": "", "sql": "", "table": null, "sources": [], "data_window": {"start": "2026-04-01", "end": "2026-10-14"}, "error": "LLM call failed: RuntimeError: GCP_PROJECT is not set (set it in .env, or use FOMO_LLM=gemini or FOMO_LLM=fake)", "trace": {"model": "gemini-2.5-flash", "llm_calls": 1, "sql_attempts": 0, "retrieved_ids": ["docs:stars-new"], "retrieval_error": null, "latency_ms": 537}}};
+const esc = s => String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function render(k) {
+  const r = EX[k]; document.getElementById('q').value = r.behavior === 'clarify' ? '' : r.question;
+  document.getElementById('q').placeholder = r.behavior === 'clarify' ? 'Type your answer to the question above...' : 'Ask about open-source trends...';
+  document.querySelectorAll('.mock-bar .chip').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+  const isAnswer = r.behavior === 'answer' || r.behavior === 'partial';
+  let h = '';
+  if (r.behavior === 'clarify') h = `<div class="card clarify"><div class="label">Needs clarification</div><p>${esc(r.answer)}</p><p class="muted small">Reply in the box above. The agent remembers this conversation.</p></div>`;
+  else if (isAnswer) {
+    h = `<div class="card"><div class="label">${r.behavior === 'partial' ? 'Partial answer' : 'Answer'}</div><p class="answer">${esc(r.answer)}</p>`;
+    if (r.table) h += `<div class="table-wrap"><table><thead><tr>${r.table.columns.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${r.table.rows.map(row => `<tr>${row.map(v => `<td>${v === null ? '–' : esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    h += '</div>';
+  } else if (r.behavior === 'refuse') h = `<div class="card refusal"><div class="label">Can't answer this one</div><p>${esc(r.answer)}</p><p class="muted small">We only track the repos listed on the left, using GitHub, Hacker News and PyPI data.</p></div>`;
+  else h = `<div class="card error"><div class="label">Something went wrong</div><p>${esc(r.answer)}</p><details><summary>Details</summary><pre class="sql">${esc(r.error)}</pre></details></div>`;
+  document.getElementById('result').innerHTML = h;
+  let e;
+  if (isAnswer) {
+    e = `<div class="card evidence"><h3>How this was measured</h3><dl>${r.definition ? `<dt>Definition</dt><dd>${esc(r.definition)}</dd>` : ''}<dt>Data window</dt><dd>${r.data_window.start} → ${r.data_window.end}</dd><dt>Latency</dt><dd>${r.trace.latency_ms} ms · ${esc(r.trace.model)}</dd></dl>`;
+    if (r.sql) e += `<details open><summary>Show SQL</summary><pre class="sql">${esc(r.sql)}</pre></details>`;
+    if (r.sources.length) e += `<div class="sources"><div class="label">Sources</div>${r.sources.map(s => `<div class="ctx"><span class="tag">${esc(s.source)}</span> ${s.url ? `<a href="${s.url}" target="_blank" rel="noreferrer">${esc(s.title || s.id)}</a>` : esc(s.title || s.id)}</div>`).join('')}</div>`;
+    e += '</div>';
+  } else e = '<div class="card muted">Ask a question. The SQL, metric definition, data window and sources behind each answer show up here.</div>';
+  document.getElementById('evidence').innerHTML = e;
+}
+document.querySelectorAll('.mock-bar .chip').forEach(b => b.onclick = () => render(b.dataset.k));
+render('answer_sql');
+</script>
+</body></html>

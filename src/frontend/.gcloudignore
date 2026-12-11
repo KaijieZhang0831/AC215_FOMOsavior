@@ -1,0 +1,3 @@
+# What `gcloud builds submit src/frontend` leaves out (scripts/deploy_cloudrun.sh); npm ci runs in the build.
+node_modules/
+dist/

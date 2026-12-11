@@ -1,0 +1,12 @@
+# Build context is the repo root (docker compose build training); send only what the Dockerfile copies.
+*
+!src/agent/pyproject.toml
+!src/agent/uv.lock
+!src/agent/agent/
+!src/training/pyproject.toml
+!src/training/uv.lock
+!src/training/training/
+!benchmark/questions/
+!benchmark/splits/
+!benchmark/query_results/
+**/__pycache__/

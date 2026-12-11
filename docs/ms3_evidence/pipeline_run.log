@@ -1,0 +1,32 @@
+Using CPython 3.13.1 interpreter at: C:\Python313\python.exe
+Creating virtual environment at: src\training\.venv
+Downloading pydantic-core (2.1MiB)
+Downloading grpcio (5.3MiB)
+ Downloaded pydantic-core
+ Downloaded grpcio
+Installed 80 packages in 1.26s
+compiled C:\Users\Laplace\Desktop\FOMOsavior\src\training\pipeline.yaml (image us-east1-docker.pkg.dev/ac215-508704/fomo/training:ca99ff4)
+Error when trying to get or create a GCS bucket for the pipeline output artifacts
+Traceback (most recent call last):
+  File "C:\Users\Laplace\Desktop\FOMOsavior\src\training\.venv\Lib\site-packages\google\cloud\aiplatform\pipeline_jobs.py", line 464, in submit
+    gcs_utils.create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^
+        output_artifacts_gcs_dir=output_artifacts_gcs_dir,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<3 lines>...
+        credentials=self.credentials,
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    )
+    ^
+  File "C:\Users\Laplace\Desktop\FOMOsavior\src\training\.venv\Lib\site-packages\google\cloud\aiplatform\utils\gcs_utils.py", line 381, in create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist
+    raise ValueError(
+    ...<5 lines>...
+    )
+ValueError: Output artifacts bucket "fomosavior-dvc-508704" exists but does not belong to project "ac215-508704". This may indicate a bucket squatting attack. Please provide an explicit output_artifacts_gcs_dir parameter or configure one via aiplatform.init(output_artifacts_gcs_dir='gs://your-bucket').
+Creating PipelineJob
+PipelineJob created. Resource name: projects/122036269617/locations/us-central1/pipelineJobs/fomosavior-finetune-20261106142444
+To use this PipelineJob in another session:
+pipeline_job = aiplatform.PipelineJob.get('projects/122036269617/locations/us-central1/pipelineJobs/fomosavior-finetune-20261106142444')
+View Pipeline Job:
+https://console.cloud.google.com/vertex-ai/locations/us-central1/pipelines/runs/fomosavior-finetune-20261106142444?project=122036269617
+submitted: https://console.cloud.google.com/vertex-ai/locations/us-central1/pipelines/runs/fomosavior-finetune-20261106142444?project=122036269617

@@ -1,29 +1,143 @@
-# Both services are run-to-completion jobs, not long-running servers:
-#   docker compose run --rm collector run          # refresh data (scheduler decides what)
-#   docker compose run --rm agent ask "..."        # ask one question
-#   docker compose run --rm agent evaluate         # score the agent on the benchmark
-# DuckDB allows one writer at a time, so don't run the collector and agent at the same moment.
+# FOMOsavior local stack. Every service is a container built from src/<service>/Dockerfile.
+#
+#   ./scripts/run_all.sh                      the whole pipeline, one command: corpus (select -> ingest -> process ->
+#                                             publish -> verify) -> rag index -> agent-api + frontend
+#   docker compose --profile pipeline up      the same chain through compose dependencies (exit when rag-index is done)
+#   docker compose up -d frontend             serve what is already in data/: web app on http://localhost:3000,
+#                                             agent API on :8000, retrieval service on :8001
+#   ./scripts/run_all.sh --demo               no GitHub token, no Google login: synthetic data and the offline fake
+#                                             LLM, a separate stack in docker-compose.demo.yml (README "Demo mode")
+#   docker compose run --rm corpus status     one corpus command (select | ingest | process | publish | check | metrics ...)
+#   docker compose run --rm rag query "..."   retrieve from the vector store built by rag-index
+#   docker compose up -d rag-api              the same retrieval as an HTTP service on http://localhost:8001
+#   docker compose run --rm agent ask "..."   ask one question; `agent evaluate` scores the benchmark
+#   docker compose run --rm training build    fine-tuning: split | build | tune | evaluate | pipeline (src/training)
+#
+# Template mapping (course project-setup-template, milestone2 branch):
+#   data-collector  = corpus (select, ingest)                  data-processor = corpus (process, publish) + rag
+#   api-service     = agent-api                                frontend-app   = frontend
+# No PostgreSQL / Chroma server containers: the data layer is DuckDB files in data/ and Chroma's embedded
+# (persistent-directory) mode in data/vector_db, so the stack needs nothing but these images.
+#
+# Settings come from .env (optional, git-ignored; copy .env.example), which Compose reads automatically.
+# Each service gets only the variables it uses. A missing credential is passed as empty, never as a placeholder
+# (see README "Credentials"). The corpus writes data/corpus.duckdb and exports data/fomo.duckdb (the metrics views
+# the agent queries) atomically; agent-api opens that file read-only per request.
+
+include:
+  - path: src/corpus/docker-compose.yml       # corpus, select, ingest, process, publish, verify (profile pipeline),
+                                              # corpus-daemon (profile daemon), corpus-dashboard (profile dashboard)
+
+x-agent: &agent
+  build: ./src/agent
+  environment:
+    # relative paths resolve under /app, so FOMO_DB_PATH=data/fake.duckdb works here and on the host.
+    # The default is the file the corpus exports next to its own database (FOMO_CORPUS_DB_PATH); the sample mode of
+    # scripts/run_all.sh and run_all.ps1 moves both to data/sample/ (src/agent/tests/test_startup.py checks the pair).
+    FOMO_DB_PATH: ${FOMO_DB_PATH:-/app/data/fomo.duckdb}
+    GCP_PROJECT: ${GCP_PROJECT:-}
+    GCP_LOCATION: ${GCP_LOCATION:-global}
+    LLM_MODEL: ${LLM_MODEL:-gemini-3.8-flash}
+    LLM_ANSWER_MODEL: ${LLM_ANSWER_MODEL:-}       # optional: tuned model for the answer step (src/agent/README.md)
+    GCP_ANSWER_LOCATION: ${GCP_ANSWER_LOCATION:-}
+    GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
+    FOMO_LLM: ${FOMO_LLM:-vertex}               # vertex | gemini | openai | fake (src/agent/README.md)
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    OPENAI_API_KEY: ${OPENAI_API_KEY:-}         # FOMO_LLM=openai only
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}       # empty: api.openai.com; OpenRouter: https://openrouter.ai/api/v1
+    # none | fake | corpus | rag | http. Default: the rag-api service below. If it is down or its index is
+    # empty, the agent answers without retrieved context (workflow.run), so the stack still comes up.
+    FOMO_RETRIEVER: ${FOMO_RETRIEVER:-http}
+    FOMO_RETRIEVER_URL: ${FOMO_RETRIEVER_URL:-http://rag-api:8001}
+    FOMO_CORPUS_DIR: ${FOMO_CORPUS_DIR:-/app/data}   # where the corpus publishes docs.jsonl
+    FOMO_TODAY: ${FOMO_TODAY:-}
+  volumes:
+    - ./data:/app/data            # opened read-only by the agent
+    - ./benchmark:/app/benchmark  # questions in, results out
+    - ./secrets:/secrets:ro
+
+x-rag: &rag
+  build: ./src/rag
+  environment:
+    FOMO_CHROMA_PATH: /app/vector_db
+  volumes:
+    - ./data:/app/data:ro                 # docs.jsonl published by the corpus
+    - ./data/vector_db:/app/vector_db     # the Chroma store (git-ignored with the rest of data/)
 
 services:
-  collector:
-    build: ./src/collector
-    env_file: .env
-    environment:
-      FOMO_DB_PATH: /app/data/fomo.duckdb
-      FOMO_DOMAINS: /app/config/domains.yaml
-    volumes:
-      - ./data:/app/data            # DuckDB file lives on the host, versioned with DVC
-      - ./config:/app/config:ro     # curated domain list
-    command: ["run"]
+  rag:                              # one-off commands: index [--input ...] | query "<question>" [--top-k N]
+    <<: *rag
+    command: ["--help"]
+
+  rag-index:                        # pipeline step: (re)build the vector store from the corpus's docs.jsonl
+    <<: *rag
+    profiles: [pipeline]
+    command: ["index", "--input", "${FOMO_CORPUS_DIR:-/app/data}/docs.jsonl"]
+    depends_on:
+      verify: { condition: service_completed_successfully }
+
+  rag-api:                          # HTTP retrieval service over the vector store: POST /retrieve, GET /health.
+    <<: *rag                        # agent-api calls it (FOMO_RETRIEVER=http, FOMO_RETRIEVER_URL=http://rag-api:8001)
+    command: ["serve", "--host", "0.0.0.0", "--port", "8001"]
+    healthcheck:                    # healthy once the embedding model is loaded and /health answers
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+    ports:
+      - "${RAG_API_PORT:-8001}:8001"
+    restart: unless-stopped
 
   agent:
-    build: ./src/agent
-    env_file: .env
-    environment:
-      FOMO_DB_PATH: /app/data/fomo.duckdb
-      GOOGLE_APPLICATION_CREDENTIALS: /secrets/llm-service-account.json
-    volumes:
-      - ./data:/app/data            # opened read-only by the agent
-      - ./benchmark:/app/benchmark  # questions in, results out
-      - ./secrets:/secrets:ro
+    <<: *agent
     command: ["--help"]
+
+  agent-api:
+    <<: *agent
+    command: ["serve", "--host", "0.0.0.0", "--port", "8000"]
+    depends_on:
+      rag-api: { condition: service_healthy }
+    ports:
+      - "${AGENT_API_PORT:-8000}:8000"   # set AGENT_API_PORT if 8000 is taken on your machine
+    restart: unless-stopped
+    healthcheck:   # healthy = the API answers and the database it reads exists (GET /health -> db_exists, api.py)
+      test: ["CMD", "python", "-c", "import json, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)); raise SystemExit(0 if h.get('db_exists') else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  training:                         # one-off commands: split | build | tune [--dry-run] | evaluate | pipeline compile|run
+    build:
+      context: .                    # the image also needs src/agent and benchmark/ (src/training/Dockerfile)
+      dockerfile: src/training/Dockerfile
+    environment:
+      GCP_PROJECT: ${GCP_PROJECT:-}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.8-flash}   # planning, SQL and the judge in `training evaluate`
+      WANDB_API_KEY: ${WANDB_API_KEY:-}
+      WANDB_PROJECT: ${WANDB_PROJECT:-fomosavior}
+      WANDB_ENTITY: ${WANDB_ENTITY:-}
+      TRAINING_IMAGE: ${TRAINING_IMAGE:-}         # `pipeline run`: the image in Artifact Registry
+    volumes:
+      - ./data:/app/data            # tuning files out (data/training), evaluation snapshot (data/eval_snapshot)
+      - ./benchmark:/app/benchmark  # questions and the frozen split in, evaluation results out
+    # (`pipeline compile --out data/pipeline.yaml` keeps the compiled spec on the host)
+    command: ["--help"]
+
+  frontend:
+    build:
+      context: ./src/frontend
+      args:
+        # the browser on your machine calls the agent API, so this is localhost (on a VM: the VM's address)
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:${AGENT_API_PORT:-8000}}
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"   # open http://localhost:3000
+    depends_on:
+      - agent-api
+    restart: unless-stopped
+    healthcheck:   # nginx serves the built page (busybox wget is part of the alpine image)
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

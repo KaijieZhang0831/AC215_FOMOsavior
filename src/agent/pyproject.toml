@@ -5,11 +5,27 @@ description = "FOMOsavior agent: NL question -> SQL over the DuckDB snapshot, pl
 requires-python = ">=3.12"
 dependencies = [
     "duckdb>=1.1",
+    "fastapi>=0.115",
+    "google-cloud-storage>=2.18",   # serve on Cloud Run: fetch the published data (agent/fetch_data.py)
     "google-genai>=1.0",
+    "openai>=1.50",                 # FOMO_LLM=openai: OpenAI-compatible APIs (agent/llm.py)
+    "pydantic>=2.7",
+    "pyyaml>=6.0",
+    "uvicorn>=0.30",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+compare = [
+    "anthropic[vertex]>=0.70",
+]
+dev = [
+    "httpx2>=2.13.1",
+    "pytest>=8",
+    "pytest-cov>=5",
+]
+tracking = [   # `agent evaluate --wandb` (agent/tracking.py)
+    "wandb>=0.19",
+]
 
 [build-system]
 requires = ["hatchling"]

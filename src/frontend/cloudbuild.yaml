@@ -1,0 +1,9 @@
+# Cloud Build for the frontend image. The agent API URL is baked into the page at build time
+# (Dockerfile ARG VITE_API_URL), so scripts/deploy_cloudrun.sh deploys agent-api first and passes its URL here.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ["build", "--build-arg", "VITE_API_URL=${_VITE_API_URL}", "-t", "${_IMAGE}", "."]
+images: ["${_IMAGE}"]
+substitutions:
+  _IMAGE: ""
+  _VITE_API_URL: ""
