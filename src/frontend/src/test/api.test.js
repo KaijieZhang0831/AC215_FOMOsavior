@@ -31,3 +31,28 @@ describe("forgetSession", () => {
     expect(init.method).toBe("DELETE");
   });
 });
+
+describe("API base URL", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  async function urlCalledWith(base) {
+    vi.resetModules();                     // api.js reads VITE_API_URL when it is loaded
+    vi.stubEnv("VITE_API_URL", base);
+    const fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) }));
+    vi.stubGlobal("fetch", fetch);
+    const api = await import("../api.js");
+    await api.ask("q", null);
+    return fetch.mock.calls[0][0];
+  }
+
+  it("is the page's own address with VITE_API_URL=/ (the Kubernetes Ingress)", async () => {
+    expect(await urlCalledWith("/")).toBe("/ask");
+  });
+
+  it("drops a trailing slash", async () => {
+    expect(await urlCalledWith("http://api.example:8000/")).toBe("http://api.example:8000/ask");
+  });
+});

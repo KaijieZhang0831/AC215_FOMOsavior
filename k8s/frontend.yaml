@@ -1,0 +1,43 @@
+# frontend: the built React page served by nginx (src/frontend). The image is built with VITE_API_URL=/ ,
+# so the page calls /ask on its own address and the Ingress routes that to agent-api.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  namespace: fomo
+  labels: {app: frontend}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: frontend}
+  template:
+    metadata:
+      labels: {app: frontend}
+    spec:
+      containers:
+        - name: frontend
+          image: __IMAGE_REPO__/frontend:__IMAGE_TAG__
+          ports:
+            - {name: http, containerPort: 80}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 30
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  namespace: fomo
+  annotations:
+    cloud.google.com/neg: '{"ingress": true}'
+spec:
+  type: ClusterIP
+  selector: {app: frontend}
+  ports:
+    - {name: http, port: 80, targetPort: http}
