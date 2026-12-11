@@ -605,7 +605,7 @@ corpus has no HTTP API: other components read the files it publishes.
 
 | Method | Endpoint | Purpose | Request | Success response | Error behaviour |
 |---|---|---|---|---|---|
-| `POST` | `/ask` | answer one question | JSON body: [`AskRequest`](#askrequest) | `200` with an [`AgentResponse`](#agentresponse) | `422` when the body is not valid (empty, too long or missing question, not JSON). A failure inside the agent is **not** an HTTP error: `200` with `behavior: "error"` |
+| `POST` | `/ask` | answer one question | JSON body: [`AskRequest`](#askrequest) | `200` with an [`AgentResponse`](#agentresponse) | `422` when the body is not valid (empty, too long or missing question, not JSON). `429` with `{"detail": {error, limit, retry_after_s, message}}` and a `Retry-After` header when a request limit is reached ([`ratelimit.py`](../src/agent/agent/ratelimit.py), added in Milestone 5); the agent does not run. A failure inside the agent is **not** an HTTP error: `200` with `behavior: "error"` |
 | `GET` | `/health` | status of the process and its settings | none | `200` with `status`, `llm`, `model`, `retriever`, `db`, `db_exists` | always `200` with `status: "ok"` while the process runs. `db_exists` says whether the database file exists; model access and the retriever are not checked |
 | `DELETE` | `/sessions/{session_id}` | forget a conversation | path parameter | `200` with `{"cleared": true}` or `{"cleared": false}` | an unknown id is not an error: `cleared` is `false` |
 | `GET` | `/docs`, `/openapi.json` | interactive documentation and schema | none | HTML, JSON | none. The `/docs` page loads Swagger UI from a CDN |
@@ -963,7 +963,7 @@ separates what is in place from what is left for Milestone 5.
 | A way to check a new revision before it gets traffic | `NO_TRAFFIC=1 scripts/deploy_rag.sh deploy` deploys a tagged candidate; `promote` moves the traffic | in place for the retrieval service only |
 | Logs, metrics and alerts | one JSON entry per request; `config/monitoring/` applied by `scripts/setup_monitoring.sh` | in place as code |
 | Continuous deployment | none: the CI workflow tests and builds, and does not deploy | Milestone 5 |
-| Authentication and rate limiting | none: both APIs are public | not built |
+| Authentication and rate limiting | no authentication: both APIs are public. `POST /ask` has request limits since Milestone 5 (per client and for all clients per minute, and a daily cap; [`ratelimit.py`](../src/agent/agent/ratelimit.py)) | authentication and limits on the retrieval API: not built |
 | Model access | Gemini on Vertex AI in the team's cloud project | restricted on 2026-11-21, restored on 2026-11-24; cause unknown, live inference not checked again since ([Known limitations](#known-limitations)) |
 
 Cloud Run settings in the scripts:
@@ -1194,7 +1194,9 @@ What follows from that today:
 - Deployment to Cloud Run is done by hand with scripts. There is no continuous deployment; it is planned for
   Milestone 5.
 - The cloud services were not re-deployed or probed for this document. Their state is as the README reports it.
-- Neither API has authentication or rate limiting. The deployed services are public.
+- Neither API has authentication. The deployed services are public. Only `POST /ask` has request limits
+  (Milestone 5); they are counted in each agent process, so with several replicas the limits for all clients
+  are multiplied by the number of replicas, and a restart resets them. The retrieval API has no limits.
 - Conversation memory lives in the agent process. It is lost on restart and, on Cloud Run, whenever the idle
   instance is stopped. It is one of the two reasons the deployed agent is limited to one instance; the other is
   to cap model cost.

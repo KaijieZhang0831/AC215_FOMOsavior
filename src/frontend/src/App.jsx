@@ -27,7 +27,7 @@ export default function App() {
   const [question, setQuestion] = useState("");          // text in the question box
   const [result, setResult] = useState(null);            // AgentResponse from the API
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);              // network error (API not reachable)
+  const [error, setError] = useState(null);              // API not reachable, or too many questions (429)
   const [sessionId, setSessionId] = useState(null);      // keeps the conversation going
 
   // Called by the Ask button
@@ -41,7 +41,9 @@ export default function App() {
       setSessionId(resp.session_id);               // remember the conversation
       if (resp.behavior === "clarify") setQuestion(""); // empty box for the user's reply
     } catch (e) {
-      setError(`Cannot reach the agent API: ${e.message}. Make sure it is running (http://localhost:8000/health)`);
+      // 429: the API is up but limits how many questions it takes; its message says how long to wait
+      if (e.rateLimited) setError(e.message);
+      else setError(`Cannot reach the agent API: ${e.message}. Make sure it is running (http://localhost:8000/health)`);
     } finally {
       setLoading(false);
     }

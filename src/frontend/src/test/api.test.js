@@ -19,6 +19,23 @@ describe("ask", () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: false, status: 500 })));
     await expect(ask("q", null)).rejects.toThrow("POST /ask failed: 500");
   });
+
+  it("turns a 429 into an error with the API's message and the seconds to wait", async () => {
+    const detail = { error: "rate_limited", limit: "client", retry_after_s: 42, message: "Please try again in 42 seconds." };
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: false, status: 429, json: () => Promise.resolve({ detail }) })));
+    const err = await ask("q", null).catch((e) => e);
+    expect(err.message).toBe("Please try again in 42 seconds.");
+    expect(err.rateLimited).toBe(true);
+    expect(err.retryAfter).toBe(42);
+  });
+
+  it("still reports a 429 whose body cannot be read", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: false, status: 429, json: () => Promise.reject(new Error("not JSON")) })));
+    const err = await ask("q", null).catch((e) => e);
+    expect(err.rateLimited).toBe(true);
+    expect(err.message).toMatch(/Too many questions/);
+    expect(err.retryAfter).toBeNull();
+  });
 });
 
 describe("forgetSession", () => {

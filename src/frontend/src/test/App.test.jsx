@@ -68,6 +68,16 @@ describe("App", () => {
     expect(await screen.findByText(/POST \/ask failed: 422/)).toBeInTheDocument();
   });
 
+  it("shows the API's wait message when there are too many questions (429)", async () => {
+    const detail = { error: "rate_limited", limit: "global", retry_after_s: 30,
+      message: "The demo is getting a lot of questions right now. Please try again in 30 seconds." };
+    vi.stubGlobal("fetch", vi.fn(() => reply({ detail }, 429)));
+    render(<App />);
+    await ask("anything");
+    expect(await screen.findByText(/Please try again in 30 seconds/)).toBeInTheDocument();
+    expect(screen.queryByText(/Cannot reach the agent API/)).not.toBeInTheDocument();
+  });
+
   it("New chat forgets the session on the server and clears the page", async () => {
     const fetch = vi.fn((url) => (url.endsWith("/ask") ? reply(ANSWER) : Promise.resolve({ ok: true })));
     vi.stubGlobal("fetch", fetch);

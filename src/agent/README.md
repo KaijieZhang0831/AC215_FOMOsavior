@@ -75,6 +75,10 @@ set, and a new model should beat the deployed one on the benchmark before it ser
 | `FOMO_RETRIEVER_URL` | – | RAG service for `http` |
 | `FOMO_TODAY` | today | pin "today", e.g. for demos on a frozen snapshot |
 | `FOMO_CORS_ORIGINS` | `*` | comma-separated origins allowed to call the API |
+| `FOMO_RATE_PER_CLIENT` | `10` (`0` with `FOMO_LLM=fake`) | questions per client address per minute; `0` turns a limit off ([Request limits](#request-limits)) |
+| `FOMO_RATE_GLOBAL` | `30` (`0` with `fake`) | questions from all clients per minute |
+| `FOMO_DAILY_CAP` | `200` (`0` with `fake`) | questions from all clients per 24 hours |
+| `FOMO_FORWARDED_HOPS` | `0` | trusted proxies in front of the API: the client address is taken that many places from the right of `X-Forwarded-For` (`0`: the socket peer) |
 | `AGENT_API_PORT` | `8000` | host port for `docker compose up agent-api` |
 
 ## Interfaces
@@ -104,7 +108,33 @@ the conversation, and call `DELETE /sessions/{id}` for "new chat".
 
 Agent-level problems come back as HTTP 200 with `behavior: "error"`, so there is one
 response shape to handle. HTTP 422 only means the request itself was invalid (e.g. an
-empty question). `GET /health` reports which LLM, retriever and database are in use.
+empty question). HTTP 429 means a request limit is reached (below). `GET /health` reports which
+LLM, retriever and database are in use.
+
+#### Request limits
+
+Every question costs several LLM calls, so `POST /ask` accepts a limited number
+(`agent/ratelimit.py`): per client address per minute, from all clients per minute, and from all
+clients per 24 hours. A request over a limit is refused before the agent runs, so it makes no LLM
+call:
+
+```
+HTTP/1.1 429 Too Many Requests
+Retry-After: 42
+
+{"detail": {"error": "rate_limited", "limit": "client", "retry_after_s": 42,
+            "message": "You are asking faster than this demo allows. Please try again in 42 seconds."}}
+```
+
+`limit` is `client`, `global` or `daily`. The page shows `message`. Each refusal writes one
+`rate_limited` log entry (the limit and the wait, not the address). `/health` and `/sessions` are
+not limited.
+
+The defaults apply when the API talks to a real model. With `FOMO_LLM=fake` (the demo stack and
+the tests) they are off, and a value set in the environment still applies. The counts are in the
+process's memory: each replica counts on its own, and a restart resets them. Behind a proxy set
+`FOMO_FORWARDED_HOPS` to the number of proxies that append to `X-Forwarded-For`; with `0` every
+caller behind the proxy counts as one client, which is stricter, never looser.
 
 ### RAG (`src/rag`) → agent
 

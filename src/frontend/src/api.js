@@ -9,8 +9,20 @@ export async function ask(question, sessionId) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question, session_id: sessionId }),
   });
+  if (res.status === 429) throw await rateLimitError(res);
   if (!res.ok) throw new Error(`POST /ask failed: ${res.status}`);
   return res.json();
+}
+
+// 429: the API has a limit on questions (src/agent/agent/ratelimit.py). Its body says which limit
+// and how long to wait: { detail: { limit, retry_after_s, message } }.
+async function rateLimitError(res) {
+  const body = await res.json().catch(() => ({}));
+  const detail = body?.detail || {};
+  const err = new Error(detail.message || "Too many questions right now. Please try again in a minute.");
+  err.rateLimited = true;
+  err.retryAfter = detail.retry_after_s ?? null;
+  return err;
 }
 
 // Forget a conversation ("New chat").
