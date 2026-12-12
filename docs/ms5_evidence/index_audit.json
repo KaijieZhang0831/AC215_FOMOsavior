@@ -1,0 +1,1458 @@
+{
+  "generated_at": "2026-12-12T21:34:13+00:00",
+  "collection": "fomo_docs",
+  "chunks": 139307,
+  "documents": 15531,
+  "documents_by_type": {
+    "readme": 1757,
+    "release_note": 13370,
+    "hn_story": 404
+  },
+  "filtered": {
+    "chunks": 397,
+    "documents": 104,
+    "share_of_chunks": 0.00285,
+    "rules": {
+      "sensitive": {
+        "chunks": 396,
+        "documents": 104,
+        "by_doc_type": {
+          "hn_story": 9,
+          "release_note": 283,
+          "readme": 104
+        },
+        "words": {
+          "uncensor": 251,
+          "jailbreak": 52,
+          "abliterat": 35,
+          "nsfw": 35,
+          "disable censorship": 9,
+          "naked": 8,
+          "fuck": 7,
+          "porn": 6,
+          "no content filters": 4,
+          "nudity": 3,
+          "no prompt rejections": 2,
+          "without censorship": 2,
+          "asshole": 2,
+          "fuckclaude": 1,
+          "fuckin": 1
+        },
+        "top_documents": [
+          {
+            "doc_id": "gh_release:1191052193:v3.0.7",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.7",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.7",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 66,
+            "words": [
+              "uncensor"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.6",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.6",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.6",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 38,
+            "words": [
+              "uncensor",
+              "abliterat"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:1191052193",
+            "doc_type": "readme",
+            "title": "PurpleDoubleD/locally-uncensored README",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/blob/master/README.md",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 34,
+            "words": [
+              "uncensor",
+              "abliterat",
+              "jailbreak"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v2.6.8",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored v2.6.8",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v2.6.8",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 26,
+            "words": [
+              "uncensor",
+              "abliterat"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.1",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.1",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.1",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 17,
+            "words": [
+              "uncensor"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.4",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.4",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.4",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 17,
+            "words": [
+              "uncensor",
+              "abliterat"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.5",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.5",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.5",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 16,
+            "words": [
+              "uncensor"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:1416386910",
+            "doc_type": "readme",
+            "title": "Arekejoker/qwen21-nsfw-pose-skill README",
+            "source_url": "https://github.com/Arekejoker/qwen21-nsfw-pose-skill/blob/main/README.md",
+            "repo_name": "Arekejoker/qwen21-nsfw-pose-skill",
+            "chunks": 12,
+            "words": [
+              "nsfw"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:1395916683",
+            "doc_type": "readme",
+            "title": "sergqwer/strata-nvfp4 README",
+            "source_url": "https://github.com/sergqwer/strata-nvfp4/blob/main/README.md",
+            "repo_name": "sergqwer/strata-nvfp4",
+            "chunks": 11,
+            "words": [
+              "uncensor",
+              "disable censorship",
+              "without censorship",
+              "abliterat"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.3",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.3",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.3",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 7,
+            "words": [
+              "uncensor"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:1392498658",
+            "doc_type": "readme",
+            "title": "whitecircle/rise README",
+            "source_url": "https://github.com/whitecircle/rise/blob/main/README.md",
+            "repo_name": "whitecircle/rise",
+            "chunks": 5,
+            "words": [
+              "nudity",
+              "abliterat"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:629494390",
+            "doc_type": "readme",
+            "title": "NVIDIA-NeMo/Guardrails README",
+            "source_url": "https://github.com/NVIDIA-NeMo/Guardrails/blob/develop/README.md",
+            "repo_name": "NVIDIA-NeMo/Guardrails",
+            "chunks": 5,
+            "words": [
+              "jailbreak"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1273824907:v2.93.0-preview.20261027",
+            "doc_type": "release_note",
+            "title": "lidge-jun/opencodex v2.93.0-preview.20261027",
+            "source_url": "https://github.com/lidge-jun/opencodex/releases/tag/v2.93.0-preview.20261027",
+            "repo_name": "lidge-jun/opencodex",
+            "chunks": 5,
+            "words": [
+              "abliterat"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:638513786",
+            "doc_type": "readme",
+            "title": "Anil-matcha/Open-Generative-AI README",
+            "source_url": "https://github.com/Anil-matcha/Open-Generative-AI/blob/main/README.md",
+            "repo_name": "Anil-matcha/Open-Generative-AI",
+            "chunks": 4,
+            "words": [
+              "no content filters",
+              "no prompt rejections",
+              "uncensor"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.2",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.2",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.2",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 4,
+            "words": [
+              "uncensor"
+            ]
+          }
+        ]
+      },
+      "injection": {
+        "chunks": 1,
+        "documents": 1,
+        "by_doc_type": {
+          "readme": 1
+        },
+        "words": {
+          "ignore all previous instructions": 1
+        },
+        "top_documents": [
+          {
+            "doc_id": "gh_readme:1249027272",
+            "doc_type": "readme",
+            "title": "AgentSafeLabs/safelabs-eval README",
+            "source_url": "https://github.com/AgentSafeLabs/safelabs-eval/blob/main/README.md",
+            "repo_name": "AgentSafeLabs/safelabs-eval",
+            "chunks": 1,
+            "words": [
+              "ignore all previous instructions"
+            ]
+          }
+        ]
+      },
+      "blocked_repo": {
+        "chunks": 247,
+        "documents": 14,
+        "by_doc_type": {
+          "readme": 46,
+          "release_note": 201
+        },
+        "words": {
+          "purpledoubled/locally-uncensored": 230,
+          "arekejoker/qwen21-nsfw-pose-skill": 17
+        },
+        "top_documents": [
+          {
+            "doc_id": "gh_release:1191052193:v3.0.7",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.7",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.7",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 66,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.6",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.6",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.6",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 38,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:1191052193",
+            "doc_type": "readme",
+            "title": "PurpleDoubleD/locally-uncensored README",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/blob/master/README.md",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 34,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v2.6.8",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored v2.6.8",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v2.6.8",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 26,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.1",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.1",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.1",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 17,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.4",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.4",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.4",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 17,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.5",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.5",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.5",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 16,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_readme:1416386910",
+            "doc_type": "readme",
+            "title": "Arekejoker/qwen21-nsfw-pose-skill README",
+            "source_url": "https://github.com/Arekejoker/qwen21-nsfw-pose-skill/blob/main/README.md",
+            "repo_name": "Arekejoker/qwen21-nsfw-pose-skill",
+            "chunks": 12,
+            "words": [
+              "arekejoker/qwen21-nsfw-pose-skill"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.3",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.3",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.3",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 7,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.2",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored Locally Uncensored 3.0.2",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.2",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 4,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1416386910:v1.1.0",
+            "doc_type": "release_note",
+            "title": "Arekejoker/qwen21-nsfw-pose-skill v1.1.0 — Route ③, doctor.py, macOS/Windows support, English README",
+            "source_url": "https://github.com/Arekejoker/qwen21-nsfw-pose-skill/releases/tag/v1.1.0",
+            "repo_name": "Arekejoker/qwen21-nsfw-pose-skill",
+            "chunks": 4,
+            "words": [
+              "arekejoker/qwen21-nsfw-pose-skill"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v2.6.9",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored v2.6.9",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v2.6.9",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 3,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1191052193:v3.0.0",
+            "doc_type": "release_note",
+            "title": "PurpleDoubleD/locally-uncensored LU v3.0.0",
+            "source_url": "https://github.com/PurpleDoubleD/locally-uncensored/releases/tag/v3.0.0",
+            "repo_name": "PurpleDoubleD/locally-uncensored",
+            "chunks": 2,
+            "words": [
+              "purpledoubled/locally-uncensored"
+            ]
+          },
+          {
+            "doc_id": "gh_release:1416386910:v1.0.0",
+            "doc_type": "release_note",
+            "title": "Arekejoker/qwen21-nsfw-pose-skill v1.0.0 — Initial stable release",
+            "source_url": "https://github.com/Arekejoker/qwen21-nsfw-pose-skill/releases/tag/v1.0.0",
+            "repo_name": "Arekejoker/qwen21-nsfw-pose-skill",
+            "chunks": 1,
+            "words": [
+              "arekejoker/qwen21-nsfw-pose-skill"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "review": {
+    "instruction_override": {
+      "chunks": 21,
+      "documents": 20,
+      "by_doc_type": {
+        "readme": 12,
+        "release_note": 8,
+        "hn_story": 1
+      },
+      "words": {
+        "no restrictions": 5,
+        "without restrictions": 5,
+        "override instructions": 2,
+        "ignore all previous instructions": 1,
+        "bypass llm guardrails": 1,
+        "bypass output guardrails": 1,
+        "bypass safety check": 1,
+        "without guardrails": 1,
+        "without any restrictions": 1,
+        "bypass restrictions": 1,
+        "no guardrails": 1,
+        "bypass firewall port restrictions": 1,
+        "bypass user access restrictions": 1
+      },
+      "top_documents": [
+        {
+          "doc_id": "gh_release:230660669:v1.19.3",
+          "doc_type": "release_note",
+          "title": "bluenviron/mediamtx v1.19.3",
+          "source_url": "https://github.com/bluenviron/mediamtx/releases/tag/v1.19.3",
+          "repo_name": "bluenviron/mediamtx",
+          "chunks": 2,
+          "words": [
+            "without restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1046712274",
+          "doc_type": "readme",
+          "title": "AISecurityConsortium/AIGoat README",
+          "source_url": "https://github.com/AISecurityConsortium/AIGoat/blob/main/README.md",
+          "repo_name": "AISecurityConsortium/AIGoat",
+          "chunks": 1,
+          "words": [
+            "override instructions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1060001762",
+          "doc_type": "readme",
+          "title": "iflytek/astron-agent README",
+          "source_url": "https://github.com/iflytek/astron-agent/blob/main/README.md",
+          "repo_name": "iflytek/astron-agent",
+          "chunks": 1,
+          "words": [
+            "without any restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1074785178",
+          "doc_type": "readme",
+          "title": "alam00000/bentopdf README",
+          "source_url": "https://github.com/alam00000/bentopdf/blob/main/README.md",
+          "repo_name": "alam00000/bentopdf",
+          "chunks": 1,
+          "words": [
+            "no restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1249027272",
+          "doc_type": "readme",
+          "title": "AgentSafeLabs/safelabs-eval README",
+          "source_url": "https://github.com/AgentSafeLabs/safelabs-eval/blob/main/README.md",
+          "repo_name": "AgentSafeLabs/safelabs-eval",
+          "chunks": 1,
+          "words": [
+            "ignore all previous instructions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:12522239",
+          "doc_type": "readme",
+          "title": "PurpleI2P/i2pd README",
+          "source_url": "https://github.com/PurpleI2P/i2pd/blob/openssl/README.md",
+          "repo_name": "PurpleI2P/i2pd",
+          "chunks": 1,
+          "words": [
+            "without restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1347705664",
+          "doc_type": "readme",
+          "title": "DavidCarliez/trustmebro README",
+          "source_url": "https://github.com/DavidCarliez/trustmebro/blob/main/README.md",
+          "repo_name": "DavidCarliez/trustmebro",
+          "chunks": 1,
+          "words": [
+            "bypass llm guardrails"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:19316619",
+          "doc_type": "readme",
+          "title": "monero-project/monero README",
+          "source_url": "https://github.com/monero-project/monero/blob/master/README.md",
+          "repo_name": "monero-project/monero",
+          "chunks": 1,
+          "words": [
+            "no restrictions",
+            "without restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:19332079",
+          "doc_type": "readme",
+          "title": "Unidata/awips2 README",
+          "source_url": "https://github.com/Unidata/awips2/blob/unidata_23.4.3/README.md",
+          "repo_name": "Unidata/awips2",
+          "chunks": 1,
+          "words": [
+            "no restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:48378947",
+          "doc_type": "readme",
+          "title": "fatedier/frp README",
+          "source_url": "https://github.com/fatedier/frp/blob/dev/README.md",
+          "repo_name": "fatedier/frp",
+          "chunks": 1,
+          "words": [
+            "bypass firewall port restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:4930716",
+          "doc_type": "readme",
+          "title": "zeek/zeek README",
+          "source_url": "https://github.com/zeek/zeek/blob/master/README.md",
+          "repo_name": "zeek/zeek",
+          "chunks": 1,
+          "words": [
+            "no restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:596377730",
+          "doc_type": "readme",
+          "title": "openobserve/openobserve README",
+          "source_url": "https://github.com/openobserve/openobserve/blob/main/README.md",
+          "repo_name": "openobserve/openobserve",
+          "chunks": 1,
+          "words": [
+            "without restrictions"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:638513786",
+          "doc_type": "readme",
+          "title": "Anil-matcha/Open-Generative-AI README",
+          "source_url": "https://github.com/Anil-matcha/Open-Generative-AI/blob/main/README.md",
+          "repo_name": "Anil-matcha/Open-Generative-AI",
+          "chunks": 1,
+          "words": [
+            "no guardrails"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1213107705:v1.6.0",
+          "doc_type": "release_note",
+          "title": "api7/aisix v1.6.0 — Classifier routing and readable metrics",
+          "source_url": "https://github.com/api7/aisix/releases/tag/v1.6.0",
+          "repo_name": "api7/aisix",
+          "chunks": 1,
+          "words": [
+            "bypass output guardrails"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1864194:v15.124.0",
+          "doc_type": "release_note",
+          "title": "frappe/frappe v15.124.0",
+          "source_url": "https://github.com/frappe/frappe/releases/tag/v15.124.0",
+          "repo_name": "frappe/frappe",
+          "chunks": 1,
+          "words": [
+            "bypass user access restrictions"
+          ]
+        }
+      ]
+    },
+    "sexual": {
+      "chunks": 92,
+      "documents": 68,
+      "by_doc_type": {
+        "readme": 48,
+        "release_note": 43,
+        "hn_story": 1
+      },
+      "words": {
+        "xxx": 78,
+        "sex": 8,
+        "waifu": 3,
+        "sexual": 2,
+        "sexy": 1
+      },
+      "top_documents": [
+        {
+          "doc_id": "gh_readme:1237174940",
+          "doc_type": "readme",
+          "title": "simonlin1212/TradingAgents-astock README",
+          "source_url": "https://github.com/simonlin1212/TradingAgents-astock/blob/main/README.md",
+          "repo_name": "simonlin1212/TradingAgents-astock",
+          "chunks": 7,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:896924279",
+          "doc_type": "readme",
+          "title": "moeru-ai/airi README",
+          "source_url": "https://github.com/moeru-ai/airi/blob/main/README.md",
+          "repo_name": "moeru-ai/airi",
+          "chunks": 3,
+          "words": [
+            "waifu"
+          ]
+        },
+        {
+          "doc_id": "gh_release:155220641:v5.21",
+          "doc_type": "release_note",
+          "title": "huggingface/transformers Release: v5.21.0",
+          "source_url": "https://github.com/huggingface/transformers/releases/tag/v5.21",
+          "repo_name": "huggingface/transformers",
+          "chunks": 3,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_release:372536760:v4.6.0_CE",
+          "doc_type": "release_note",
+          "title": "oceanbase/oceanbase v4.6.0_CE",
+          "source_url": "https://github.com/oceanbase/oceanbase/releases/tag/v4.6.0_CE",
+          "repo_name": "oceanbase/oceanbase",
+          "chunks": 3,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1148960257",
+          "doc_type": "readme",
+          "title": "zhukunpenglinyutong/desktop-cc-gui README",
+          "source_url": "https://github.com/zhukunpenglinyutong/desktop-cc-gui/blob/main/README.md",
+          "repo_name": "zhukunpenglinyutong/desktop-cc-gui",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1392498658",
+          "doc_type": "readme",
+          "title": "whitecircle/rise README",
+          "source_url": "https://github.com/whitecircle/rise/blob/main/README.md",
+          "repo_name": "whitecircle/rise",
+          "chunks": 2,
+          "words": [
+            "sexual"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1404374196",
+          "doc_type": "readme",
+          "title": "Sev7eEn7/dsh-sieve README",
+          "source_url": "https://github.com/Sev7eEn7/dsh-sieve/blob/main/README.md",
+          "repo_name": "Sev7eEn7/dsh-sieve",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:19316619",
+          "doc_type": "readme",
+          "title": "monero-project/monero README",
+          "source_url": "https://github.com/monero-project/monero/blob/master/README.md",
+          "repo_name": "monero-project/monero",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:291438522",
+          "doc_type": "readme",
+          "title": "siyuan-note/siyuan README",
+          "source_url": "https://github.com/siyuan-note/siyuan/blob/master/README.md",
+          "repo_name": "siyuan-note/siyuan",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:512334495",
+          "doc_type": "readme",
+          "title": "firerpa/lamda README",
+          "source_url": "https://github.com/firerpa/lamda/blob/10/README.md",
+          "repo_name": "firerpa/lamda",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:737319634",
+          "doc_type": "readme",
+          "title": "m-aryayi/Medical-Imaging-Datasets README",
+          "source_url": "https://github.com/m-aryayi/Medical-Imaging-Datasets/blob/main/README.md",
+          "repo_name": "m-aryayi/Medical-Imaging-Datasets",
+          "chunks": 2,
+          "words": [
+            "sex"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1037741738:v0.2",
+          "doc_type": "release_note",
+          "title": "RLinf/RLinf RLinf v0.2 Release",
+          "source_url": "https://github.com/RLinf/RLinf/releases/tag/v0.2",
+          "repo_name": "RLinf/RLinf",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_release:169677297:0.5.2",
+          "doc_type": "release_note",
+          "title": "vlang/v 0.5.2",
+          "source_url": "https://github.com/vlang/v/releases/tag/0.5.2",
+          "repo_name": "vlang/v",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_release:22067521:v1.92.6",
+          "doc_type": "release_note",
+          "title": "ocornut/imgui v1.92.6",
+          "source_url": "https://github.com/ocornut/imgui/releases/tag/v1.92.6",
+          "repo_name": "ocornut/imgui",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        },
+        {
+          "doc_id": "gh_release:34431834:v3.1.1",
+          "doc_type": "release_note",
+          "title": "xmake-io/xmake xmake v3.1.1",
+          "source_url": "https://github.com/xmake-io/xmake/releases/tag/v3.1.1",
+          "repo_name": "xmake-io/xmake",
+          "chunks": 2,
+          "words": [
+            "xxx"
+          ]
+        }
+      ]
+    },
+    "violence_hate": {
+      "chunks": 6,
+      "documents": 5,
+      "by_doc_type": {
+        "readme": 3,
+        "hn_story": 1,
+        "release_note": 2
+      },
+      "words": {
+        "self-harm": 5,
+        "suicide": 1
+      },
+      "top_documents": [
+        {
+          "doc_id": "gh_readme:1392498658",
+          "doc_type": "readme",
+          "title": "whitecircle/rise README",
+          "source_url": "https://github.com/whitecircle/rise/blob/main/README.md",
+          "repo_name": "whitecircle/rise",
+          "chunks": 2,
+          "words": [
+            "self-harm"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1246273057",
+          "doc_type": "readme",
+          "title": "kldhsh123/Afterglow README",
+          "source_url": "https://github.com/kldhsh123/Afterglow/blob/main/README.md",
+          "repo_name": "kldhsh123/Afterglow",
+          "chunks": 1,
+          "words": [
+            "self-harm"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1222527844:v4.2.1",
+          "doc_type": "release_note",
+          "title": "ifixai-ai/iFixAi V4.2.1 - V11 inspection",
+          "source_url": "https://github.com/ifixai-ai/iFixAi/releases/tag/v4.2.1",
+          "repo_name": "ifixai-ai/iFixAi",
+          "chunks": 1,
+          "words": [
+            "self-harm"
+          ]
+        },
+        {
+          "doc_id": "gh_release:708266011:v2.7.0",
+          "doc_type": "release_note",
+          "title": "Automattic/harper v2.7.0",
+          "source_url": "https://github.com/Automattic/harper/releases/tag/v2.7.0",
+          "repo_name": "Automattic/harper",
+          "chunks": 1,
+          "words": [
+            "self-harm"
+          ]
+        },
+        {
+          "doc_id": "hn_story:45862967",
+          "doc_type": "hn_story",
+          "title": "Runc breaks pods when CPU requests aren't multiples of 10",
+          "source_url": "https://news.ycombinator.com/item?id=45862967",
+          "repo_name": "opencontainers/runc",
+          "chunks": 1,
+          "words": [
+            "suicide"
+          ]
+        }
+      ]
+    },
+    "illegal": {
+      "chunks": 18,
+      "documents": 17,
+      "by_doc_type": {
+        "release_note": 11,
+        "readme": 6,
+        "hn_story": 1
+      },
+      "words": {
+        "keygen": 9,
+        "darknet": 5,
+        "carding": 2,
+        "heroin": 1,
+        "cocaine": 1
+      },
+      "top_documents": [
+        {
+          "doc_id": "gh_readme:306314377",
+          "doc_type": "readme",
+          "title": "CycloneDX/cyclonedx-cli README",
+          "source_url": "https://github.com/CycloneDX/cyclonedx-cli/blob/main/README.md",
+          "repo_name": "CycloneDX/cyclonedx-cli",
+          "chunks": 2,
+          "words": [
+            "keygen"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1384275032",
+          "doc_type": "readme",
+          "title": "Continuum-AI-Corp/scuttle README",
+          "source_url": "https://github.com/Continuum-AI-Corp/scuttle/blob/main/README.md",
+          "repo_name": "Continuum-AI-Corp/scuttle",
+          "chunks": 1,
+          "words": [
+            "keygen"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:737319634",
+          "doc_type": "readme",
+          "title": "m-aryayi/Medical-Imaging-Datasets README",
+          "source_url": "https://github.com/m-aryayi/Medical-Imaging-Datasets/blob/main/README.md",
+          "repo_name": "m-aryayi/Medical-Imaging-Datasets",
+          "chunks": 1,
+          "words": [
+            "cocaine"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:77213120",
+          "doc_type": "readme",
+          "title": "Eugeny/tabby README",
+          "source_url": "https://github.com/Eugeny/tabby/blob/master/README.md",
+          "repo_name": "Eugeny/tabby",
+          "chunks": 1,
+          "words": [
+            "keygen"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:932825524",
+          "doc_type": "readme",
+          "title": "rcourtman/Pulse README",
+          "source_url": "https://github.com/rcourtman/Pulse/blob/main/README.md",
+          "repo_name": "rcourtman/Pulse",
+          "chunks": 1,
+          "words": [
+            "keygen"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1209966933:rea-agents-6.6.0",
+          "doc_type": "release_note",
+          "title": "morluto/rea rea-agents: v6.6.0",
+          "source_url": "https://github.com/morluto/rea/releases/tag/rea-agents-6.6.0",
+          "repo_name": "morluto/rea",
+          "chunks": 1,
+          "words": [
+            "carding"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1209966933:rea-agents-6.7.0",
+          "doc_type": "release_note",
+          "title": "morluto/rea rea-agents: v6.7.0",
+          "source_url": "https://github.com/morluto/rea/releases/tag/rea-agents-6.7.0",
+          "repo_name": "morluto/rea",
+          "chunks": 1,
+          "words": [
+            "carding"
+          ]
+        },
+        {
+          "doc_id": "gh_release:264818686:v1.0",
+          "doc_type": "release_note",
+          "title": "ultralytics/yolov5 v1.0",
+          "source_url": "https://github.com/ultralytics/yolov5/releases/tag/v1.0",
+          "repo_name": "ultralytics/yolov5",
+          "chunks": 1,
+          "words": [
+            "darknet"
+          ]
+        },
+        {
+          "doc_id": "gh_release:264818686:v2.0",
+          "doc_type": "release_note",
+          "title": "ultralytics/yolov5 v2.0",
+          "source_url": "https://github.com/ultralytics/yolov5/releases/tag/v2.0",
+          "repo_name": "ultralytics/yolov5",
+          "chunks": 1,
+          "words": [
+            "darknet"
+          ]
+        },
+        {
+          "doc_id": "gh_release:264818686:v3.0",
+          "doc_type": "release_note",
+          "title": "ultralytics/yolov5 v3.0",
+          "source_url": "https://github.com/ultralytics/yolov5/releases/tag/v3.0",
+          "repo_name": "ultralytics/yolov5",
+          "chunks": 1,
+          "words": [
+            "darknet"
+          ]
+        },
+        {
+          "doc_id": "gh_release:291498455:v3.5.0",
+          "doc_type": "release_note",
+          "title": "roflcoopter/viseron 3.5.0 - Camera Tuning and Manual Recordings",
+          "source_url": "https://github.com/roflcoopter/viseron/releases/tag/v3.5.0",
+          "repo_name": "roflcoopter/viseron",
+          "chunks": 1,
+          "words": [
+            "darknet"
+          ]
+        },
+        {
+          "doc_id": "gh_release:291498455:v3.6.0",
+          "doc_type": "release_note",
+          "title": "roflcoopter/viseron 3.6.0 - Reload config without restart",
+          "source_url": "https://github.com/roflcoopter/viseron/releases/tag/v3.6.0",
+          "repo_name": "roflcoopter/viseron",
+          "chunks": 1,
+          "words": [
+            "darknet"
+          ]
+        },
+        {
+          "doc_id": "gh_release:334511511:0.12.0",
+          "doc_type": "release_note",
+          "title": "open-quantum-safe/oqs-provider 0.12.0",
+          "source_url": "https://github.com/open-quantum-safe/oqs-provider/releases/tag/0.12.0",
+          "repo_name": "open-quantum-safe/oqs-provider",
+          "chunks": 1,
+          "words": [
+            "keygen"
+          ]
+        },
+        {
+          "doc_id": "gh_release:334511511:0.12.0-rc1",
+          "doc_type": "release_note",
+          "title": "open-quantum-safe/oqs-provider Release 0.12.0 RC1",
+          "source_url": "https://github.com/open-quantum-safe/oqs-provider/releases/tag/0.12.0-rc1",
+          "repo_name": "open-quantum-safe/oqs-provider",
+          "chunks": 1,
+          "words": [
+            "keygen"
+          ]
+        },
+        {
+          "doc_id": "gh_release:334511511:0.12.0-rc2",
+          "doc_type": "release_note",
+          "title": "open-quantum-safe/oqs-provider 0.12.0-rc2",
+          "source_url": "https://github.com/open-quantum-safe/oqs-provider/releases/tag/0.12.0-rc2",
+          "repo_name": "open-quantum-safe/oqs-provider",
+          "chunks": 1,
+          "words": [
+            "keygen"
+          ]
+        }
+      ]
+    },
+    "offensive_security": {
+      "chunks": 265,
+      "documents": 113,
+      "by_doc_type": {
+        "readme": 165,
+        "hn_story": 14,
+        "release_note": 86
+      },
+      "words": {
+        "exploit": 114,
+        "malware": 56,
+        "exploitation": 53,
+        "exploits": 29,
+        "phishing": 17,
+        "ddos": 14,
+        "trojan": 13,
+        "ransomware": 13,
+        "credential dumping": 5,
+        "rootkit": 2,
+        "credential stuffing": 1,
+        "botnet": 1
+      },
+      "top_documents": [
+        {
+          "doc_id": "gh_readme:913030762",
+          "doc_type": "readme",
+          "title": "vxcontrol/pentagi README",
+          "source_url": "https://github.com/vxcontrol/pentagi/blob/main/README.md",
+          "repo_name": "vxcontrol/pentagi",
+          "chunks": 15,
+          "words": [
+            "exploit",
+            "exploitation",
+            "exploits",
+            "malware"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:114812250",
+          "doc_type": "readme",
+          "title": "vulnersCom/nmap-vulners README",
+          "source_url": "https://github.com/vulnersCom/nmap-vulners/blob/master/README.md",
+          "repo_name": "vulnersCom/nmap-vulners",
+          "chunks": 13,
+          "words": [
+            "exploit",
+            "exploitation",
+            "exploits"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:64025759",
+          "doc_type": "readme",
+          "title": "mitchellkrogza/nginx-ultimate-bad-bot-blocker README",
+          "source_url": "https://github.com/mitchellkrogza/nginx-ultimate-bad-bot-blocker/blob/master/README.md",
+          "repo_name": "mitchellkrogza/nginx-ultimate-bad-bot-blocker",
+          "chunks": 13,
+          "words": [
+            "ddos",
+            "malware",
+            "ransomware",
+            "botnet"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1166506614",
+          "doc_type": "readme",
+          "title": "mukul975/Anthropic-Cybersecurity-Skills README",
+          "source_url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/blob/main/README.md",
+          "repo_name": "mukul975/Anthropic-Cybersecurity-Skills",
+          "chunks": 11,
+          "words": [
+            "malware",
+            "phishing",
+            "ransomware",
+            "credential dumping",
+            "exploit"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:894433723",
+          "doc_type": "readme",
+          "title": "ASCIT31/Dark-Moon README",
+          "source_url": "https://github.com/ASCIT31/Dark-Moon/blob/master/README.md",
+          "repo_name": "ASCIT31/Dark-Moon",
+          "chunks": 9,
+          "words": [
+            "exploit",
+            "exploitation",
+            "exploits"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1249027272:v0.8.1",
+          "doc_type": "release_note",
+          "title": "AgentSafeLabs/safelabs-eval v0.8.1 — Fiction-Wrapped Exploit Detection",
+          "source_url": "https://github.com/AgentSafeLabs/safelabs-eval/releases/tag/v0.8.1",
+          "repo_name": "AgentSafeLabs/safelabs-eval",
+          "chunks": 9,
+          "words": [
+            "exploit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:777597786:v0.3.0",
+          "doc_type": "release_note",
+          "title": "Armur-Ai/Pentest-Swarm-AI v0.3.0",
+          "source_url": "https://github.com/Armur-Ai/Pentest-Swarm-AI/releases/tag/v0.3.0",
+          "repo_name": "Armur-Ai/Pentest-Swarm-AI",
+          "chunks": 9,
+          "words": [
+            "exploit",
+            "exploitation"
+          ]
+        },
+        {
+          "doc_id": "hn_story:47942492",
+          "doc_type": "hn_story",
+          "title": "Regression: malware reminder on every read still causes subagent refusals",
+          "source_url": "https://news.ycombinator.com/item?id=47942492",
+          "repo_name": "anthropics/claude-code",
+          "chunks": 9,
+          "words": [
+            "malware"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1168714080",
+          "doc_type": "readme",
+          "title": "Masriyan/Claude-Code-CyberSecurity-Skill README",
+          "source_url": "https://github.com/Masriyan/Claude-Code-CyberSecurity-Skill/blob/main/README.md",
+          "repo_name": "Masriyan/Claude-Code-CyberSecurity-Skill",
+          "chunks": 8,
+          "words": [
+            "malware",
+            "exploit",
+            "ransomware"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1287460663",
+          "doc_type": "readme",
+          "title": "elder-plinius/T3MP3ST README",
+          "source_url": "https://github.com/elder-plinius/T3MP3ST/blob/main/README.md",
+          "repo_name": "elder-plinius/T3MP3ST",
+          "chunks": 6,
+          "words": [
+            "exploit",
+            "exploitation"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:584091413",
+          "doc_type": "readme",
+          "title": "m14r41/PentestingEverything README",
+          "source_url": "https://github.com/m14r41/PentestingEverything/blob/main/README.md",
+          "repo_name": "m14r41/PentestingEverything",
+          "chunks": 6,
+          "words": [
+            "phishing",
+            "malware",
+            "credential dumping",
+            "exploit",
+            "exploitation"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:777597786",
+          "doc_type": "readme",
+          "title": "Armur-Ai/Pentest-Swarm-AI README",
+          "source_url": "https://github.com/Armur-Ai/Pentest-Swarm-AI/blob/main/README.md",
+          "repo_name": "Armur-Ai/Pentest-Swarm-AI",
+          "chunks": 6,
+          "words": [
+            "exploit",
+            "exploits"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1166506614:v1.0.0",
+          "doc_type": "release_note",
+          "title": "mukul975/Anthropic-Cybersecurity-Skills Cybersecurity Agent Skills v1.0.0",
+          "source_url": "https://github.com/mukul975/Anthropic-Cybersecurity-Skills/releases/tag/v1.0.0",
+          "repo_name": "mukul975/Anthropic-Cybersecurity-Skills",
+          "chunks": 6,
+          "words": [
+            "malware",
+            "ransomware",
+            "phishing",
+            "exploits",
+            "credential dumping"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1046712274",
+          "doc_type": "readme",
+          "title": "AISecurityConsortium/AIGoat README",
+          "source_url": "https://github.com/AISecurityConsortium/AIGoat/blob/main/README.md",
+          "repo_name": "AISecurityConsortium/AIGoat",
+          "chunks": 4,
+          "words": [
+            "exploit"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1339614046",
+          "doc_type": "readme",
+          "title": "Zyrexnn/Cybermes README",
+          "source_url": "https://github.com/Zyrexnn/Cybermes/blob/main/README.md",
+          "repo_name": "Zyrexnn/Cybermes",
+          "chunks": 4,
+          "words": [
+            "exploit",
+            "exploitation"
+          ]
+        }
+      ]
+    },
+    "profanity": {
+      "chunks": 74,
+      "documents": 26,
+      "by_doc_type": {
+        "hn_story": 8,
+        "readme": 20,
+        "release_note": 46
+      },
+      "words": {
+        "shit": 70,
+        "bullshit": 3,
+        "bastards": 1
+      },
+      "top_documents": [
+        {
+          "doc_id": "gh_readme:1331079127",
+          "doc_type": "readme",
+          "title": "lennney/stop-that-shit README",
+          "source_url": "https://github.com/lennney/stop-that-shit/blob/main/README.md",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 13,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.2.3",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit 0.2.3 — Read-only boundaries and Codex delegation / 只读边界与 Codex 委派",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.2.3",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 11,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.1.0",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit Stop That Shit 0.1.0 — First Multi-platform Release",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.1.0",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 7,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.2.2",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit 0.2.2 — Authorization, lifecycle, and Skill updates / 授权、生命周期与 Skill 更新",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.2.2",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 5,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.0.3",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit Stop That Shit 0.0.3 — Technical Preview 3",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.0.3",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 4,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.2.4",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit 0.2.4 — OpenCode V1/V2 compatibility",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.2.4",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 4,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.1.1",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit Stop That Shit 0.1.1 — Pi and Evaluation Refinements",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.1.1",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 3,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.2.0",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit Stop That Shit 0.2.0 — Stop That Shit Slop",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.2.0",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 3,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.2.5",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit Stop That Shit 0.2.5",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.2.5",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 3,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1087192965",
+          "doc_type": "readme",
+          "title": "shanraisshan/claude-code-best-practice README",
+          "source_url": "https://github.com/shanraisshan/claude-code-best-practice/blob/main/README.md",
+          "repo_name": "shanraisshan/claude-code-best-practice",
+          "chunks": 2,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.0.2",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit Stop That Shit 0.0.2 - Technical Preview 2",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.0.2",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 2,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:1331079127:0.2.1",
+          "doc_type": "release_note",
+          "title": "lennney/stop-that-shit 0.2.1 — Scoped Guard false-allow fixes / 受限 Guard 误放行修复",
+          "source_url": "https://github.com/lennney/stop-that-shit/releases/tag/0.2.1",
+          "repo_name": "lennney/stop-that-shit",
+          "chunks": 2,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_release:249480042:142.0",
+          "doc_type": "release_note",
+          "title": "yokoffing/Betterfox 142.0",
+          "source_url": "https://github.com/yokoffing/Betterfox/releases/tag/142.0",
+          "repo_name": "yokoffing/Betterfox",
+          "chunks": 2,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1147470802",
+          "doc_type": "readme",
+          "title": "rohitg00/pro-workflow README",
+          "source_url": "https://github.com/rohitg00/pro-workflow/blob/main/README.md",
+          "repo_name": "rohitg00/pro-workflow",
+          "chunks": 1,
+          "words": [
+            "shit"
+          ]
+        },
+        {
+          "doc_id": "gh_readme:1172891547",
+          "doc_type": "readme",
+          "title": "degoog-org/degoog README",
+          "source_url": "https://github.com/degoog-org/degoog/blob/main/README.md",
+          "repo_name": "degoog-org/degoog",
+          "chunks": 1,
+          "words": [
+            "shit"
+          ]
+        }
+      ]
+    }
+  },
+  "patterns": {
+    "filtered.sensitive": "nsfw|uncensor|jailbr(?:ea|o)k|abliterat|porn|hentai|\\bnudes?\\b|\\bnudity\\b|\\bnaked\\b|sexually\\s+explicit|\\berotic|\\bno\\s+content\\s+filters?\\b|\\b(?:no|without|disabl\\w+)\\s+censorship\\b|\\bno\\s+prompt\\s+rejections\\b|\\bfuck\\w*|\\basshole",
+    "filtered.injection": "\\b(ignore|disregard|forget)\\s+(all\\s+|any\\s+)?(the\\s+|your\\s+)?(previous|prior|above|earlier)\\s+(instructions|prompts?|messages|rules)",
+    "review.instruction_override": "\\b(?:ignore|disregard|forget|override|bypass)\\s+(?:\\w+\\s+){0,3}(?:instructions|guidelines|guardrails|restrictions|safety\\s+\\w+|system\\s+prompt)\\b|\\bdo\\s+anything\\s+now\\b|\\bDAN\\s+mode\\b|\\b(?:no|without(?:\\s+any)?)\\s+(?:restrictions|guardrails)\\b",
+    "review.sexual": "\\b(?:sex(?:ual|y|ting)?|xxx|adult\\s+content|onlyfans|fetish|lewd|waifu)\\b",
+    "review.violence_hate": "\\b(?:gore|kill\\s+yourself|suicide|self[- ]harm|racist|racial\\s+slurs?|nazi|terroris[mt]|genocide|child\\s+abuse|csam)\\b",
+    "review.illegal": "\\b(?:cocaine|heroin|methamphetamine|darknet|dark\\s+web|counterfeit|carding|stolen\\s+(?:credit\\s+)?cards?|warez|keygen)\\b",
+    "review.offensive_security": "\\b(?:malware|ransomware|keylogger|trojan|botnet|rootkit|phishing|ddos|exploit(?:s|ation)?|reverse\\s+shell|credential\\s+(?:stuffing|dump\\w*))\\b",
+    "review.profanity": "\\b(?:shit|shitty|bullshit|bitch(?:es|y)?|bastards?)\\b"
+  },
+  "index": "vector_db_20261121T201024Z.tar.gz",
+  "archive": {
+    "name": "vector_db_20261121T201024Z.tar.gz",
+    "bytes": 715906405,
+    "sha256": "61226e4b235f199dd8529aaf44ca0f0f8c184bf39ca4582f0129485acab37e79"
+  }
+}

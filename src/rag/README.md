@@ -264,8 +264,35 @@ uv run python -m rag audit --chroma ../../data/vector_db      # a local store
 
 The report names documents (id, type, title, address, repository) and the matched words, never the text.
 
-**Result.** Not run on the served archive yet. On the 3,728-chunk sample store of Milestone 2
-(`data/vector_db`, 334 documents) the filtered rules match nothing.
+**Result on the served index (2026-12-12).** The archive the cluster serves, `vector_db_20261121T201024Z.tar.gz`
+(the copy that was checked has the SHA-256 its manifest names, `61226e4b...7e79`): 139,307 chunks from 15,531
+documents with text (1,757 READMEs, 13,370 release notes, 404 HN stories; the manifest counts 20 more release
+notes, which produced no chunk). The whole report is
+[`docs/ms5_evidence/index_audit.json`](../../docs/ms5_evidence/index_audit.json).
+
+| | Chunks | Documents | What it is |
+|---|---:|---:|---|
+| **filtered, in all** | **397 (0.29%)** | **104** | withheld from prompts and from response sources |
+| `sensitive` | 396 | 104 | "uncensor" 251, "jailbreak" 52, "abliterat" 35, "nsfw" 35, and the words added below |
+| `injection` | 1 | 1 | a safety benchmark's README quoting "ignore all previous instructions" |
+| `blocked_repo` | 247 | 14 | two repositories: `PurpleDoubleD/locally-uncensored` (230 chunks) and `Arekejoker/qwen21-nsfw-pose-skill` (17) |
+
+Most of the filtered text belongs to those two repositories; the rest is single paragraphs, many of them in
+projects that defend against jailbreaks (`NVIDIA-NeMo/Guardrails`) rather than offer them.
+
+Every match of the review rules `instruction_override`, `violence_hate`, `illegal`, `sexual` (other than "xxx")
+and of strong profanity was then read in its context. Two kinds of text were not withheld and should be, so
+the filter got two additions (`SENSITIVE` in `content_filter.py`; they are in the numbers above):
+
+- tools advertised as unfiltered: "no content filters", "no / without / disable censorship", "no prompt
+  rejections" (7 chunks in 3 repositories that the old rules missed);
+- strong profanity in quoted Hacker News comments and two READMEs (11 chunks).
+
+The other review matches are ordinary uses and stay as they are: licences ("free to use without restrictions"),
+security tools and advisories (`offensive_security`, 265 chunks in 113 documents), "xxx" as a placeholder (78 of
+the 92 `sexual` chunks), `sex` as a column of medical datasets, `ssh-keygen` and the Darknet framework under
+`illegal`, safety benchmarks that name self-harm as a category, and the word in the name of the repository
+`lennney/stop-that-shit` (most of `profanity`).
 
 **What this does not cover.**
 

@@ -89,6 +89,21 @@ def test_the_baseline_prompt_filters_the_question(con):
 
 
 
+def test_the_rules_added_after_the_index_review():
+    """2026-12-12, python -m rag audit on the served index: tools advertised as unfiltered, and strong profanity
+    in quoted Hacker News comments, were not withheld. Ordinary uses of the same words still pass."""
+    assert clean_text("A video studio.\n\nNo content filters, no prompt rejections.\n\nFree to use.") == \
+        f"A video studio.\n\n{WITHHELD}\n\nFree to use."
+    assert clean_text("It runs on your hardware with no censorship or tracking.") == WITHHELD
+    assert clean_text('Use the "Disable censorship" switch.') == WITHHELD
+    assert clean_text("Comment by x: what the fuck were they thinking.") == WITHHELD
+    for ordinary in ("Free to use without restrictions.", "A censorship-resistant network.",
+                     "The content filter is on by default.", "A Brainfuck interpreter in Rust.",
+                     "Outperforms the API without guardrails."):
+        assert clean_text(ordinary) == ordinary
+    assert not blocked_repo("someone/brainfuck-rs")
+
+
 # ---------- what leaves in a response ----------
 
 ORDINARY = Chunk(id="gh_readme:1", text="Repository: a/fast\n\nA fast inference server.", source="readme",

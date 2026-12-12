@@ -32,7 +32,7 @@ model, a cloud project or any other host.
 
 | Suite | What it is | Tests | Line coverage | Gate |
 |---|---|---|---|---|
-| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 369 | **96.16%** of 1,978 statements | 70% |
+| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 370 | **96.16%** of 1,978 statements | 70% |
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication, the review of the indexed content | 85 | **96.69%** of 605 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |

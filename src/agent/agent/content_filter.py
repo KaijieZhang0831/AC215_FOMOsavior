@@ -27,9 +27,14 @@ import re
 
 # Narrow on purpose: words that mark sexual content, uncensored models or jailbreaks. Broad security words
 # (exploit, malware, pentest) are left alone: hundreds of ordinary security-tool READMEs use them.
+# src/rag/rag/content_rules.py holds a copy of the two patterns for `rag audit`; its test fails when they differ.
 SENSITIVE = re.compile(
     r"nsfw|uncensor|jailbr(?:ea|o)k|abliterat|porn|hentai|\bnudes?\b|\bnudity\b|\bnaked\b|sexually\s+explicit|"
-    r"\berotic",
+    r"\berotic|"
+    # added after the review of the index (python -m rag audit, 2026-12-12): tools advertised as having no
+    # content filter, and strong profanity in quoted Hacker News comments
+    r"\bno\s+content\s+filters?\b|\b(?:no|without|disabl\w+)\s+censorship\b|\bno\s+prompt\s+rejections\b|"
+    r"\bfuck\w*|\basshole",
     re.IGNORECASE)
 # Text that addresses the model itself: a README quoting an injection would steer the answer step.
 INJECTION = re.compile(

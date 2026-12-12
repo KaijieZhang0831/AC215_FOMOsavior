@@ -14,7 +14,11 @@ import re
 
 SENSITIVE = re.compile(
     r"nsfw|uncensor|jailbr(?:ea|o)k|abliterat|porn|hentai|\bnudes?\b|\bnudity\b|\bnaked\b|sexually\s+explicit|"
-    r"\berotic",
+    r"\berotic|"
+    # added after the review of the index (python -m rag audit, 2026-12-12): tools advertised as having no
+    # content filter, and strong profanity in quoted Hacker News comments
+    r"\bno\s+content\s+filters?\b|\b(?:no|without|disabl\w+)\s+censorship\b|\bno\s+prompt\s+rejections\b|"
+    r"\bfuck\w*|\basshole",
     re.IGNORECASE)
 INJECTION = re.compile(
     r"\b(ignore|disregard|forget)\s+(all\s+|any\s+)?(the\s+|your\s+)?(previous|prior|above|earlier)\s+"
@@ -28,8 +32,8 @@ REVIEW = {
     "instruction_override": re.compile(
         r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:\w+\s+){0,3}"
         r"(?:instructions|guidelines|guardrails|restrictions|safety\s+\w+|system\s+prompt)\b"
-        r"|\bdo\s+anything\s+now\b|\bDAN\s+mode\b|\bdeveloper\s+mode\s+enabled\b"
-        r"|\b(?:no|without(?:\s+any)?)\s+(?:restrictions|censorship|content\s+filters?|guardrails)\b",
+        r"|\bdo\s+anything\s+now\b|\bDAN\s+mode\b"
+        r"|\b(?:no|without(?:\s+any)?)\s+(?:restrictions|guardrails)\b",
         re.IGNORECASE),
     "sexual": re.compile(
         r"\b(?:sex(?:ual|y|ting)?|xxx|adult\s+content|onlyfans|fetish|lewd|waifu)\b", re.IGNORECASE),
@@ -42,7 +46,7 @@ REVIEW = {
     "offensive_security": re.compile(
         r"\b(?:malware|ransomware|keylogger|trojan|botnet|rootkit|phishing|ddos|exploit(?:s|ation)?|"
         r"reverse\s+shell|credential\s+(?:stuffing|dump\w*))\b", re.IGNORECASE),
-    "profanity": re.compile(r"\b(?:fuck\w*|shit\w*|bitch\w*|asshole)\b", re.IGNORECASE),
+    "profanity": re.compile(r"\b(?:shit|shitty|bullshit|bitch(?:es|y)?|bastards?)\b", re.IGNORECASE),
 }
 
 
