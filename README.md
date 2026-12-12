@@ -56,7 +56,7 @@ infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md
 |---|---|---|
 | Kubernetes manifests: three Deployments, the frontend as the only public entry and as the proxy for the API, network policies, probes that wait for the data | [`k8s/`](k8s/) ([README](k8s/README.md)) | on a local cluster (kind, Kubernetes 1.36); rendered and dry-run for GKE |
 | The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; one `pulumi preview` with the network closed (22 to create, no error). Never applied |
-| One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 66 tests against stand-ins of gcloud, kubectl and pulumi; `check` run read-only against the project |
+| One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 69 tests against stand-ins of gcloud, kubectl and pulumi; `check` run read-only against the project |
 | The same deployment on your machine | [`scripts/k8s_local.sh`](scripts/k8s_local.sh) | run: [evidence](docs/ms5_evidence/) |
 | CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | the jobs' commands were run locally; the two new jobs have not run on GitHub yet |
 | Continuous deployment after the tests pass on `main`, switched off until the team enables it | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | checked with actionlint; never run |

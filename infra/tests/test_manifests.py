@@ -185,6 +185,8 @@ def test_no_credential_is_in_a_manifest(overlay):
     assert [(e["name"], e["valueFrom"]["secretKeyRef"]["optional"]) for e in keys] == [("OPENAI_API_KEY", True)]
     for name in SERVICES:
         assert pod(overlay, name)["automountServiceAccountToken"] is False
+        # and the service account itself says so, for any pod that might use it without saying it again
+        assert named(overlay, "ServiceAccount", name)["automountServiceAccountToken"] is False
 
 
 # ---- request limits ----------------------------------------------------------------------------------------

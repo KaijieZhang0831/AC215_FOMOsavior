@@ -5,7 +5,9 @@ does not run. Nothing here reaches Google Cloud, a cluster or a model.
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 
 import pytest
 
@@ -371,6 +373,20 @@ def test_the_scaling_demonstration_loads_the_health_path_only(cloud):
     assert "status 200:" in run.out and "scaling demonstration: all checks passed" in run.out
 
 
+@pytest.mark.parametrize("path", ["/api/ask", "/", "/api/sessions/x"])
+def test_the_load_helper_refuses_every_path_but_the_two_status_paths(cloud, path):
+    """scripts/k8s_checks.sh is shared by the local and the GKE script. Its background load must never be
+    pointed at a path that could cost a model call, whoever calls it later."""
+    log = cloud.dir / "calls.log"
+    log.write_text("", encoding="utf-8")
+    done = subprocess.run([BASH, "-c", f'. scripts/k8s_checks.sh; BASE=http://{ADDRESS}; load_start {path}; sleep 1; load_stop'],
+                          cwd=ROOT, capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "PATH": f"{cloud.bin}{os.pathsep}{os.environ['PATH']}",
+                               "STUB_LOG": log.as_posix(), "STUB_DIR": cloud.dir.as_posix()})
+    assert done.returncode == 1 and f"refusing to load {path}" in done.stdout
+    assert log.read_text(encoding="utf-8") == ""                 # not one request was sent
+
+
 # ---- render and destroy ----------------------------------------------------------------------------------
 
 def test_render_needs_no_cloud_and_no_cluster(cloud):
@@ -398,8 +414,6 @@ def test_destroy_removes_the_app_then_the_infrastructure_and_nothing_that_existe
 
 
 def test_destroy_gke_sh_is_the_same_command(cloud):
-    import subprocess
-
     text = (ROOT / "scripts/destroy_gke.sh").read_text(encoding="utf-8")
     assert 'exec "$(dirname "$0")/deploy_gke.sh" destroy "$@"' in text
     done = subprocess.run([BASH, "-n", (ROOT / "scripts/destroy_gke.sh").as_posix()], capture_output=True)

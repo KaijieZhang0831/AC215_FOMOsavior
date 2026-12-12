@@ -28,7 +28,7 @@ model, a cloud project or any other host.
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication | 74 | **96.18%** of 471 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
-| [`infra`](../infra/tests/) | the Pulumi program (26), the rendered Kubernetes manifests (55), `scripts/deploy_gke.sh` against stand-ins (66) | 147 | **100%** of 87 (the Pulumi program) | 70% |
+| [`infra`](../infra/tests/) | the Pulumi program (26), the rendered Kubernetes manifests (55), `scripts/deploy_gke.sh` against stand-ins (69) | 150 | **100%** of 87 (the Pulumi program) | 70% |
 | [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 26 | not measured (the course's threshold is for the API and backend) | none |
 
 Beyond the suites, against running software:
@@ -45,6 +45,13 @@ Beyond the suites, against running software:
 
 The browser tests and the retrieval check on docker compose (jobs `e2e` and `e2e-retrieval`) run in CI and
 were not run again for this page.
+
+**Do the infrastructure tests notice a broken rule?** They were checked by breaking 41 rules one at a time
+(Vertex AI access granted by default, two `agent-api` replicas, `FOMO_LLM=vertex` in the GKE overlay, a route
+to the rest of the API, an open network policy, the deployment confirmation removed, the project check
+removed, a question asked while a real model is on, and so on) and running the tests each time. 39 were
+caught at once. The other two showed gaps (the service accounts' own token setting, and the load helper's
+refusal of paths that could cost a model call); a test was added for each, and all 41 are caught now.
 
 ## What the tests do not run
 
@@ -105,7 +112,7 @@ Not part of any coverage number, and with no test that runs it:
 | `scripts/deploy_cloudrun.sh`, `scripts/deploy_rag.sh`, `scripts/run_pipeline.sh`, `scripts/setup_monitoring.sh`, `scripts/bucket_sync.sh` | deployment, pipeline and data scripts of Milestones 2 to 4 that act on the cloud project | not run by any test; two tests read `setup_monitoring.sh` and `deploy_cloudrun.sh` as text. They were run by hand in their milestones |
 | `scripts/corpus_*.sh`, `scripts/snapshot.sh` | data collection helpers | not run by tests (one test checks how `run_all.sh` calls `snapshot.sh`) |
 | `scripts/k8s_local.sh`, `scripts/e2e_local.sh` | checks that need Docker | each is a CI job of its own; no unit test |
-| `scripts/deploy_gke.sh` | the GKE deployment | 66 tests against stand-ins. Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` was run against the project |
+| `scripts/deploy_gke.sh` | the GKE deployment | 69 tests against stand-ins. Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` was run against the project |
 | `.github/workflows/deploy.yml` | continuous deployment | linted; never run |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
