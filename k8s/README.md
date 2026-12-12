@@ -156,9 +156,9 @@ The load never goes to `/api/ask`, so it makes no model call even when a real mo
 - **State in the `agent-api` pod.** A rollout or a restart of `agent-api` forgets the conversations in
   progress and resets the counters of the request limits. That is also why the daily cap is a soft one.
 - **The request limits count questions, not model calls or tokens.** A question is 2 to 4 model calls. There
-  is no stop after a refused model call in the serving path yet: a refusal is not retried within a question,
-  but the next question tries again (owner: agent; see `docs/deployment.md`, "Open safety items"). That stop
-  is a condition for switching the real model on, not something to add afterwards.
+  is a stop after a refused model call in the serving path: the first 403 stops every later model call of
+  the pod until it restarts, and `/api/health` shows it in `model_stopped` (owner: agent; see
+  `docs/deployment.md`, "Which model answers").
 - **Scaling is manual.** There is no HorizontalPodAutoscaler. A rollout (by hand or by the deploy workflow)
   applies the manifest again and so puts the frontend back to two replicas.
 - **Autopilot moves pods.** When the cluster autoscaler removes a node, the pods on it are deleted and start

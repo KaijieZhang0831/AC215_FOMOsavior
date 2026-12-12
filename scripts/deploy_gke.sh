@@ -644,9 +644,10 @@ Limits in force in the running pod (k8s/base/agent-api.env): $(k exec deployment
 
 Before this is switched on, all three (docs/deployment.md, "Which model answers"):
   1. Google's answer on the project is known, and the team has agreed to go on.
-  2. agent-api stops calling the model by itself after a policy refusal (403). THAT IS NOT ON main YET
-     (owner: the agent's developer). Today a refused call is not repeated within one question, but the
-     next question calls the model again, and only a person running \`llm fake\` ends it.
+  2. agent-api stops calling the model by itself after a policy refusal (403) or any other 403
+     (src/agent/agent/api.py): the first one stops every later model call of the pod, and /api/health
+     shows model_stopped. The stop lives in the process, so a restart of the pod allows one more try;
+     \`llm fake\` ends calls for good.
   3. You are the team's model owner, and you will ask the one live question yourself, by hand.
 Off again at once: scripts/deploy_gke.sh llm fake
 EOF

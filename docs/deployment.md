@@ -255,10 +255,13 @@ fake LLM; it has only been run against stand-ins of `kubectl`.)
 them before it asks for its confirmation:
 
 1. Google's answer about the project is known, and the team has agreed to go on.
-2. **`agent-api` stops calling the model by itself after a policy refusal (403).** This is not on `main` yet
-   and belongs to Nick ([section 14](#14-open-safety-items)): today a refused call is not repeated within one
-   question, but the next question calls the model again, and only a person running `llm fake` ends it. The
-   Kubernetes layer does not replace this; it only makes the manual stop fast.
+2. **`agent-api` stops calling the model by itself after a policy refusal (403).** Done in
+   [`api.py`](../src/agent/agent/api.py) (owner: Nick): every model call of the pod goes through one circuit
+   breaker ([`circuit.py`](../src/agent/agent/circuit.py)); the first 403, whether a policy restriction or a
+   missing permission, opens it, and from then on every question is answered with an error and calls no
+   model. `/api/health` still answers 200 and shows the stop in `model_stopped`, so the liveness probe does
+   not restart the pod. A 429 or 5xx does not open it. The stop lives in the process: a restart of the pod
+   (a rollout, an eviction) allows one more try, which a 403 stops again; `llm fake` ends the calls for good.
 3. The person at the keyboard is the team's model owner (Nick), who also asks the one live question by hand.
 
 Switching the real model on then takes two deliberate actions, in this order:
@@ -658,7 +661,7 @@ the Kubernetes layer; some are narrowed by it.
 
 | Item | Where | Owner | What Kubernetes adds |
 |---|---|---|---|
-| **Required before the real model is switched on** ([section 7](#7-which-model-answers), condition 2): no stop after a refused model call in the serving path. A 403 is not retried within one question (`RETRY_CODES` in [`llm.py`](../src/agent/agent/llm.py)), but the next question calls the model again; the circuit breaker ([`circuit.py`](../src/agent/agent/circuit.py)) wraps `agent evaluate` only | `src/agent/agent/workflow.py`, `api.py` | Nick | `scripts/deploy_gke.sh llm fake` stops all calls within seconds, but only when a person runs it; `llm vertex` names this condition before it asks for confirmation |
+| The serving path stops calling the model after a 403 ([section 7](#7-which-model-answers), condition 2: done), but the stop lives in the pod's process: each restart of `agent-api` allows one more model call, which a 403 stops again. Calls already in flight when the 403 arrives finish | [`api.py`](../src/agent/agent/api.py), [`circuit.py`](../src/agent/agent/circuit.py); tests in `tests/test_serving_breaker.py` | Nick | one replica and a disruption budget keep restarts rare; `scripts/deploy_gke.sh llm fake` stops all calls for good |
 | The request limits count questions per process and reset when the pod restarts; the daily cap therefore restarts with every rollout of `agent-api`, and with every other restart of its pod (the autoscaler caused three on 2026-12-12) | [`ratelimit.py`](../src/agent/agent/ratelimit.py) | Monica | one replica, the limits are always on, and a disruption budget that refuses an eviction of the pod |
 | No sign-in. Anyone with the address can ask up to the limits | `src/agent/agent/api.py`, frontend | Nick, Ivy | only three API requests are reachable; a made-up `X-Forwarded-For` does not reset the per-client limit |
 | The vector index was built from scraped READMEs, release notes and HN stories and was never reviewed as a whole; the content filter works on retrieved passages at question time. **The page is public already.** With the fake LLM, a "What is ...?" question returns one retrieved passage to the visitor (about 400 characters, with its title and address); other questions return a table from the database and the passages' ids ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) | `src/agent/agent/content_filter.py`, `src/rag` | Monica | none beyond the request limits: at most 200 questions a day in all |
