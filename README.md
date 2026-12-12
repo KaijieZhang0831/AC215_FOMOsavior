@@ -8,14 +8,20 @@ Hacker News data it collects itself every day. Vague metrics ("popular", "active
 clarifying question; every answer carries the SQL it ran, the time window and the documents it cited; when the data
 cannot answer, it says so.
 
-Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 4 branch: `milestone4`
-(Milestone 3: `milestone3`, Milestone 2: `milestone2`)
+Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026 · Milestone 5 is on `main`
+(Milestone 4: `milestone4`, Milestone 3: `milestone3`, Milestone 2: `milestone2`)
 
+- **Kubernetes deployment (Milestone 5): [`docs/deployment.md`](docs/deployment.md)**. The app on Kubernetes
+  (locally and on GKE), one-command deployment, infrastructure as code, CI and continuous deployment, scaling,
+  cost and clean-up. What is done and what is not: [Milestone 5](#milestone-5-kubernetes-cicd-and-one-command-deployment).
 - **Application design (Milestone 4): [`docs/design.md`](docs/design.md)**. UI mock-ups and user flows, solution and
   technical architecture, data flow and sequence diagrams, the API contract, code organization, local startup,
   tests and CI, limitations.
 - Try the app on your machine with one command and no credentials: [Run it](#run-it-one-command)
 - What Milestone 4 added and where it is: [Milestone 4](#milestone-4-what-was-added-and-where-it-is)
+- The two addresses below are the Cloud Run deployment of Milestones 3 and 4. It runs the code of November 21,
+  without the request limits added since, and it is **not** the Milestone 5 address: that one will be the
+  Kubernetes deployment's, once it exists ([status](#milestone-5-kubernetes-cicd-and-one-command-deployment)).
 - Web app (Cloud Run, public): https://fomo-frontend-ob5msenqia-ue.a.run.app
 - API (Cloud Run, public): https://fomo-agent-api-ob5msenqia-ue.a.run.app, interactive docs at
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
@@ -33,6 +39,82 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
   [Milestone 3 runs](#milestone-3-runs-evidence-and-results)
 - The deployed service answering a request (curl and the web app): [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3)
 - Every course deliverable of Milestone 3 and where it is: [Milestone 3 deliverables, item by item](#milestone-3-deliverables-item-by-item)
+
+## Milestone 5: Kubernetes, CI/CD and one-command deployment
+
+Milestone 4 left one application that starts with one command on a laptop and is deployed to Cloud Run by
+hand. Milestone 5 puts the same three images on Kubernetes, makes the deployment one command with a read-only
+rehearsal, and extends the pipeline from "test" to "test, then deploy". This section covers the
+infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md).
+
+> **Status on 2026-12-11.** Everything below is written and tested offline, and the Kubernetes deployment is
+> verified on a local cluster. **It is not running on GKE yet**: creating the cluster costs money and is the
+> team's decision, and no real model has been called on Kubernetes. There is no Milestone 5 public address
+> yet. Where a line says "local", read it as that and no more.
+
+| What | Where | Verified |
+|---|---|---|
+| Kubernetes manifests: three Deployments, the frontend as the only public entry and as the proxy for the API, network policies, probes that wait for the data | [`k8s/`](k8s/) ([README](k8s/README.md)) | on a local cluster (kind, Kubernetes 1.36); rendered and dry-run for GKE |
+| The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; one `pulumi preview` with the network closed (22 to create, no error). Never applied |
+| One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 66 tests against stand-ins of gcloud, kubectl and pulumi; `check` run read-only against the project |
+| The same deployment on your machine | [`scripts/k8s_local.sh`](scripts/k8s_local.sh) | run: [evidence](docs/ms5_evidence/) |
+| CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | the jobs' commands were run locally; the two new jobs have not run on GitHub yet |
+| Continuous deployment after the tests pass on `main`, switched off until the team enables it | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | checked with actionlint; never run |
+| Scaling: frontend replicas up and down with requests running | `scripts/k8s_local.sh scale-demo`, `scripts/deploy_gke.sh scale-demo` | local: 1 -> 3 -> 1, every request answered ([output](docs/ms5_evidence/local_scale_demo.txt)). GKE: not yet |
+| Coverage and what is not tested | [`docs/testing.md`](docs/testing.md) | measured on this branch |
+
+**The model is off unless someone switches it on.** A new cluster answers with the offline fake LLM. The
+setting lives in the cluster, not in a file, so no merge and no redeployment can change it; switching the
+real model on takes a reviewed change to the agent's permissions and one explicit command that asks for
+confirmation, and `scripts/deploy_gke.sh llm fake` stops every model call again
+([how](docs/deployment.md#7-which-model-answers)). No fine-tuning, benchmark run or model call is part of
+any script or workflow added here.
+
+### Try it
+
+```bash
+# the app on a Kubernetes cluster on your machine: Docker, kind and kubectl; no credentials
+scripts/k8s_local.sh up && scripts/k8s_local.sh test      # then http://127.0.0.1:8080
+scripts/k8s_local.sh scale-demo                           # frontend 1 -> 3 -> 1 with requests running
+scripts/k8s_local.sh down
+
+# GKE, in the team's project (gcloud logged in; plan and deploy also need pulumi)
+scripts/deploy_gke.sh check        # read-only: is everything in place?
+scripts/deploy_gke.sh plan         # read-only: what would be created?
+scripts/deploy_gke.sh deploy       # creates the cluster and deploys; asks first, costs money
+scripts/deploy_gke.sh destroy      # removes what deploy created, and nothing that existed before
+```
+
+### Milestone 5 requirements, item by item
+
+Requirements as the [course page](https://harvard-iacs.github.io/2026-AC215/milestone5/) states them, read
+again on 2026-12-11. Pulumi and the one-command deployment are not on that page: they are engineering the
+team chose to add, after the Milestone 4 review asked why deploying took several commands.
+
+| # | Requirement | Owner | Implementation | Evidence | Status | Remaining |
+|---|---|---|---|---|---|---|
+| 1 | Deploy the application to a Kubernetes cluster | Zun (first manifests: Monica) | [`k8s/`](k8s/), [`infra/`](infra/), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | local cluster: [`docs/ms5_evidence/`](docs/ms5_evidence/) | IMPLEMENTED AND VERIFIED LOCALLY; on GKE: IMPLEMENTED, NOT CLOUD VERIFIED | team go-ahead, two tools to install, `deploy`, then record the result |
+| 2 | Demonstrate scaling by hand; commands and screenshots or logs | Zun | `scale-demo` in both scripts; commands in [`docs/deployment.md`](docs/deployment.md#9-scaling) | [`local_scale_demo.txt`](docs/ms5_evidence/local_scale_demo.txt) | IMPLEMENTED AND VERIFIED LOCALLY | the same on GKE, with a screenshot |
+| 3 | Unit tests across every container | all; workflow: Zun | jobs `test` (corpus, rag, agent, training), `frontend`, `infra` | [`docs/testing.md`](docs/testing.md) | IMPLEMENTED AND VERIFIED LOCALLY | first run on GitHub after the push |
+| 4 | Integration tests across the exposed API on every pull request | Zun, Ivy | jobs `e2e`, `e2e-retrieval` (docker compose) and `kubernetes` (kind) | [`local_test.txt`](docs/ms5_evidence/local_test.txt), [`local_playwright.txt`](docs/ms5_evidence/local_playwright.txt) | IMPLEMENTED AND VERIFIED LOCALLY | job `kubernetes` has not run on a GitHub runner yet |
+| 5 | Deploy to the cluster when changes are merged into `main` | Zun | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | actionlint; the script it runs is tested | IMPLEMENTED, NOT CLOUD VERIFIED (switched off) | a cluster, three repository variables, one observed run |
+| 6 | At least 70% line coverage of the API and backend | all; gate: Zun | `--cov-fail-under=70` in job `test` | [`docs/testing.md`](docs/testing.md) | IMPLEMENTED AND VERIFIED LOCALLY | none |
+| 7 | Document what functions and modules lack testing | Zun, with each service's owner | [`docs/testing.md`](docs/testing.md) | the list itself | IMPLEMENTED AND VERIFIED LOCALLY | owners to confirm their parts |
+| 8 | ML workflow: data preprocessing in the pipeline | Jacky | `build_data` step, [`src/training/training/pipeline.py`](src/training/training/pipeline.py) | [Milestone 3 runs](#milestone-3-runs-evidence-and-results) | TEAMMATE DEPENDENCY: built in Milestone 3, not run again | see 11 |
+| 9 | ML workflow: model training | Jacky | `tune` step (Vertex AI tuning job) | Milestone 3 runs of 2026-11-06 and 2026-11-12 | TEAMMATE DEPENDENCY: historical runs; no new fine-tuning by decision | REQUIRES INSTRUCTOR APPROVAL: is evidence of the earlier real runs plus an offline rehearsal enough? |
+| 10 | ML workflow: evaluation | Jacky | `evaluate` step; `agent evaluate` with the circuit breaker and the caps of December 11 | reports in [`benchmark/evaluation/`](benchmark/evaluation/) | TEAMMATE DEPENDENCY: historical runs; no new evaluation with a real model | as 9 |
+| 11 | Automated retraining and deployment, triggered by new data or code | Jacky | not on `main` as of this commit: the pipeline is started by hand (`scripts/run_pipeline.sh`) | none | NOT IMPLEMENTED | a trigger, and a way to show it without running a tuning job |
+| 12 | Only models that meet the thresholds are deployed; metrics and thresholds documented | Jacky, Ivy | [`src/training/training/gate.py`](src/training/training/gate.py), [`promotion_gate.md`](benchmark/evaluation/promotion_gate.md) | its tests; the Milestone 3 result (the tuned model did not beat the base model, so the base model serves) | PARTIALLY IMPLEMENTED: the gate exists and decides; it is not wired to a deployment step | connect the gate's decision to the model setting of the deployment |
+| 13 | The app is hosted on GCP or AWS and reachable at a public URL | Zun, Ivy | the frontend Service's address on GKE | none yet | BLOCKED until the cluster exists | `deploy`; decide on a domain (the address is HTTP only without one) |
+| 14 | QR code to the application | Ivy | follows 13 | none | TEAMMATE DEPENDENCY | after the address is verified, not before |
+| 15 | README: prerequisites, setup, deployment, usage, known issues | all | this file, [`docs/deployment.md`](docs/deployment.md), [`k8s/README.md`](k8s/README.md) | | PARTIALLY IMPLEMENTED: the infrastructure part is written | the other owners' parts; the address |
+| 16 | Six-minute video | team | | | TEAMMATE DEPENDENCY | |
+| 17 | Blog post, 600 to 800 words | team | | | TEAMMATE DEPENDENCY | |
+| 18 | Self and peer review forms | each member | | | TEAMMATE DEPENDENCY | |
+
+Known limitations of the Kubernetes deployment are listed in [`k8s/README.md`](k8s/README.md#known-limitations),
+and the safety items that are still open, with their owners, in
+[`docs/deployment.md`](docs/deployment.md#14-open-safety-items).
 
 ## Milestone 4: what was added and where it is
 
@@ -285,7 +367,7 @@ How the workflow ([`.github/workflows/test.yml`](.github/workflows/test.yml)) wo
 - It has six jobs that do not depend on each other. `test` is a matrix over `corpus`, `rag`, `agent` and
   `training`, which gives the nine job runs of the screenshot. A failure in one component does not hide the
   result of another.
-- Each Python suite fails under 50% line coverage (`--cov-fail-under=50`).
+- Each Python suite fails under 50% line coverage (`--cov-fail-under=50`; raised to 70% in Milestone 5).
 - `compose` validates the Docker Compose definition and builds every image.
 - `frontend` runs ESLint, the Vitest tests and the production build. `e2e` starts the demo stack and runs the
   Playwright tests in Chromium. `e2e-retrieval` runs `scripts/e2e_local.sh` on the default stack.
@@ -1080,7 +1162,7 @@ is a matrix of four services). It has no deployment step and uses no secrets.
 | Job | What it runs |
 |---|---|
 | `lint` | `uvx ruff@0.17.5 check src` |
-| `test` (`corpus`, `rag`, `agent`, `training`) | the service's suite with coverage; fails under 50%; writes the coverage table to the job summary and uploads `coverage.xml` |
+| `test` (`corpus`, `rag`, `agent`, `training`) | the service's suite with coverage; fails under 50% (70% since Milestone 5); writes the coverage table to the job summary and uploads `coverage.xml` |
 | `compose` | validates the stack definition with `.env.example` as `.env`, then builds every image |
 | `frontend` | `npm ci`, ESLint, Vitest and the production build, on Node 22 |
 | `e2e` | starts the demo stack and runs the Playwright tests in Chromium; uploads the report when a test fails |
@@ -1109,8 +1191,8 @@ of these suites after that measurement: `src/agent` then had 289 tests in 20 fil
 
 ```bash
 uvx ruff@0.17.5 check src                                    # Python lint
-cd src/agent && uv run --locked pytest -q tests --cov=agent --cov-report=term --cov-fail-under=50   # same for corpus, rag (--cov=<service>)
-cd src/training && uv run --locked --group pipeline pytest -q tests --cov=training --cov-report=term --cov-fail-under=50
+cd src/agent && uv run --locked pytest -q tests --cov=agent --cov-report=term --cov-fail-under=70   # same for corpus, rag (--cov=<service>)
+cd src/training && uv run --locked --group pipeline pytest -q tests --cov=training --cov-report=term --cov-fail-under=70
 cd src/frontend && npm ci && npm run lint && npm test && npm run build   # frontend lint, unit and integration tests, build
 ```
 

@@ -1033,6 +1033,7 @@ Notes:
 
 Milestone 4 asks for at least 50% line coverage for the API and backend. CI enforces 50% for each Python service
 separately (`--cov-fail-under=50`), writes the coverage table to the job summary and uploads `coverage.xml`.
+(Since Milestone 5 the gate is 70%, and the numbers for the current code are in [`testing.md`](testing.md).)
 
 Measured on 2026-11-24 with the start-up fix and its tests in place, on Windows and again on Linux in a git clone
 of the repository, with the commands CI runs. The clone matters: it gives every file the mode git records, which a
@@ -1061,7 +1062,7 @@ no test for several behaviours that matter; they are listed under [Known limitat
 | Job | What it runs |
 |---|---|
 | `lint` | `uvx ruff@0.17.5 check src` |
-| `test` (matrix: `corpus`, `rag`, `agent`, `training`) | the service's tests with coverage; fails under 50%; coverage summary and `coverage.xml` artifact |
+| `test` (matrix: `corpus`, `rag`, `agent`, `training`) | the service's tests with coverage; fails under 50% (70% since Milestone 5); coverage summary and `coverage.xml` artifact |
 | `compose` | copies `.env.example` to `.env`, validates the stack definition with and without profiles, builds every image |
 | `frontend` | `npm ci`, ESLint, Vitest, production build, on Node 22 |
 | `e2e` | starts `docker-compose.demo.yml`, installs Chromium, runs the Playwright tests (one retry in CI); uploads the report on failure |
