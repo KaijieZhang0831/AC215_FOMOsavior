@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import time
 
 import pytest
 
@@ -493,6 +494,33 @@ def test_the_load_helper_refuses_every_path_but_the_two_status_paths(cloud, path
                                "STUB_LOG": log.as_posix(), "STUB_DIR": cloud.dir.as_posix()})
     assert done.returncode == 1 and f"refusing to load {path}" in done.stdout
     assert log.read_text(encoding="utf-8") == ""                 # not one request was sent
+
+
+def test_a_load_whose_script_ended_early_stops_by_itself(cloud):
+    """`scale-demo` and the failure drills request the app in a background loop. When a step in between fails,
+    the script ends (set -e) and nothing calls load_stop: the loop used to go on requesting the app until
+    someone found the process. It now ends with the script that started it."""
+    log = cloud.dir / "calls.log"
+    log.write_text("", encoding="utf-8")
+    env = {**os.environ, "PATH": f"{cloud.bin}{os.pathsep}{os.environ['PATH']}",
+           "STUB_LOG": log.as_posix(), "STUB_DIR": cloud.dir.as_posix()}
+    script = (f'. scripts/k8s_checks.sh; BASE=http://{ADDRESS}; load_start /healthz; '
+              'printf %s "$LOAD_STOP" > "$STUB_DIR/stop-path"; sleep 2; exit 7')
+    try:
+        # (no pipe of this test is handed to the script: a loop that lived on would keep it open, and the
+        # test would wait for it instead of failing)
+        done = subprocess.run([BASH, "-c", script], cwd=ROOT, env=env, timeout=60, stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        assert done.returncode == 7
+        time.sleep(2)                                            # the request that was under way may finish
+        sent = log.read_text(encoding="utf-8").count("curl GET")
+        assert sent > 0                                          # it was requesting while the script ran
+        time.sleep(3)
+        assert log.read_text(encoding="utf-8").count("curl GET") == sent     # and not one request after it
+    finally:
+        # if the loop did not end by itself, end it here: a failing test must not leave it running either
+        subprocess.run([BASH, "-c", 'touch "$(cat "$STUB_DIR/stop-path")"'], cwd=ROOT, env=env, timeout=60,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 # ---- render and destroy ----------------------------------------------------------------------------------

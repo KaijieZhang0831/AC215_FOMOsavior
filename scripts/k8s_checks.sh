@@ -43,10 +43,14 @@ summary() {
 load_start() {
   case "$1" in /healthz|/api/health) ;; *) echo "load_start: refusing to load $1"; exit 1 ;; esac
   LOAD_FILE="$(mktemp)"; LOAD_STOP="$LOAD_FILE.stop"
-  ( while [ ! -f "$LOAD_STOP" ]; do
+  # The loop ends when load_stop says so, and also when the script that started it is gone ($$ is that
+  # script, also inside this subshell). A step that fails between load_start and load_stop ends the script
+  # (set -e); without the second condition the requests would go on until someone found the process.
+  ( while [ ! -f "$LOAD_STOP" ] && kill -0 $$ 2>/dev/null; do
       code="$(curl -s -m 5 -w '\n%{http_code}' "$BASE$1" 2>/dev/null | tail -n 1)" || true
       echo "${code:-000}" >> "$LOAD_FILE"
-    done ) &
+    done
+    [ -f "$LOAD_STOP" ] || rm -f "$LOAD_FILE" ) &
   LOAD_PID=$!
 }
 load_stop() {   # prints the replies by status; sets LOAD_TOTAL and LOAD_OK

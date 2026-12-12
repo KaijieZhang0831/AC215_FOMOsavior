@@ -55,10 +55,10 @@ not_ready() {   # the Deployments that do not have every replica ready (nothing 
     done
 }
 
-wait_ready() {
+wait_ready() {   # (generous: a CI runner has two CPUs, and rag-api embeds the sample documents before it serves)
   k rollout status deployment/frontend --timeout 180s
-  k rollout status deployment/rag-api --timeout 300s
-  k rollout status deployment/agent-api --timeout 300s
+  k rollout status deployment/rag-api --timeout 600s
+  k rollout status deployment/agent-api --timeout 600s
 }
 
 case "${1:-}" in
@@ -287,7 +287,7 @@ EOF
     check "POST /api/ask still answers" both 200 '"behavior":"answer"'
     check "its trace records the retrieval error" refused has '"retrieval_error":null'
     k scale deployment/rag-api --replicas 1
-    k rollout status deployment/rag-api --timeout 300s
+    k rollout status deployment/rag-api --timeout 600s
     for _ in 1 2 3 4 5 6; do   # the cluster's network may need a moment to let agent-api reach the new pod
       call POST /api/ask '{"question":"What changed in recent ollama releases?"}'
       has '"retrieval_error":null' && break
