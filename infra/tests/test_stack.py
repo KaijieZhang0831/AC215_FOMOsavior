@@ -49,10 +49,11 @@ def test_nodes_run_as_their_own_service_account_not_the_default_compute_one(depl
     assert outputs["nodeServiceAccount"] == email("fomo-gke-nodes")
 
 
-def test_the_kubernetes_api_is_enabled_and_never_disabled_on_destroy(deploy):
+def test_the_apis_the_program_needs_are_enabled_and_never_disabled_on_destroy(deploy):
     resources, _ = deploy(settings())
     services = of_type(resources, "projects/service:Service")
-    assert {s.inputs["service"] for s in services} == {"container.googleapis.com"}
+    assert {s.inputs["service"] for s in services} == {"container.googleapis.com",
+                                                       "cloudresourcemanager.googleapis.com"}
     assert all(s.inputs["disableOnDestroy"] is False for s in services)
 
 
@@ -155,7 +156,8 @@ def test_the_deploy_identity_can_push_images_and_roll_out_and_nothing_else(deplo
     assert roles_of(resources, email("fomo-gke-deployer")) == {"roles/artifactregistry.writer",
                                                                 "roles/container.developer"}
     services = {s.inputs["service"] for s in of_type(resources, "projects/service:Service")}
-    assert services == {"container.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com"}
+    assert services == {"container.googleapis.com", "cloudresourcemanager.googleapis.com",
+                        "iamcredentials.googleapis.com", "sts.googleapis.com"}
 
 
 # ---- settings --------------------------------------------------------------------------------------------

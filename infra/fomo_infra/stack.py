@@ -47,7 +47,8 @@ def build(s: Settings) -> Deployment:
     d = Deployment()
 
     # ---- APIs. Left enabled on destroy: other things in the project use them too. --------------------------
-    apis = ["container.googleapis.com"]
+    # cloudresourcemanager: project-level role bindings go through it, and the project did not have it on.
+    apis = ["container.googleapis.com", "cloudresourcemanager.googleapis.com"]
     if s.github_repository:
         apis += ["iamcredentials.googleapis.com", "sts.googleapis.com"]
     enabled = [
@@ -55,6 +56,7 @@ def build(s: Settings) -> Deployment:
             f"api-{api.split('.')[0]}", project=s.project, service=api, disable_on_destroy=False))
         for api in apis
     ]
+    after_apis = pulumi.ResourceOptions(depends_on=enabled)
 
     # ---- nodes -------------------------------------------------------------------------------------------
     nodes = d.add("nodes", gcp.serviceaccount.Account(
@@ -63,7 +65,7 @@ def build(s: Settings) -> Deployment:
         description="Runs the nodes of the cluster: logs, metrics and image pulls only"))
     node_role = d.add("nodes-role", gcp.projects.IAMMember(
         "nodes-role", project=s.project, role="roles/container.defaultNodeServiceAccount",
-        member=_member(nodes.email)))
+        member=_member(nodes.email), opts=after_apis))
     node_images = d.add("nodes-images", gcp.artifactregistry.RepositoryIamMember(
         "nodes-images", project=s.project, location=s.region, repository=s.image_repository,
         role="roles/artifactregistry.reader", member=_member(nodes.email)))
@@ -107,7 +109,8 @@ def build(s: Settings) -> Deployment:
     rag = workload("rag", "fomo-gke-rag", "FOMOsavior rag-api on GKE", RAG_KSA)
     if s.vertex_access:
         d.add("agent-vertex", gcp.projects.IAMMember(
-            "agent-vertex", project=s.project, role="roles/aiplatform.user", member=_member(agent.email)))
+            "agent-vertex", project=s.project, role="roles/aiplatform.user", member=_member(agent.email),
+            opts=after_apis))
 
     d.outputs.update({
         "project": s.project,
@@ -128,7 +131,7 @@ def build(s: Settings) -> Deployment:
             "github-pool", project=s.project, workload_identity_pool_id="fomo-github",
             display_name="GitHub Actions",
             description="Workflows of the FOMOsavior repository",
-            opts=pulumi.ResourceOptions(depends_on=enabled)))
+            opts=after_apis))
         provider = d.add("github-provider", gcp.iam.WorkloadIdentityPoolProvider(
             "github-provider", project=s.project,
             workload_identity_pool_id=pool.workload_identity_pool_id,
@@ -159,7 +162,7 @@ def build(s: Settings) -> Deployment:
         # clusters themselves and no IAM: the workflow can roll out, it cannot create or delete infrastructure.
         d.add("deployer-kubernetes", gcp.projects.IAMMember(
             "deployer-kubernetes", project=s.project, role="roles/container.developer",
-            member=_member(deployer.email)))
+            member=_member(deployer.email), opts=after_apis))
         d.outputs.update({
             "deployServiceAccount": deployer.email,
             "workloadIdentityProvider": provider.name,
