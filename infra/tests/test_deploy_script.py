@@ -157,6 +157,26 @@ def test_a_policy_refusal_in_the_middle_of_a_deployment_stops_it_there(cloud):
     assert not run.ran("kubectl", "apply") and not run.ran("rollout")
 
 
+def test_the_wording_of_the_model_restriction_counts_as_a_policy_refusal(cloud):
+    """What Vertex AI answered for this project in November: a 403 that cites the terms of use."""
+    refusal = ("ERROR: (gcloud) 403 PERMISSION_DENIED. Request rejected in accordance with our terms of use "
+               "and policies. If you believe this is an error, please contact support.")
+    run = cloud.run("check", STUB_SUSPENDED_ON="services list", STUB_REFUSAL=refusal)
+    assert run.code == 3 and "STOP: Google refused this request for a policy reason" in run.out
+    assert run.calls[-1].startswith("gcloud services list")
+
+
+def test_an_ordinary_failure_is_not_taken_for_a_policy_refusal(cloud):
+    """A permission that is simply missing, or a build log that says "violates", must not end the run with the
+    policy message: that message tells people to stop and wait for Google."""
+    denied = "ERROR: (gcloud) PERMISSION_DENIED: Permission 'compute.regions.list' denied on resource"
+    run = cloud.run("check", STUB_SUSPENDED_ON="compute regions list", STUB_REFUSAL=denied)
+    assert run.code == 0 and "STOP" not in run.out and "the CPU quota of us-east1 cannot be read" in run.out
+    noisy = cloud.cluster().run("rollout", STUB_NOISE_ON="builds submit",
+                                STUB_NOISE="npm warn: this release violates the peer dependency policy of react")
+    assert noisy.code == 0 and "STOP" not in noisy.out and "deployment: all checks passed" in noisy.out
+
+
 # ---- plan --------------------------------------------------------------------------------------------------
 
 def test_plan_previews_a_first_deployment_without_creating_anything(cloud):

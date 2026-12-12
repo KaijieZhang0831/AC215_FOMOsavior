@@ -27,9 +27,12 @@ echo "gcloud $*" >> "$STUB_LOG"
 all=" $* "
 if [ -n "${STUB_SUSPENDED_ON:-}" ]; then
   case "$all" in *" $STUB_SUSPENDED_ON "*)
-    echo "ERROR: (gcloud) PERMISSION_DENIED: Consumer 'projects/1' has been suspended. reason: CONSUMER_SUSPENDED" >&2
+    echo "${STUB_REFUSAL-ERROR: (gcloud) PERMISSION_DENIED: Consumer 'projects/1' has been suspended. reason: CONSUMER_SUSPENDED}" >&2
     exit 1 ;;
   esac
+fi
+if [ -n "${STUB_NOISE_ON:-}" ]; then   # a command that succeeds and writes something alarming-looking on the way
+  case "$all" in *" $STUB_NOISE_ON "*) echo "$STUB_NOISE" >&2 ;; esac
 fi
 missing() { echo "ERROR: (gcloud) NOT_FOUND: $1" >&2; exit 1; }
 case "$all" in

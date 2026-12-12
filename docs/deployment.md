@@ -350,8 +350,11 @@ GKE's load balancer. The levels are kept apart:
 | Benchmark and fine-tuning | scores, tuned model | **not run** in this milestone; the results of Milestones 3 and 4 stand |
 
 What the first GKE deployment can still surprise us with, in the order I would expect it: a setting of the
-Autopilot cluster that the provider wants spelled differently than the offline preview accepted; the time
-the 716 MB index takes to download with one vCPU; the load balancer's first minutes.
+Autopilot cluster that the provider wants spelled differently than the offline preview accepted; Workload
+Identity with pods that mount no Kubernetes token (it is expected to work, because GKE's metadata server asks
+for the token itself; if `agent-api` reports a credentials error when it downloads its data, set
+`automountServiceAccountToken` back to `true` in `k8s/base`); the time the 716 MB index takes to download
+with one vCPU; the load balancer's first minutes.
 
 ## 11. Cost
 

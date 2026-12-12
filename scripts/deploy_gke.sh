@@ -81,7 +81,10 @@ done
 ERR="$(mktemp)"; OUT="$(mktemp)"
 trap 'rm -f "$ERR" "$OUT"' EXIT
 policy_stop() {
-  grep -q -i -E 'CONSUMER_SUSPENDED|has been suspended|terms of use|policy violation|violat(es|ion of) ' "$ERR" || return 0
+  # The wording Google has used for this project (a suspended consumer; "Request rejected in accordance with
+  # our terms of use and policies") and for a disabled account or billing account. Kept narrow: a missing
+  # permission is an ordinary failure, and a build log that happens to say "violates" must not end a deployment.
+  grep -q -i -E 'CONSUMER_SUSPENDED|has been suspended|accordance with our terms of use|terms of use and polic|ACCOUNT_DISABLED|account has been disabled|billing account[^.]*(is|has been) (disabled|closed|suspended)' "$ERR" || return 0
   cat "$ERR" >&2
   cat >&2 <<EOF
 
