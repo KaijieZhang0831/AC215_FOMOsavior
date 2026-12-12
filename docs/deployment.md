@@ -364,6 +364,14 @@ while the pods came and went. Full output: [`ms5_evidence/local_scale_demo.txt`]
 **GKE (not done).** The same command against the cluster, once it exists. Its output and a screenshot of the
 workloads page belong here.
 
+One thing differs on GKE and has not been observed yet. A pod that is told to stop still receives new
+connections for as long as the load balancer has not seen its node fail the health check: about 24 seconds
+for the kind of load balancer this Service gets before GKE 1.37 (3 checks, 8 seconds apart; the numbers are
+from GKE's open-source controllers, Google's documentation gives none). A frontend pod on GKE therefore keeps
+serving for 30 seconds after it was told to stop
+([`frontend-drain.yaml`](../k8s/overlays/gke/frontend-drain.yaml)), and `scale-demo` keeps its requests
+running until the pods that leave are gone, so a dropped request would show up in its count.
+
 ## 10. What was tested where
 
 A passing fake-LLM test says nothing about Gemini's answers, and a passing local cluster says nothing about

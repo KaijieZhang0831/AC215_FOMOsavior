@@ -341,7 +341,22 @@ def test_a_slow_start_is_given_time_and_is_not_reported_as_a_failed_rollout(name
 def test_a_rollout_keeps_the_old_pod_until_the_new_one_is_ready(overlay, name):
     strategy = named(overlay, "Deployment", name)["spec"]["strategy"]
     assert strategy == {"type": "RollingUpdate", "rollingUpdate": {"maxSurge": 1, "maxUnavailable": 0}}
-    assert container(overlay, name)["lifecycle"]["preStop"]["exec"]["command"] == ["sleep", "5"]
+    # and a pod that stops serves a little longer, until nothing is sent to it any more
+    seconds = "30" if (overlay, name) == ("gke", "frontend") else "5"
+    assert container(overlay, name)["lifecycle"]["preStop"]["exec"]["command"] == ["sleep", seconds]
+
+
+def test_on_gke_a_frontend_pod_outlasts_the_load_balancers_health_check_before_it_stops():
+    """The load balancer sends new connections to a node until its health check has failed often enough:
+    about 24 seconds for the load balancer this Service gets before GKE 1.37 (3 checks, 8 seconds apart, in
+    GKE's open-source controller). A pod that stops listening earlier drops requests on every scale-down."""
+    spec = pod("gke", "frontend")
+    command = container("gke", "frontend")["lifecycle"]["preStop"]["exec"]["command"]
+    assert command[0] == "sleep" and int(command[1]) >= 24 + 5
+    assert spec["terminationGracePeriodSeconds"] >= int(command[1]) + 20      # and time to finish open requests
+    # the local cluster has no load balancer in front and keeps the short wait that was measured there
+    assert container("local", "frontend")["lifecycle"]["preStop"]["exec"]["command"] == ["sleep", "5"]
+    assert "terminationGracePeriodSeconds" not in pod("local", "frontend")
 
 
 @pytest.mark.parametrize("overlay", OVERLAYS)

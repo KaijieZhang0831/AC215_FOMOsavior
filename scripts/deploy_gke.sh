@@ -669,7 +669,13 @@ EOF
     echo "== $(stamp) scale down: kubectl scale deployment/frontend --replicas $start"
     k scale deployment/frontend --replicas "$start"
     k rollout status deployment/frontend --timeout 10m
-    sleep "$hold"                            # the pods that leave finish their open requests first
+    # The pods that leave serve on for a while (k8s/overlays/gke/frontend-drain.yaml). The requests keep
+    # running until those pods are gone, so that the moment they stop listening is part of what is counted.
+    for _ in $(seq 1 40); do
+      [ "$(k get pods -l app=frontend -o name | wc -l)" -le "$start" ] && break
+      sleep 3
+    done
+    sleep "$hold"
     echo "== $(stamp) after: back to $start"
     k get deployment frontend
     k get pods -l app=frontend -o wide

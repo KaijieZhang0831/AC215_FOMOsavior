@@ -6,7 +6,9 @@
 #               from the project's bucket when a pod starts (agent-api.env, rag-api.env)
 #   identity    Workload Identity: the Kubernetes service accounts act as Google service accounts that may
 #               read the bucket; no key file anywhere (workload-identity.yaml)
-#   entry       the frontend Service becomes a load balancer with a public address (frontend-service.yaml)
+#   entry       the frontend Service becomes a load balancer with a public address (frontend-service.yaml),
+#               and a frontend pod that stops keeps serving until the load balancer has let go of it
+#               (frontend-drain.yaml)
 #   images      from the project's Artifact Registry; scripts/deploy_gke.sh puts the git commit in place of
 #               the tag GIT_SHA below. (Applied by hand, `kubectl apply -k` on this folder gives pods that
 #               cannot start: there is no image with that tag and no ConfigMap agent-llm. Use the script.)
@@ -34,6 +36,7 @@ configMapGenerator:
 patches:
   - path: workload-identity.yaml
   - path: frontend-service.yaml
+  - path: frontend-drain.yaml
 
 images:
   - name: fomo/agent

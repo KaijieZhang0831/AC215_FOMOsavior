@@ -1,0 +1,25 @@
+# Leave the load balancer before leaving. When a frontend pod is told to stop (a scale-down, a rollout), its
+# node starts failing the load balancer's health check, but the load balancer goes on sending new connections
+# to that node until its unhealthy threshold is reached. How long that takes Google's documentation does not
+# say in numbers; GKE's open-source controllers set 3 checks 8 seconds apart (24 s) for the target-pool load
+# balancer a Service gets before GKE 1.37, and 2 checks 3 seconds apart (6 s) for the backend-service one.
+#
+# So on GKE nginx keeps serving for 30 seconds after the pod was told to stop, and the pod has 60 seconds in
+# all. The base's 5 seconds are for a cluster with no load balancer in front (the local one), where they were
+# measured to be enough.
+#
+# Not observed on GKE yet. `scripts/deploy_gke.sh scale-demo` counts every reply until the pods that leave are
+# gone, so the first run there shows whether 30 seconds are right.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  template:
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: frontend
+          lifecycle:
+            preStop:
+              exec: {command: ["sleep", "30"]}
