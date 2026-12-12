@@ -157,6 +157,13 @@ Safety properties of the script, each with a test in
   and tries nothing else. Do not switch project, account, region or provider to get around such a reply.
 - **Uncommitted changes are refused**, because the image tag is the commit (`ALLOW_DIRTY=1` overrides).
 - **gcloud never prompts** (`CLOUDSDK_CORE_DISABLE_PROMPTS=1`): it cannot offer to enable an API by itself.
+- **"Not there" is an answer; no answer is not.** Whether the cluster or the state bucket exists has three
+  outcomes: yes, Google says no, and no answer at all (a login that ran out, no network). On the third the
+  script stops. `destroy` would otherwise delete the cluster without first removing the namespace, which
+  leaves the load balancer and its charge behind, and `plan` would show an existing deployment as a first one.
+- **The page is its own image.** The cluster runs `fomo/frontend-k8s`, built to call `/api` on its own
+  address. `fomo/frontend` is what `scripts/deploy_cloudrun.sh` pushes, with the Cloud Run API's address
+  inside; under one name, a commit deployed both ways would put that page on the cluster.
 
 Redeploying after a change is the same command. A rollback is `TAG=<earlier commit> scripts/deploy_gke.sh rollout`
 (the images of that commit are still in the repository), or `kubectl rollout undo deployment/<name> -n fomo`.
@@ -182,8 +189,9 @@ and the bucket with the 716 MB index are there.
 
 **State.** Pulumi's state lives in a bucket of the project, `gs://ac215-508704-pulumi-state` (private,
 versioned), which the first `deploy` creates. No Pulumi Cloud account or paid plan is involved. The stack
-stores no secret, so its passphrase is empty. Teammates and the deploy script use the same state by setting
-`PULUMI_BACKEND_URL` to that bucket; the script does it for you.
+stores no secret, so its passphrase is empty. The deploy script always uses that bucket and that passphrase,
+whatever `PULUMI_BACKEND_URL` or passphrase your own shell exports; by hand, set `PULUMI_BACKEND_URL` to the
+bucket ([`infra/README.md`](../infra/README.md)).
 
 **What it never owns.** The data bucket, the image repository and its images, the Cloud Run services, the
 tuned model and the training pipeline's resources are not declared, so `pulumi destroy` cannot delete them.

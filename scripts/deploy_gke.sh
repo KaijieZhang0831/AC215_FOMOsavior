@@ -151,9 +151,13 @@ confirm() {   # confirm WORD QUESTION: goes on only when WORD is typed (or FOMO_
 }
 
 # ---- pulumi: the program in infra/, state in the project's bucket, no secrets ------------------------------
+# The state is in $STATE_BUCKET and nowhere else. A PULUMI_BACKEND_URL or a passphrase exported in the caller's
+# shell is not used: with someone's own backend, `deploy` would record the cluster where neither the team nor
+# a later `destroy` finds it. Only `plan` sets SCRATCH_STATE, to preview a first deployment against nothing.
+SCRATCH_STATE=""
 pu() {
-  ( cd infra && PULUMI_BACKEND_URL="${PULUMI_BACKEND_URL:-$STATE_BUCKET}" PULUMI_CONFIG_PASSPHRASE="${PULUMI_CONFIG_PASSPHRASE-}" \
-      PULUMI_SKIP_UPDATE_CHECK=1 pulumi "$@" )
+  ( cd infra && unset PULUMI_CONFIG_PASSPHRASE_FILE &&
+      PULUMI_BACKEND_URL="${SCRATCH_STATE:-$STATE_BUCKET}" PULUMI_CONFIG_PASSPHRASE="" PULUMI_SKIP_UPDATE_CHECK=1 pulumi "$@" )
 }
 have_adc() {   # Application Default Credentials, which Pulumi's Google provider signs in with
   local f
@@ -164,8 +168,34 @@ have_adc() {   # Application Default Credentials, which Pulumi's Google provider
   return 1
 }
 
+# ---- is it there? Three answers, not two -------------------------------------------------------------------
+# 0: yes. 1: Google answered that it does not exist. 2: there was no answer (no login, no network, no
+# permission); the error text is in $ERR. Whoever is about to create, preview or delete must not take 2 for 1:
+# `destroy` would delete the cluster without its namespace and leave the load balancer behind, and `plan`
+# would present a deployment that exists as a first one.
+answered_absent() { grep -q -i -E 'code=404|NOT_FOUND|not found' "$ERR"; }
+# an API that was never switched on: Google's answer is a 403, and what was asked about cannot exist
+answered_api_off() { grep -q -i -E 'SERVICE_DISABLED|API has not been used in project|API \[[a-z.]+\] not enabled' "$ERR"; }
+cluster_exists() {     # on 0 the cluster's status is in $OUT
+  local code=0
+  gcq container clusters describe "$CLUSTER" --region "$REGION" --project "$PROJECT" --format 'value(status)' > "$OUT" || code=$?
+  [ "$code" -eq 0 ] && return 0
+  if answered_absent || answered_api_off; then return 1; fi
+  return 2
+}
+state_bucket_exists() {
+  local code=0
+  gcq storage buckets describe "$STATE_BUCKET" --format 'value(name)' > /dev/null || code=$?
+  [ "$code" -eq 0 ] && return 0
+  if answered_absent; then return 1; fi
+  return 2
+}
+cannot_tell() {        # cannot_tell WHAT: show Google's error and stop
+  cat "$ERR" >&2
+  die "cannot tell whether $1 exists (the error above). Nothing was changed: fix that, then run this again."
+}
+
 # ---- kubernetes --------------------------------------------------------------------------------------------
-cluster_exists() { gcq container clusters describe "$CLUSTER" --region "$REGION" --project "$PROJECT" --format 'value(status)' > "$OUT"; }
 credentials() {
   have gke-gcloud-auth-plugin || die "gke-gcloud-auth-plugin is not installed: gcloud components install gke-gcloud-auth-plugin"
   gc container clusters get-credentials "$CLUSTER" --region "$REGION" --project "$PROJECT" >/dev/null
@@ -189,7 +219,7 @@ bad() { echo "FAIL  $*"; PROBLEMS=$((PROBLEMS + 1)); }
 note() { echo "note  $*"; }
 
 check_all() {   # check_all infra|rollout: `rollout` leaves out what only the infrastructure step needs
-  local scope="$1" tool value list missing api
+  local scope="$1" tool value list missing api found
   echo "== tools"
   for tool in gcloud kubectl git curl; do
     if have "$tool"; then ok "$tool"; else bad "$tool is not installed"; fi
@@ -296,13 +326,19 @@ check_all() {   # check_all infra|rollout: `rollout` leaves out what only the in
   fi
 
   echo "== what exists already"
-  if printf '%s\n' "${list:-}" | grep -qx "container.googleapis.com" && cluster_exists; then
-    ok "cluster $CLUSTER exists (status: $(tr -d '\r' < "$OUT")); which model answers on it: scripts/deploy_gke.sh llm"
-  else
-    note "there is no cluster $CLUSTER yet: \`deploy\` creates it (about 10 minutes; it costs money while it exists)"
-  fi
-  if gcq storage buckets describe "$STATE_BUCKET" --format 'value(name)' >/dev/null; then ok "Pulumi state bucket $STATE_BUCKET"
-  else note "there is no Pulumi state bucket yet: \`deploy\` creates $STATE_BUCKET"; fi
+  found=1                                   # (without the API there is no cluster, and nothing to ask)
+  if printf '%s\n' "${list:-}" | grep -qx "container.googleapis.com"; then found=0; cluster_exists || found=$?; fi
+  case "$found" in
+    0) ok "cluster $CLUSTER exists (status: $(tr -d '\r' < "$OUT")); which model answers on it: scripts/deploy_gke.sh llm" ;;
+    1) note "there is no cluster $CLUSTER yet: \`deploy\` creates it (about 10 minutes; it costs money while it exists)" ;;
+    *) bad "cannot tell whether the cluster $CLUSTER exists: $(tr -d '\r' < "$ERR" | head -n 1)" ;;
+  esac
+  found=0; state_bucket_exists || found=$?
+  case "$found" in
+    0) ok "Pulumi state bucket $STATE_BUCKET" ;;
+    1) note "there is no Pulumi state bucket yet: \`deploy\` creates $STATE_BUCKET" ;;
+    *) bad "cannot tell whether the Pulumi state bucket $STATE_BUCKET exists: $(tr -d '\r' < "$ERR" | head -n 1)" ;;
+  esac
   if [ "$VERTEX_ACCESS" = true ]; then
     note "$STACK_FILE gives agent-api's identity access to Vertex AI (vertexAccess: true)"
   else
@@ -376,7 +412,8 @@ apply_manifests() {
 
 wait_rollout() {   # every pod ready, or the rollouts that failed are undone and the script stops
   local failed="" d
-  k rollout status deployment/frontend --timeout 5m || failed="$failed frontend"
+  # (10 minutes for the smallest of the three: a new Autopilot cluster first has to add a node for it)
+  k rollout status deployment/frontend --timeout 10m || failed="$failed frontend"
   k rollout status deployment/rag-api --timeout 20m || failed="$failed rag-api"      # downloads the index
   k rollout status deployment/agent-api --timeout 15m || failed="$failed agent-api"  # downloads the data
   [ -z "$failed" ] && return 0
@@ -443,18 +480,26 @@ case "$cmd" in
     check_all infra || die "plan: fix the problems above first"
     echo
     echo "== infrastructure: what \`pulumi up\` would change (a preview changes nothing)"
-    if gcq storage buckets describe "$STATE_BUCKET" --format 'value(name)' >/dev/null &&
-       pu stack select "$STACK" --non-interactive >/dev/null 2>&1; then
+    found=0; state_bucket_exists || found=$?
+    [ "$found" -le 1 ] || cannot_tell "the Pulumi state bucket $STATE_BUCKET"
+    if [ "$found" -eq 0 ]; then      # the bucket is there: is the stack in it?
+      pu stack select "$STACK" --non-interactive > /dev/null 2> "$ERR" || found=1
+      if [ "$found" -eq 1 ] && ! grep -q "no stack named" "$ERR"; then
+        # a login that ran out, a broken uv environment ...: not "nothing deployed yet"
+        cat "$ERR" >&2
+        die "plan: the Pulumi stack $STACK in $STATE_BUCKET cannot be opened (the error above)"
+      fi
+    fi
+    if [ "$found" -eq 0 ]; then
       pu preview --stack "$STACK" --non-interactive --diff     # (Pulumi holds its lock in the state bucket meanwhile)
     else
       # No state yet, so this is a first deployment: preview it against a throw-away state on this machine.
       scratch="$(mktemp -d)"
       note "no Pulumi state yet in $STATE_BUCKET: previewing a first deployment, where everything in infra/ is new"
-      PULUMI_BACKEND_URL="file://$(cygpath -m "$scratch" 2>/dev/null || echo "$scratch")"
-      export PULUMI_BACKEND_URL
+      SCRATCH_STATE="file://$(cygpath -m "$scratch" 2>/dev/null || echo "$scratch")"
       pu stack select "$STACK" --create --non-interactive
       pu preview --stack "$STACK" --non-interactive
-      unset PULUMI_BACKEND_URL
+      SCRATCH_STATE=""
       rm -rf "$scratch"
     fi
     echo
@@ -487,7 +532,9 @@ EOF
     confirm "$PROJECT" "Deploy?"
 
     log "infrastructure (pulumi up)"
-    if ! gcq storage buckets describe "$STATE_BUCKET" --format 'value(name)' >/dev/null; then
+    found=0; state_bucket_exists || found=$?
+    [ "$found" -le 1 ] || cannot_tell "the Pulumi state bucket $STATE_BUCKET"
+    if [ "$found" -eq 1 ]; then
       log "creating the Pulumi state bucket $STATE_BUCKET (private, versioned)"
       gc storage buckets create "$STATE_BUCKET" --project "$PROJECT" --location "$REGION" \
         --uniform-bucket-level-access --public-access-prevention
@@ -506,7 +553,9 @@ EOF
   rollout)
     require_project
     check_all rollout || die "rollout: fix the problems above first. Nothing was changed."
-    cluster_exists || die "there is no cluster $CLUSTER: scripts/deploy_gke.sh deploy creates it"
+    found=0; cluster_exists || found=$?
+    [ "$found" -ne 1 ] || die "there is no cluster $CLUSTER: scripts/deploy_gke.sh deploy creates it"
+    [ "$found" -eq 0 ] || cannot_tell "the cluster $CLUSTER"
     credentials
     build_images
     apply_manifests
@@ -644,6 +693,12 @@ EOF
 
   destroy)
     require_project
+    found=0; state_bucket_exists || found=$?
+    [ "$found" -le 1 ] || cannot_tell "the Pulumi state bucket $STATE_BUCKET"
+    if [ "$found" -eq 1 ]; then
+      echo "There is no Pulumi state ($STATE_BUCKET): this script has deployed nothing here, so there is nothing to delete."
+      exit 0
+    fi
     cat <<EOF
 About to delete, in project $PROJECT (Pulumi stack $STACK, state in $STATE_BUCKET):
   - the namespace $NS of cluster $CLUSTER: the app's pods and its load balancer (the public address);
@@ -654,13 +709,33 @@ state bucket, and the APIs that were enabled.
 EOF
     confirm "destroy-$CLUSTER" "Delete all of that?"
     for tool in pulumi uv; do have "$tool" || die "$tool is not installed"; done
-    if cluster_exists; then
-      credentials
-      # first the namespace: its Service owns the load balancer, which must go before the cluster does
-      kubectl --context "$CONTEXT" delete namespace "$NS" --ignore-not-found --timeout 10m
-    fi
+    found=0; cluster_exists || found=$?
+    case "$found" in
+      0) credentials
+         # first the namespace: its Service owns the load balancer, which must go before the cluster does
+         kubectl --context "$CONTEXT" delete namespace "$NS" --ignore-not-found --timeout 10m ;;
+      1) log "there is no cluster $CLUSTER: nothing to delete inside it" ;;
+      # not "no cluster": deleting the cluster without its namespace first would leave the load balancer,
+      # and its hourly charge, behind
+      *) cannot_tell "the cluster $CLUSTER" ;;
+    esac
     pu stack select "$STACK" --non-interactive
     pu destroy --stack "$STACK" --non-interactive --yes
+    # The one thing that would go on costing money if a step above went wrong: the load balancer's rule and
+    # its address. Looked for, never deleted here.
+    left=""
+    ask left compute forwarding-rules list --project "$PROJECT" --filter "description~'$NS/frontend'" \
+      --format 'value(name,region.basename())' || echo "note  the load balancer rules of the project could not be listed: look at the console (Network services > Load balancing)"
+    if [ -n "$left" ]; then
+      cat >&2 <<EOF
+
+WARNING: the cluster is gone, but a load balancer rule of the app is still there and still costs money:
+$left
+Delete it (and check Network services > Load balancing in the console):
+  gcloud compute forwarding-rules delete <name> --region <region> --project $PROJECT
+EOF
+      exit 1
+    fi
     cat <<EOF
 
 Deleted. Left in place, to remove by hand when the course is over:

@@ -206,6 +206,36 @@ def test_plan_stops_at_a_failed_check(cloud):
     assert run.code == 1 and not run.by("pulumi")
 
 
+def test_plan_previews_a_first_deployment_when_the_bucket_is_there_but_the_stack_is_not(cloud):
+    (cloud.dir / "state-bucket").touch()
+    run = cloud.run("plan")
+    assert run.code == 0, run.out
+    previews = run.ran("pulumi [", " preview ")
+    assert len(previews) == 1 and previews[0].startswith("pulumi [file://") and changes(run) == []
+
+
+def test_plan_does_not_take_a_state_it_cannot_read_for_a_first_deployment(cloud):
+    """`plan` previews against a throw-away state only when Google says the bucket is not there, or Pulumi says
+    the stack is not in it. Every other failure used to look the same, and gave the preview of a first
+    deployment for a cluster that exists."""
+    cloud.cluster()
+    run = cloud.run("plan", STUB_STACK_ERROR="getting secrets manager: incorrect passphrase")
+    assert run.code == 1, run.out
+    assert "incorrect passphrase" in run.out and "cannot be opened" in run.out
+    assert not run.ran("pulumi [", " preview ") and "no Pulumi state yet" not in run.out
+    run = cloud.run("plan", STUB_NO_ANSWER="bucket")
+    assert run.code == 1 and not run.by("pulumi")
+    assert "cannot tell whether the Pulumi state bucket" in run.out
+
+
+def test_check_fails_when_it_cannot_tell_whether_the_cluster_exists(cloud):
+    apis = " ".join(f"{name}.googleapis.com" for name in
+                    ("artifactregistry", "compute", "iam", "serviceusage", "storage", "cloudbuild", "container"))
+    run = cloud.cluster().run("check", STUB_APIS=apis, STUB_NO_ANSWER="cluster")
+    assert run.code == 1 and "FAIL  cannot tell whether the cluster fomo exists" in run.out
+    assert cloud.run("check", STUB_APIS=apis).code == 0          # and with an answer it passes
+
+
 # ---- deploy ------------------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("confirmation", [{}, {"FOMO_CONFIRM": "yes"}, {"FOMO_CONFIRM": "fomo"}])
@@ -277,6 +307,17 @@ def test_a_redeployment_never_touches_the_model_setting_and_asks_a_real_model_no
     assert "FOMO_LLM=vertex: a real model answers, so this script asked nothing" in run.out
 
 
+def test_the_state_is_in_the_projects_bucket_whatever_the_callers_shell_exports(cloud):
+    """With a PULUMI_BACKEND_URL of one's own exported, `deploy` recorded the cluster in that backend while it
+    said the state was in the project's bucket: the team, and a later `destroy`, would not have found it."""
+    run = cloud.run("deploy", FOMO_CONFIRM=PROJECT, PULUMI_BACKEND_URL="s3://someone-elses-state",
+                    PULUMI_CONFIG_PASSPHRASE="not-this-stacks", PULUMI_CONFIG_PASSPHRASE_FILE="/nonexistent/passphrase")
+    assert run.code == 0, run.out
+    pulumi = run.by("pulumi")
+    assert len(pulumi) >= 2 and all(c.startswith("pulumi [gs://ac215-508704-pulumi-state] ") for c in pulumi), pulumi
+    assert not [c for c in pulumi if "(with a passphrase)" in c]      # the stack's passphrase is the empty one
+
+
 def test_deploy_stops_before_any_change_when_the_check_fails(cloud):
     run = cloud.run("deploy", FOMO_CONFIRM=PROJECT, STUB_NO_INDEX="1")
     assert run.code == 1 and "Nothing was created or changed." in run.out and changes(run) == []
@@ -309,6 +350,17 @@ def test_rollout_builds_applies_and_verifies_without_touching_the_infrastructure
 def test_rollout_needs_a_cluster(cloud):
     run = cloud.run("rollout")
     assert run.code == 1 and "there is no cluster fomo" in run.out and changes(run) == []
+
+
+@pytest.mark.parametrize("command", ["rollout", "destroy"])
+def test_no_answer_about_the_cluster_is_not_taken_for_no_cluster(cloud, command):
+    """A login that ran out or a lost connection is not "there is no cluster". `destroy` went straight to
+    `pulumi destroy` then: the cluster deleted without its namespace, the load balancer left behind."""
+    run = cloud.cluster().run(command, STUB_NO_ANSWER="cluster", FOMO_CONFIRM="destroy-fomo")
+    assert run.code == 1, run.out
+    assert "cannot tell whether the cluster fomo exists" in run.out
+    assert "refreshing your current auth tokens" in run.out          # Google's own words are shown
+    assert changes(run) == [] and not run.ran("pulumi [", " destroy ")
 
 
 def test_a_rollout_that_does_not_finish_is_undone_and_fails(cloud):
@@ -467,6 +519,31 @@ def test_destroy_removes_the_app_then_the_infrastructure_and_nothing_that_existe
                   "run services delete", "run services update", "projects delete", "services disable", "ai "):
         assert not run.ran("gcloud", never), never
     assert "Not touched: the bucket and its data, the images, the Cloud Run services" in run.out
+
+
+def test_destroy_without_a_cluster_still_removes_the_rest_of_the_infrastructure(cloud):
+    cloud.cluster()
+    (cloud.dir / "cluster").unlink()                 # for example after a `pulumi up` that failed half-way
+    run = cloud.run("destroy", FOMO_CONFIRM="destroy-fomo")
+    assert run.code == 0, run.out
+    assert "there is no cluster fomo: nothing to delete inside it" in run.out
+    assert not run.by("kubectl") and run.ran("pulumi [gs://ac215-508704-pulumi-state]", " destroy ")
+    # the answer Google gives while the Kubernetes Engine API is off means the same: no cluster
+    assert cloud.run("destroy", FOMO_CONFIRM="destroy-fomo", STUB_NO_ANSWER="api-off").code == 0
+
+
+def test_destroy_where_nothing_was_deployed_says_so_and_asks_nothing(cloud):
+    run = cloud.run("destroy")
+    assert run.code == 0, run.out
+    assert "there is nothing to delete" in run.out and changes(run) == [] and not run.by("pulumi")
+
+
+def test_destroy_reports_a_load_balancer_rule_that_outlived_the_cluster(cloud):
+    run = cloud.cluster().run("destroy", FOMO_CONFIRM="destroy-fomo", STUB_LEFT_RULES="a1b2c3d4 us-east1")
+    assert run.code == 1, run.out
+    assert run.ran("compute forwarding-rules list", "fomo/frontend")
+    assert "WARNING" in run.out and "a1b2c3d4 us-east1" in run.out and "still costs money" in run.out
+    assert not run.ran("forwarding-rules delete")                # shown, not deleted
 
 
 def test_destroy_gke_sh_is_the_same_command(cloud):

@@ -54,10 +54,17 @@ case "$all" in
     echo '{"archive_bytes": 715906405, "chunks": 139307}' ;;
   *" storage ls -l "*) echo " ${STUB_INDEX_BYTES-715906405}  2026-11-21T20:59:35Z  gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz" ;;
   *" storage ls "*) echo "${@: -1}" ;;
-  *" storage buckets describe "*) [ -f "$STUB_DIR/state-bucket" ] && echo state || missing bucket ;;
+  *" storage buckets describe "*)
+    # the three answers the script must tell apart: there, not there (Google's own wording), and no answer
+    [ "${STUB_NO_ANSWER:-}" = bucket ] && { echo "ERROR: (gcloud.storage.buckets.describe) There was a problem refreshing your current auth tokens" >&2; exit 1; }
+    [ -f "$STUB_DIR/state-bucket" ] && echo state || { echo "ERROR: (gcloud.storage.buckets.describe) gs://ac215-508704-pulumi-state not found: 404." >&2; exit 1; } ;;
   *" storage buckets create "*) touch "$STUB_DIR/state-bucket" ;;
   *" compute regions list "*) printf 'CPUS\t%s\t0\nE2_CPUS\t24\t0\nSSD_TOTAL_GB\t500\t80\n' "${STUB_CPUS-200}" ;;
-  *" container clusters describe "*) [ -f "$STUB_DIR/cluster" ] && echo RUNNING || missing cluster ;;
+  *" compute forwarding-rules list "*) [ -n "${STUB_LEFT_RULES:-}" ] && echo "$STUB_LEFT_RULES" ;;
+  *" container clusters describe "*)
+    [ "${STUB_NO_ANSWER:-}" = cluster ] && { echo "ERROR: (gcloud.container.clusters.describe) There was a problem refreshing your current auth tokens" >&2; exit 1; }
+    [ "${STUB_NO_ANSWER:-}" = api-off ] && { echo "ERROR: (gcloud.container.clusters.describe) ResponseError: code=403, message=Kubernetes Engine API has not been used in project ac215-508704 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/container.googleapis.com/overview then retry." >&2; exit 1; }
+    [ -f "$STUB_DIR/cluster" ] && echo RUNNING || { echo "ERROR: (gcloud.container.clusters.describe) ResponseError: code=404, message=Not found: projects/ac215-508704/locations/us-east1/clusters/fomo." >&2; exit 1; } ;;
 esac
 exit 0
 '''
@@ -125,10 +132,13 @@ exit 0
 '''
 
 PULUMI = r'''#!/usr/bin/env bash
-echo "pulumi [${PULUMI_BACKEND_URL:-}] $*" >> "$STUB_LOG"
+echo "pulumi [${PULUMI_BACKEND_URL:-}]${PULUMI_CONFIG_PASSPHRASE:+ (with a passphrase)} $*" >> "$STUB_LOG"
 case " $* " in
   *" stack select "*"--create"*) ;;
-  *" stack select "*) [ -f "$STUB_DIR/stack" ] || { echo "error: no stack named 'gke' found" >&2; exit 1; } ;;
+  *" stack select "*)
+    [ -n "${STUB_STACK_ERROR:-}" ] && { echo "error: $STUB_STACK_ERROR" >&2; exit 1; }
+    [ -f "$STUB_DIR/stack" ] || { echo "error: no stack named 'gke' found" >&2; exit 1; } ;;
+  *" destroy "*) rm -f "$STUB_DIR/cluster" ;;
   *" up "*) touch "$STUB_DIR/cluster" "$STUB_DIR/stack" ;;
   *" preview "*) echo "    + 21 to create" ;;
 esac
