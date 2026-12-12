@@ -131,7 +131,7 @@ require_project() {
     exit 2
   fi
   local active
-  active="$(gcloud config get-value project 2>/dev/null || true)"
+  active="$(gcloud config get-value project 2>/dev/null | tr -d '\r' || true)"   # (CR: gcloud on Windows, also from WSL)
   if [ "$active" != "$PROJECT" ]; then
     echo "gcloud is set to project '${active:-none}', but this deployment is for $PROJECT ($STACK_FILE)." >&2
     echo "Nothing was done. If $PROJECT is what you mean: gcloud config set project $PROJECT" >&2
@@ -297,7 +297,7 @@ check_all() {   # check_all infra|rollout: `rollout` leaves out what only the in
 
   echo "== what exists already"
   if printf '%s\n' "${list:-}" | grep -qx "container.googleapis.com" && cluster_exists; then
-    ok "cluster $CLUSTER exists (status: $(cat "$OUT")); which model answers on it: scripts/deploy_gke.sh llm"
+    ok "cluster $CLUSTER exists (status: $(tr -d '\r' < "$OUT")); which model answers on it: scripts/deploy_gke.sh llm"
   else
     note "there is no cluster $CLUSTER yet: \`deploy\` creates it (about 10 minutes; it costs money while it exists)"
   fi
