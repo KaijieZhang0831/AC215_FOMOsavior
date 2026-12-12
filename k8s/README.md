@@ -44,7 +44,7 @@ Commands, prerequisites, cost and clean-up for GKE: [`docs/deployment.md`](../do
 
 | Path | What it holds |
 |---|---|
-| [`base/`](base/) | what is the same everywhere: the three Deployments and Services, their probes and resources, the nginx configuration of the frontend, two network policies, the settings every cluster shares |
+| [`base/`](base/) | what is the same everywhere: the three Deployments and Services, their probes and resources, the nginx configuration of the frontend, two network policies, two disruption budgets, the settings every cluster shares |
 | [`overlays/local/`](overlays/local/) | a kind cluster on your machine: synthetic data, sample index, `FOMO_LLM=fake` as a file, NodePort |
 | [`overlays/gke/`](overlays/gke/) | GKE: data and index from the project's bucket, Workload Identity, images from Artifact Registry, a load balancer |
 
@@ -68,6 +68,11 @@ prints what would be applied.
 - **`agent-api` has one replica.** Conversation memory and the request limits live in its process. A second
   replica would split conversations and double the limits. The scaling demonstration therefore changes the
   frontend, which is stateless.
+- **An eviction cannot take the only pod of `agent-api` or of `rag-api`.** A rolling update starts the new
+  pod before the old one stops. An eviction (the cluster autoscaler emptying a node, a drain) deletes first.
+  Each of the two therefore has a PodDisruptionBudget of at least one available pod
+  ([`base/disruption-budgets.yaml`](base/disruption-budgets.yaml)), which leaves none to evict. The frontend
+  has two pods and no budget: one may go while the other serves.
 - **A pod counts as started only with its data.** The start-up probes ask the service itself: `agent-api`
   must report that its database exists, `rag-api` that its index holds chunks. Until then the old pod keeps
   serving (`maxUnavailable: 0`), so a rollout with a wrong setting stops instead of replacing a working app.
@@ -154,9 +159,15 @@ The load never goes to `/api/ask`, so it makes no model call even when a real mo
   is a condition for switching the real model on, not something to add afterwards.
 - **Scaling is manual.** There is no HorizontalPodAutoscaler. A rollout (by hand or by the deploy workflow)
   applies the manifest again and so puts the frontend back to two replicas.
-- **Autopilot moves pods.** When it removes a node it no longer needs, the pods on it start again elsewhere
-  (seen twice on 2026-12-12 for a frontend pod, with the other one serving). `agent-api` and `rag-api` have
-  one pod each and no PodDisruptionBudget: moved, they are away for the minutes their data takes to load.
+- **Autopilot moves pods.** When the cluster autoscaler removes a node, the pods on it are deleted and start
+  again on another node. On 2026-12-12 it did that seven times to a frontend pod, with the other one serving,
+  and three times to `agent-api`, all three in the half hour after one rollout
+  ([`docs/deployment.md`](../docs/deployment.md#10-what-was-tested-where) has the times, and what of it was
+  measured and what is inferred). `agent-api` and `rag-api` have a disruption budget since
+  ([Decisions](#decisions)). On a local cluster an eviction of either pod is refused with it; whether the
+  autoscaler on GKE leaves the two alone had not been observed yet when this was written. A budget does not
+  help when a node fails, and GKE's documentation says a node upgrade waits for a budget for up to an hour and
+  then goes on.
 - **`rag-api` has one replica**, each replica holds the whole index in memory (about 4 GiB on GKE), and it
   downloads the index again whenever its pod starts.
 - **The moment after a pod is ready.** A Service sends to a new pod a moment after the pod is reported ready

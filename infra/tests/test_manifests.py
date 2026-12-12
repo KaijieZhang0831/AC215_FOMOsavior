@@ -69,7 +69,8 @@ def test_the_app_is_three_deployments_with_their_services_in_one_namespace(overl
         if doc["kind"] != "Namespace":
             assert doc["metadata"]["namespace"] == "fomo", doc["metadata"]["name"]
     # nothing that would need more than this: no database, no queue, no GPU, no volume to manage
-    allowed = {"Namespace", "ServiceAccount", "ConfigMap", "Service", "Deployment", "NetworkPolicy"}
+    allowed = {"Namespace", "ServiceAccount", "ConfigMap", "Service", "Deployment", "NetworkPolicy",
+               "PodDisruptionBudget"}
     assert {d["kind"] for d in render(overlay)} == allowed
 
 
@@ -344,6 +345,36 @@ def test_a_rollout_keeps_the_old_pod_until_the_new_one_is_ready(overlay, name):
     # and a pod that stops serves a little longer, until nothing is sent to it any more
     seconds = "30" if (overlay, name) == ("gke", "frontend") else "5"
     assert container(overlay, name)["lifecycle"]["preStop"]["exec"]["command"] == ["sleep", seconds]
+
+
+@pytest.mark.parametrize("overlay", OVERLAYS)
+def test_an_eviction_cannot_take_the_only_pod_of_agent_api_or_rag_api(overlay):
+    """A rolling update starts the new pod first. An eviction does not: a node that the autoscaler empties, or
+    that is drained, loses its pods before their replacements start. For a Deployment of one pod that is an
+    outage, and for agent-api the end of every conversation, so each of the two has a budget that leaves no
+    pod to evict (k8s/base/disruption-budgets.yaml; what was seen on GKE: docs/deployment.md, section 10)."""
+    budgets = {b["metadata"]["name"]: b for b in kind(overlay, "PodDisruptionBudget")}
+    assert set(budgets) == {"agent-api", "rag-api"}
+    for name, budget in budgets.items():
+        deployment = named(overlay, "Deployment", name)
+        assert budget["apiVersion"] == "policy/v1"
+        assert budget["spec"] == {"minAvailable": 1, "selector": {"matchLabels": {"app": name}}}
+        # it counts the pods of that Deployment: the same selector, in the same namespace
+        assert budget["spec"]["selector"] == deployment["spec"]["selector"]
+        assert budget["metadata"]["namespace"] == deployment["metadata"]["namespace"]
+        # "at least 1" protects a pod only while it is the only one: of two replicas, one could be evicted
+        assert deployment["spec"]["replicas"] == 1
+
+
+@pytest.mark.parametrize("overlay", OVERLAYS)
+def test_a_budget_selects_the_pods_of_its_own_deployment_and_no_others(overlay):
+    """A selector that matched nothing would be accepted by the cluster and protect nothing; one that also
+    matched another Deployment's pods would count them as its own, and "at least 1" would then be met by them."""
+    pods = {name: named(overlay, "Deployment", name)["spec"]["template"]["metadata"]["labels"] for name in SERVICES}
+    for budget in kind(overlay, "PodDisruptionBudget"):
+        wanted = budget["spec"]["selector"]["matchLabels"]
+        selected = [name for name, labels in pods.items() if wanted.items() <= labels.items()]
+        assert selected == [budget["metadata"]["name"]]
 
 
 def test_on_gke_a_frontend_pod_outlasts_the_load_balancers_health_check_before_it_stops():

@@ -18,6 +18,7 @@ resources:
   - agent-api.yaml
   - frontend.yaml
   - network-policy.yaml
+  - disruption-budgets.yaml
 
 # Generated ConfigMaps carry a hash of their content in their name, so a changed setting replaces the pods
 # that read it (a rolling update) instead of waiting for someone to restart them.

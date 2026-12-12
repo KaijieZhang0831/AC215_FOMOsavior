@@ -1,0 +1,33 @@
+# May something that asks first take away the only pod of one of the two Python services? No.
+#
+# agent-api and rag-api run one pod each (agent-api.yaml and rag-api.yaml say why). A rolling update is safe
+# for them: the new pod is ready before the old one stops. An eviction is not. When the cluster autoscaler
+# empties a node in order to remove it, or a node is drained, the pod is deleted first and its replacement
+# starts afterwards: questions fail until the new pod has loaded its data, and agent-api has forgotten the
+# conversations and starts its request counters again. On GKE Autopilot the autoscaler did that to agent-api
+# three times in the half hour after one rollout (docs/deployment.md, section 10).
+#
+# "At least 1 available" for a Deployment of one pod leaves no pod that may be evicted, so the eviction is
+# refused and the node stays. What a budget does not stop, because none of it is an eviction: a rolling
+# update, `kubectl delete pod`, a scale to zero (`scripts/deploy_gke.sh llm fake` still stops agent-api at
+# once) and the deletion of the namespace. Nor does it help when a node fails. For a node upgrade GKE's
+# documentation says a budget is waited for up to an hour, and then the upgrade goes on.
+#
+# The frontend has no budget on purpose: it has two pods, and one may go while the other serves.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: agent-api}     # the selector of the Deployment agent-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: rag-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: rag-api}       # the selector of the Deployment rag-api
