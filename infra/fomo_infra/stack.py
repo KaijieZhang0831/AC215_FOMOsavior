@@ -163,6 +163,11 @@ def build(s: Settings) -> Deployment:
         d.add("deployer-kubernetes", gcp.projects.IAMMember(
             "deployer-kubernetes", project=s.project, role="roles/container.developer",
             member=_member(deployer.email), opts=after_apis))
+        # Read the data bucket: before and after a rollout the workflow checks that the data version and the
+        # vector index the pods download are there (scripts/deploy_gke.sh rollout).
+        d.add("deployer-bucket", gcp.storage.BucketIAMMember(
+            "deployer-bucket", bucket=s.data_bucket, role="roles/storage.objectViewer",
+            member=_member(deployer.email)))
         d.outputs.update({
             "deployServiceAccount": deployer.email,
             "workloadIdentityProvider": provider.name,

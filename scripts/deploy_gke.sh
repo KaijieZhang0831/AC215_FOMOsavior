@@ -1,203 +1,647 @@
 #!/usr/bin/env bash
-# Deploy the app to Kubernetes: a GKE Autopilot cluster (Milestone 5). Run from the repo root.
+# Deploy the app to Kubernetes on Google Cloud (GKE Autopilot, Milestone 5). One command, run from anywhere
+# in the repo; what it deploys is infra/ (Pulumi: the cluster and its identities) and k8s/overlays/gke.
 #
-#   scripts/deploy_gke.sh setup     once per project: enable the APIs, create the cluster (about 10 minutes),
-#                                   the image repository, the two Google service accounts and the Workload
-#                                   Identity bindings that let the pods use them. Safe to run again.
-#   scripts/deploy_gke.sh deploy    build the three images with Cloud Build (tagged with the git commit), apply
-#                                   the manifests in k8s/ and wait until every pod is ready; prints the app's
-#                                   address. Run it again to redeploy after a code change.
-#                                   SKIP_BUILD=1 [TAG=<tag>] applies the manifests with images that exist.
-#                                   FOMO_LLM=openai LLM_MODEL=<name> [OPENAI_BASE_URL=...] runs agent-api on an
-#                                   OpenAI-compatible API instead of Gemini; the key is copied from Secret
-#                                   Manager (OPENAI_KEY_SECRET, default openai-api-key) into a Kubernetes secret.
-#   scripts/deploy_gke.sh url       print the app's address
-#   scripts/deploy_gke.sh status    the pods, services and the Ingress
-#   scripts/deploy_gke.sh scale N   run agent-api with N replicas and list its pods (the scaling demonstration)
-#   scripts/deploy_gke.sh load [S]  send requests to GET /health for S seconds (default 60), 20 at a time, and
-#                                   count the replies by status. Load for the scaling demonstration; it never
-#                                   calls /ask, so it makes no model call.
-#   scripts/deploy_gke.sh restart   start new agent-api and rag-api pods: they download the newest data
-#   scripts/deploy_gke.sh render    print the manifests as `deploy` would apply them (needs no cluster)
-#   scripts/deploy_gke.sh delete    delete the cluster and its load balancer, which ends their cost
+#   scripts/deploy_gke.sh check        READ-ONLY. Is everything a deployment needs in place: tools, login, the
+#                                      right project, billing, APIs, the image repository, and the data and
+#                                      the vector index the pods download? Creates and changes nothing.
+#   scripts/deploy_gke.sh plan         READ-ONLY. `check`, then what `deploy` would do: the infrastructure
+#                                      (pulumi preview), the images to build, the Kubernetes objects.
+#   scripts/deploy_gke.sh deploy       `check`, then everything in order: infrastructure, images (tagged with
+#                                      the git commit), manifests, wait for every pod, verify, print the
+#                                      address. Asks for the project id first: IT CREATES RESOURCES THAT COST
+#                                      MONEY. Run it again after a change; it creates nothing twice.
+#   scripts/deploy_gke.sh rollout      the part of `deploy` after the infrastructure: images, manifests, wait,
+#                                      verify; a rollout that fails is undone. What the deploy workflow runs.
+#   scripts/deploy_gke.sh verify       the checks a deployment ends with. Asks one question only while the
+#                                      cluster runs the fake LLM; with a real model it asks nothing.
+#   scripts/deploy_gke.sh llm          which model answers on the cluster (new clusters: the offline fake LLM)
+#   scripts/deploy_gke.sh llm fake     back to the fake LLM at once: the switch that stops every model call
+#   scripts/deploy_gke.sh llm vertex   Gemini on Vertex AI. Only for the team's model owner, only after the
+#                                      agent's identity was given access (infra/Pulumi.gke.yaml), and it asks.
+#   scripts/deploy_gke.sh status       deployments, pods, services, the model setting and the address
+#   scripts/deploy_gke.sh url          the app's address
+#   scripts/deploy_gke.sh scale N      run the frontend with N replicas and list its pods
+#   scripts/deploy_gke.sh scale-demo   the scaling demonstration: N -> N+2 -> N frontend replicas while
+#                                      requests to GET /healthz keep running (never /api/ask: no model call)
+#   scripts/deploy_gke.sh restart      new agent-api and rag-api pods: they download the newest data
+#   scripts/deploy_gke.sh render       print the manifests as `deploy` applies them (needs no cluster)
+#   scripts/deploy_gke.sh destroy      delete the app from the cluster and the infrastructure `deploy` created
+#                                      (scripts/destroy_gke.sh is the same). Asks first. The bucket, the
+#                                      images and the Cloud Run services of Milestone 4 are never touched.
 #
-# What runs where: k8s/README.md. The pods have no data mounts: agent-api downloads the newest published
-# data version and rag-api the newest vector index from the bucket at start-up, as on Cloud Run. Credentials:
-# Workload Identity, no key files. Needs gcloud (logged in) and kubectl.
+# Safe by construction (details: docs/deployment.md):
+#   - no arguments, check, plan, render, status, url and verify create nothing;
+#   - the project is the one in infra/Pulumi.gke.yaml: if gcloud is set to another one, or GCP_PROJECT names
+#     another one, the script stops before its first request;
+#   - a new cluster runs FOMO_LLM=fake. Neither `deploy` nor `rollout` nor a merge to main changes that
+#     setting once it exists; `llm` is the only command that does;
+#   - a reply from Google that names a policy or a suspension stops the script at once. Nothing is retried.
+#
+# Needs gcloud (logged in: `gcloud auth login` and, for plan/deploy/destroy, `gcloud auth application-default
+# login`), its gke-gcloud-auth-plugin, kubectl, git and curl; plan, deploy and destroy also need pulumi and uv.
+# Settings in the environment: TAG (image tag, default the git commit), BUILD=cloudbuild|docker (where the
+# images are built; default cloudbuild), ALLOW_DIRTY=1 (deploy with uncommitted changes), FOMO_CONFIRM
+# (the word a command asks for, where there is no terminal).
 set -euo pipefail
+cd "$(dirname "$0")/.."
+. scripts/k8s_checks.sh
+export CLOUDSDK_CORE_DISABLE_PROMPTS=1      # gcloud never asks (for example to enable an API): it fails instead
 
-PROJECT="${GCP_PROJECT:-$(gcloud config get-value project 2>/dev/null || true)}"
-REGION="${REGION:-us-east1}"
-REPO="${AR_REPO:-fomo}"
-BUCKET="${FOMO_BUCKET:-gs://fomosavior-dvc-508704}"
-CLUSTER="${GKE_CLUSTER:-fomo}"
-NS=fomo
-MODEL="${LLM_MODEL:-gemini-3.8-flash}"
-LLM="${FOMO_LLM:-vertex}"                        # vertex (default) or openai; see src/agent/agent/llm.py
-OPENAI_SECRET="${OPENAI_KEY_SECRET:-openai-api-key}"
-AGENT_SA="fomo-agent-api@$PROJECT.iam.gserviceaccount.com"
-RAG_SA="fomo-rag-api@$PROJECT.iam.gserviceaccount.com"
-TAG="${TAG:-$(git rev-parse --short HEAD)}"
+# ---- the deployment's names: infra/Pulumi.gke.yaml is the one place they are set --------------------------
+STACK=gke
+STACK_FILE=infra/Pulumi.$STACK.yaml
+OVERLAY=k8s/overlays/gke
+setting() { sed -n "s/^  $1: *\"\{0,1\}\([^\"# ]*\)\"\{0,1\}.*/\1/p" "$STACK_FILE" | head -n 1; }
+PROJECT="$(setting gcp:project)"
+REGION="$(setting gcp:region)"
+CLUSTER="$(setting fomosavior-gke:cluster)"
+NS="$(setting fomosavior-gke:namespace)"
+REPO="$(setting fomosavior-gke:imageRepository)"
+VERTEX_ACCESS="$(setting fomosavior-gke:vertexAccess)"
 IMAGES="$REGION-docker.pkg.dev/$PROJECT/$REPO"
-MANIFESTS="namespace config rag-api agent-api frontend ingress"   # k8s/<name>.yaml, in the order they are applied
+CONTEXT="gke_${PROJECT}_${REGION}_${CLUSTER}"
+STATE_BUCKET="gs://$PROJECT-pulumi-state"
+AGENT_SA="fomo-gke-agent@$PROJECT.iam.gserviceaccount.com"
+DATA_PREFIX="$(sed -n 's/^FOMO_DATA_BUCKET=//p' "$OVERLAY/agent-api.env")"     # gs://<bucket>/serving
+INDEX_URI="$(sed -n 's/^FOMO_RAG_INDEX_URI=//p' "$OVERLAY/rag-api.env")"       # gs://<bucket>/rag/<archive>
+BUILD="${BUILD:-cloudbuild}"
+TAG="${TAG:-$(git rev-parse --short HEAD 2>/dev/null || true)}"
+
 log() { echo "$(date -u '+%Y-%m-%d %H:%M:%S') $*"; }
-k() { kubectl --namespace "$NS" "$@"; }
-credentials() { gcloud container clusters get-credentials "$CLUSTER" --region "$REGION" --project "$PROJECT" >/dev/null; }
-address() { k get ingress fomo -o jsonpath='{.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true; }
+die() { echo "$*" >&2; exit 1; }
+k() { kubectl --context "$CONTEXT" --namespace "$NS" "$@"; }
+have() { command -v "$1" >/dev/null 2>&1; }
 
-[ -n "$PROJECT" ] || { echo "set GCP_PROJECT or run: gcloud config set project <id>"; exit 1; }
+for value in "$PROJECT" "$REGION" "$CLUSTER" "$NS" "$REPO" "$DATA_PREFIX" "$INDEX_URI"; do
+  [ -n "$value" ] || die "a setting is missing in $STACK_FILE or $OVERLAY/*.env: nothing was done"
+done
 
-# the manifests with their __PLACEHOLDERS__ filled in. INDEX_URI must be set.
-render() {
-  for name in $MANIFESTS; do
-    echo "---"
-    cat "k8s/$name.yaml"
-  done | sed -e "s|__PROJECT_ID__|$PROJECT|g" -e "s|__IMAGE_REPO__|$IMAGES|g" -e "s|__IMAGE_TAG__|$TAG|g" \
-             -e "s|__DATA_BUCKET__|$BUCKET/serving|g" -e "s|__RAG_INDEX_URI__|$INDEX_URI|g" \
-             -e "s|__LLM_PROVIDER__|$LLM|g" -e "s|__LLM_MODEL_NAME__|$MODEL|g" \
-             -e "s|__OPENAI_URL__|${OPENAI_BASE_URL:-}|g"
+# ---- gcloud, with one rule: a refusal that names a policy or a suspension ends the script ------------------
+ERR="$(mktemp)"; OUT="$(mktemp)"
+trap 'rm -f "$ERR" "$OUT"' EXIT
+policy_stop() {
+  grep -q -i -E 'CONSUMER_SUSPENDED|has been suspended|terms of use|policy violation|violat(es|ion of) ' "$ERR" || return 0
+  cat "$ERR" >&2
+  cat >&2 <<EOF
+
+STOP: Google refused this request for a policy reason (the message above).
+Nothing is retried and nothing else is tried. Do not switch project, account, region, provider or
+credentials to get around it: tell the team, and wait for Google's answer (docs/deployment.md).
+EOF
+  exit 3
+}
+gc() {      # gcloud; its error text is shown when it fails
+  local code=0
+  gcloud "$@" 2> "$ERR" || code=$?
+  policy_stop
+  [ "$code" -eq 0 ] || cat "$ERR" >&2
+  return "$code"
+}
+gcq() {     # gcloud for a question whose answer may be "no": an ordinary failure is quiet
+  local code=0
+  gcloud "$@" 2> "$ERR" || code=$?
+  policy_stop
+  return "$code"
+}
+gcs() {     # gcloud for a long step: its output is shown while it runs
+  local code=0
+  gcloud "$@" 2>&1 | tee "$ERR" || code=$?
+  policy_stop
+  return "$code"
+}
+ask() {     # ask VARIABLE gcloud-arguments...: the command's output in VARIABLE; fails when the command fails
+  local __name="$1" __code=0; shift
+  gcq "$@" > "$OUT" || __code=$?
+  printf -v "$__name" '%s' "$(cat "$OUT")"
+  return "$__code"
 }
 
-# archive names end in a UTC timestamp, so the last one in sorted order is the newest (as in deploy_rag.sh)
-newest_index() {
-  gcloud storage ls "$BUCKET/rag/vector_db_*.tar.gz" --project "$PROJECT" 2>/dev/null | sort | tail -n 1
+# ---- the right project, or nothing -----------------------------------------------------------------------
+require_project() {
+  have gcloud || die "gcloud is not installed: https://cloud.google.com/sdk/docs/install"
+  if [ -n "${GCP_PROJECT:-}" ] && [ "$GCP_PROJECT" != "$PROJECT" ]; then
+    echo "GCP_PROJECT is $GCP_PROJECT, but this deployment is for $PROJECT ($STACK_FILE)." >&2
+    echo "Nothing was done. To deploy somewhere else, change $STACK_FILE and $OVERLAY in a reviewed commit." >&2
+    exit 2
+  fi
+  local active
+  active="$(gcloud config get-value project 2>/dev/null || true)"
+  if [ "$active" != "$PROJECT" ]; then
+    echo "gcloud is set to project '${active:-none}', but this deployment is for $PROJECT ($STACK_FILE)." >&2
+    echo "Nothing was done. If $PROJECT is what you mean: gcloud config set project $PROJECT" >&2
+    exit 2
+  fi
 }
 
-ensure_sa() {   # name, display name
-  gcloud iam service-accounts describe "$1@$PROJECT.iam.gserviceaccount.com" --project "$PROJECT" >/dev/null 2>&1 ||
-    gcloud iam service-accounts create "$1" --display-name "$2" --project "$PROJECT"
+confirm() {   # confirm WORD QUESTION: goes on only when WORD is typed (or FOMO_CONFIRM holds it)
+  local word="$1" answer=""
+  [ "${FOMO_CONFIRM:-}" = "$word" ] && return 0
+  if [ -t 0 ]; then
+    read -r -p "$2 Type $word to go on: " answer
+    [ "$answer" = "$word" ] && return 0
+  fi
+  echo "Not confirmed: nothing was changed. (Without a terminal, set FOMO_CONFIRM=$word.)" >&2
+  exit 1
 }
 
-case "${1:-}" in
-  setup)
-    gcloud services enable container.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com \
-      aiplatform.googleapis.com logging.googleapis.com secretmanager.googleapis.com --project "$PROJECT"
-    gcloud artifacts repositories describe "$REPO" --location "$REGION" --project "$PROJECT" >/dev/null 2>&1 ||
-      gcloud artifacts repositories create "$REPO" --repository-format docker --location "$REGION" --project "$PROJECT"
+# ---- pulumi: the program in infra/, state in the project's bucket, no secrets ------------------------------
+pu() {
+  ( cd infra && PULUMI_BACKEND_URL="${PULUMI_BACKEND_URL:-$STATE_BUCKET}" PULUMI_CONFIG_PASSPHRASE="${PULUMI_CONFIG_PASSPHRASE-}" \
+      PULUMI_SKIP_UPDATE_CHECK=1 pulumi "$@" )
+}
+have_adc() {   # Application Default Credentials, which Pulumi's Google provider signs in with
+  local f
+  for f in "${GOOGLE_APPLICATION_CREDENTIALS:-}" "${CLOUDSDK_CONFIG:-$HOME/.config/gcloud}/application_default_credentials.json" \
+           "${APPDATA:-/nonexistent}/gcloud/application_default_credentials.json"; do
+    [ -n "$f" ] && [ -f "$f" ] && return 0
+  done
+  return 1
+}
 
-    # the same Google service accounts as on Cloud Run (deploy_cloudrun.sh, deploy_rag.sh)
-    ensure_sa fomo-agent-api "FOMOsavior agent-api"
-    ensure_sa fomo-rag-api "FOMOsavior retrieval service"
-    gcloud projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$AGENT_SA" --role roles/aiplatform.user --condition None >/dev/null
-    for sa in "$AGENT_SA" "$RAG_SA"; do
-      gcloud storage buckets add-iam-policy-binding "$BUCKET" --member "serviceAccount:$sa" --role roles/storage.objectViewer >/dev/null
+# ---- kubernetes --------------------------------------------------------------------------------------------
+cluster_exists() { gcq container clusters describe "$CLUSTER" --region "$REGION" --project "$PROJECT" --format 'value(status)' > "$OUT"; }
+credentials() {
+  have gke-gcloud-auth-plugin || die "gke-gcloud-auth-plugin is not installed: gcloud components install gke-gcloud-auth-plugin"
+  gc container clusters get-credentials "$CLUSTER" --region "$REGION" --project "$PROJECT" >/dev/null
+}
+render() {   # the manifests of k8s/overlays/gke with the image tag in place of GIT_SHA
+  [ -n "$TAG" ] || die "no image tag: set TAG, or run inside the git checkout"
+  kubectl kustomize "$OVERLAY" | sed "s|:GIT_SHA\$|:$TAG|"
+}
+llm_mode() { k get configmap agent-llm -o 'jsonpath={.data.FOMO_LLM}' 2>/dev/null || true; }
+address() { k get service frontend -o 'jsonpath={.status.loadBalancer.ingress[0].ip}' 2>/dev/null || true; }
+need_address() {
+  IP="$(address)"
+  [ -n "$IP" ] || die "the frontend Service has no address (yet): scripts/deploy_gke.sh status"
+  BASE="http://$IP"
+}
+
+# ---- check: read-only ------------------------------------------------------------------------------------
+PROBLEMS=0
+ok() { echo "ok    $*"; }
+bad() { echo "FAIL  $*"; PROBLEMS=$((PROBLEMS + 1)); }
+note() { echo "note  $*"; }
+
+check_all() {   # check_all infra|rollout: `rollout` leaves out what only the infrastructure step needs
+  local scope="$1" tool value list missing api
+  echo "== tools"
+  for tool in gcloud kubectl git curl; do
+    if have "$tool"; then ok "$tool"; else bad "$tool is not installed"; fi
+  done
+  if have gke-gcloud-auth-plugin; then ok "gke-gcloud-auth-plugin"
+  else bad "gke-gcloud-auth-plugin is not installed (kubectl needs it for GKE): gcloud components install gke-gcloud-auth-plugin"; fi
+  if [ "$scope" = infra ]; then
+    for tool in pulumi uv; do
+      if have "$tool"; then ok "$tool"; else bad "$tool is not installed (the infrastructure step needs it)"; fi
     done
+    if have_adc; then ok "Application Default Credentials are present (Pulumi signs in with them)"
+    else bad "no Application Default Credentials: gcloud auth application-default login"; fi
+  fi
+  if [ "$BUILD" = docker ]; then
+    if have docker; then ok "docker (BUILD=docker)"; else bad "docker is not installed (BUILD=docker)"; fi
+  fi
 
-    if ! gcloud container clusters describe "$CLUSTER" --region "$REGION" --project "$PROJECT" >/dev/null 2>&1; then
-      log "creating the Autopilot cluster $CLUSTER in $REGION (about 10 minutes)"
-      gcloud container clusters create-auto "$CLUSTER" --region "$REGION" --project "$PROJECT"
+  echo "== this checkout"
+  if [ -n "$TAG" ]; then ok "images will be tagged $TAG"; else bad "no git commit to tag the images with"; fi
+  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
+    note "there are uncommitted changes: \`deploy\` refuses unless ALLOW_DIRTY=1, because the tag would not describe the images"
+  fi
+  if grep -q "$PROJECT" "$OVERLAY/kustomization.yaml" && grep -q "@$PROJECT.iam" "$OVERLAY/workload-identity.yaml"; then
+    ok "$OVERLAY names the same project as $STACK_FILE"
+  else
+    bad "$OVERLAY does not name project $PROJECT (images or service accounts): it and $STACK_FILE must agree"
+  fi
+
+  echo "== account"
+  ask value auth list --filter=status:ACTIVE --format 'value(account)' || true
+  if [ -n "$value" ]; then ok "gcloud is logged in"; else bad "gcloud is not logged in: gcloud auth login"; fi
+
+  # The rest of this block is about creating the infrastructure, which the deploy workflow's identity can
+  # neither do nor see: `rollout` goes straight to the images and the data.
+  if [ "$scope" = infra ]; then
+  echo "== project"
+  if ask value projects describe "$PROJECT" --format 'value(lifecycleState)' && [ "$value" = ACTIVE ]; then
+    ok "project $PROJECT is ACTIVE"
+  else
+    bad "project $PROJECT is not ACTIVE or cannot be read (state: ${value:-unknown})"
+  fi
+  if ask value billing projects describe "$PROJECT" --format 'value(billingEnabled)' && [ "$value" = True ]; then
+    ok "billing is enabled (credits and budget are not visible to this script: confirm them with the billing account's owner)"
+  else
+    bad "billing is not enabled for $PROJECT, or cannot be read"
+  fi
+
+  echo "== APIs"
+  if ask list services list --enabled --project "$PROJECT" --format 'value(config.name)'; then
+    missing=""
+    for api in artifactregistry compute iam serviceusage storage; do
+      printf '%s\n' "$list" | grep -qx "$api.googleapis.com" || missing="$missing $api"
+    done
+    [ "$BUILD" != cloudbuild ] || printf '%s\n' "$list" | grep -qx "cloudbuild.googleapis.com" || missing="$missing cloudbuild"
+    if [ -z "$missing" ]; then ok "the APIs the deployment builds on are enabled"
+    else bad "not enabled, and this script does not enable them:$missing"; fi
+    for api in container cloudresourcemanager iamcredentials sts; do
+      printf '%s\n' "$list" | grep -qx "$api.googleapis.com" || note "$api.googleapis.com is not enabled yet: \`deploy\` enables it (infra/)"
+    done
+  else
+    bad "the enabled APIs of $PROJECT cannot be listed"
+  fi
+  fi
+
+  echo "== images and data the pods need"
+  if gcq artifacts repositories describe "$REPO" --location "$REGION" --project "$PROJECT" >/dev/null; then
+    ok "image repository $IMAGES"
+  else
+    bad "image repository $REPO does not exist in $REGION (scripts/deploy_cloudrun.sh setup creates it)"
+  fi
+  if ask value storage cat "$DATA_PREFIX/latest.json"; then
+    version="$(printf '%s' "$value" | sed -n 's/.*"data_version": *"\([^"]*\)".*/\1/p' | head -n 1)"
+    prefix="$(printf '%s' "$value" | sed -n 's/.*"prefix": *"\([^"]*\)".*/\1/p' | head -n 1)"
+    prefix="${prefix:-$DATA_PREFIX/$version}"
+    if [ -n "$version" ] && gcq storage ls "$prefix/fomo.duckdb" >/dev/null && gcq storage ls "$prefix/docs.jsonl.gz" >/dev/null; then
+      ok "data version $version is published: fomo.duckdb and docs.jsonl.gz under $prefix"
+    else
+      bad "$DATA_PREFIX/latest.json names version '${version:-?}', but its fomo.duckdb or docs.jsonl.gz is missing"
     fi
-    credentials
+  else
+    bad "$DATA_PREFIX/latest.json cannot be read: agent-api would have no data to download"
+  fi
+  if ask value storage cat "$INDEX_URI.manifest.json"; then
+    chunks="$(printf '%s' "$value" | sed -n 's/.*"chunks": *\([0-9]*\).*/\1/p' | head -n 1)"
+    bytes="$(printf '%s' "$value" | sed -n 's/.*"archive_bytes": *\([0-9]*\).*/\1/p' | head -n 1)"
+    if ask value storage ls -l "$INDEX_URI" && printf '%s' "$value" | grep -q "^ *$bytes "; then
+      ok "vector index $(basename "$INDEX_URI"): $chunks chunks, $bytes bytes, as its manifest says"
+    else
+      bad "the archive $INDEX_URI is missing or its size is not the manifest's ($bytes bytes)"
+    fi
+  else
+    bad "$INDEX_URI.manifest.json cannot be read: rag-api would have no index to download"
+  fi
 
-    # Workload Identity: the Kubernetes service account <namespace>/<name> may act as the Google service account
-    gcloud iam service-accounts add-iam-policy-binding "$AGENT_SA" --project "$PROJECT" --role roles/iam.workloadIdentityUser \
-      --member "serviceAccount:$PROJECT.svc.id.goog[$NS/agent-api]" --condition None >/dev/null
-    gcloud iam service-accounts add-iam-policy-binding "$RAG_SA" --project "$PROJECT" --role roles/iam.workloadIdentityUser \
-      --member "serviceAccount:$PROJECT.svc.id.goog[$NS/rag-api]" --condition None >/dev/null
-    # the cluster's nodes pull the images as the project's default compute service account
-    NUMBER="$(gcloud projects describe "$PROJECT" --format 'value(projectNumber)')"
-    gcloud artifacts repositories add-iam-policy-binding "$REPO" --location "$REGION" --project "$PROJECT" \
-      --member "serviceAccount:$NUMBER-compute@developer.gserviceaccount.com" --role roles/artifactregistry.reader >/dev/null
-    log "setup done: cluster $CLUSTER, repository $IMAGES. Next: scripts/deploy_gke.sh deploy"
+  if [ "$scope" = infra ]; then
+  echo "== capacity"
+  if ask value compute regions describe "$REGION" --project "$PROJECT" --flatten 'quotas[]' \
+       --filter 'quotas.metric=CPUS' --format 'value(quotas.limit,quotas.usage)'; then
+    free="$(printf '%s' "$value" | awk '{printf "%d", $1 - $2}')"
+    if [ "${free:-0}" -ge 8 ]; then ok "CPU quota in $REGION: $free free (the cluster needs about 4 to 8)"
+    else note "CPU quota in $REGION: ${free:-?} free; the cluster needs about 4 to 8"; fi
+  else
+    note "the CPU quota of $REGION cannot be read"
+  fi
+
+  echo "== what exists already"
+  if printf '%s\n' "${list:-}" | grep -qx "container.googleapis.com" && cluster_exists; then
+    ok "cluster $CLUSTER exists (status: $(cat "$OUT")); which model answers on it: scripts/deploy_gke.sh llm"
+  else
+    note "there is no cluster $CLUSTER yet: \`deploy\` creates it (about 10 minutes; it costs money while it exists)"
+  fi
+  if gcq storage buckets describe "$STATE_BUCKET" --format 'value(name)' >/dev/null; then ok "Pulumi state bucket $STATE_BUCKET"
+  else note "there is no Pulumi state bucket yet: \`deploy\` creates $STATE_BUCKET"; fi
+  if [ "$VERTEX_ACCESS" = true ]; then
+    note "$STACK_FILE gives agent-api's identity access to Vertex AI (vertexAccess: true)"
+  else
+    ok "agent-api's identity gets no access to Vertex AI (vertexAccess: false): the cluster cannot call a model"
+  fi
+  if ask value run services list --project "$PROJECT" --format 'value(metadata.name)' && [ -n "$value" ]; then
+    public=""
+    for svc in $value; do
+      ask members run services get-iam-policy "$svc" --region "$REGION" --project "$PROJECT" --format 'value(bindings.members)' || true
+      case "$members" in *allUsers*) public="$public $svc" ;; esac
+    done
+    [ -z "$public" ] || note "Cloud Run services of Milestone 4 that anyone can still call:$public (docs/deployment.md, \"The old Cloud Run services\")"
+  fi
+  fi
+
+  echo
+  if [ "$PROBLEMS" -eq 0 ]; then
+    echo "check: nothing stands in the way. Nothing was created or changed."
+  else
+    echo "check: $PROBLEMS problem(s) above. Nothing was created or changed."
+    return 1
+  fi
+}
+
+# ---- the steps of a deployment -----------------------------------------------------------------------------
+image_exists() { gcq artifacts docker images describe "$IMAGES/$1:$TAG" --project "$PROJECT" > /dev/null; }
+
+build_images() {
+  local name
+  for name in agent rag frontend; do
+    if image_exists "$name"; then
+      log "image $name:$TAG is already in the repository: not built again"
+      continue
+    fi
+    log "building $IMAGES/$name:$TAG ($BUILD)"
+    if [ "$BUILD" = docker ]; then
+      if [ "$name" = frontend ]; then   # /api: the page calls its own address and nginx forwards (k8s/base)
+        MSYS_NO_PATHCONV=1 docker build -t "$IMAGES/$name:$TAG" --build-arg VITE_API_URL=/api "src/$name"
+      else
+        docker build -t "$IMAGES/$name:$TAG" "src/$name"
+      fi
+      docker push "$IMAGES/$name:$TAG"
+    elif [ "$name" = frontend ]; then
+      # (Git Bash on Windows would turn /api into a Windows path: the variable keeps this argument as it is)
+      MSYS2_ARG_CONV_EXCL="_IMAGE" gcs builds submit src/frontend --config src/frontend/cloudbuild.yaml --project "$PROJECT" \
+        --substitutions "_IMAGE=$IMAGES/frontend:$TAG,_VITE_API_URL=/api"
+    else
+      gcs builds submit "src/$name" --tag "$IMAGES/$name:$TAG" --project "$PROJECT"
+    fi
+  done
+}
+
+apply_manifests() {
+  kubectl --context "$CONTEXT" apply -f k8s/base/namespace.yaml
+  if k get configmap agent-llm >/dev/null 2>&1; then
+    log "which model answers: FOMO_LLM=$(llm_mode) (the cluster's setting, left as it is)"
+  else
+    k create configmap agent-llm --from-literal=FOMO_LLM=fake
+    log "which model answers: FOMO_LLM=fake (set for the new cluster; only \`scripts/deploy_gke.sh llm\` changes it)"
+  fi
+  log "applying $OVERLAY with images $TAG"
+  render | kubectl --context "$CONTEXT" apply -f -
+}
+
+wait_rollout() {   # every pod ready, or the rollouts that failed are undone and the script stops
+  local failed="" d
+  k rollout status deployment/frontend --timeout 5m || failed="$failed frontend"
+  k rollout status deployment/rag-api --timeout 20m || failed="$failed rag-api"      # downloads the index
+  k rollout status deployment/agent-api --timeout 15m || failed="$failed agent-api"  # downloads the data
+  [ -z "$failed" ] && return 0
+  echo "the rollout did not finish for:$failed" >&2
+  k get pods -o wide >&2 || true
+  for d in $failed; do
+    k logs "deployment/$d" --all-containers --tail 30 >&2 || true
+    # back to the revision that was running; the pods of that revision never stopped (maxUnavailable: 0)
+    k rollout undo "deployment/$d" >&2 || echo "($d has no earlier revision to go back to)" >&2
+  done
+  exit 1
+}
+
+verify() {
+  local mode expected running script i
+  IP=""
+  log "waiting for the load balancer's address"
+  for i in $(seq 1 60); do IP="$(address)"; [ -n "$IP" ] && break; sleep 10; done
+  [ -n "$IP" ] || die "the frontend Service has no address after 10 minutes: scripts/deploy_gke.sh status"
+  BASE="http://$IP"
+  for i in $(seq 1 30); do call GET /healthz; status_is 200 && break; sleep 10; done   # a new address needs a moment
+  check "the public entry answers (GET $BASE/healthz)" both 200 ok
+  call GET /
+  check "the frontend serves the page" both 200 '<div id="root"'
+  script="$(printf '%s' "$BODY" | sed -n 's/.*src="\(\/assets\/[^"]*\.js\)".*/\1/p' | head -n 1)"
+  call GET "${script:-/assets/missing.js}"
+  check "the page is built to call the API under /api on its own address" both 200 '"/api"'
+  mode="$(llm_mode)"
+  call GET /api/health
+  check "agent-api answers through the frontend and has its database" both 200 '"db_exists":true'
+  check "agent-api runs what the cluster is set to (FOMO_LLM=$mode)" has "\"llm\":\"$mode\""
+  check "agent-api retrieves with keyword search plus rag-api (hybrid)" has '"retriever":"hybrid"'
+  call GET /api/docs
+  check "the API's other routes have no way in from outside (GET /api/docs -> 404)" status_is 404
+  ask expected storage cat "$INDEX_URI.manifest.json" || true
+  expected="$(printf '%s' "$expected" | sed -n 's/.*"chunks": *\([0-9]*\).*/\1/p' | head -n 1)"
+  running="$(MSYS_NO_PATHCONV=1 k exec deployment/rag-api -c rag-api -- python -c "import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5))['chunks'])" 2>/dev/null || true)"
+  check "rag-api serves the whole index (${running:-?} of ${expected:-?} chunks)" eval '[ -n "$expected" ] && [ "$running" = "$expected" ]'
+  if [ "$mode" = fake ]; then
+    call POST /api/ask '{"question":"Which repositories have the most stars?"}'
+    check "one question goes through the whole app and is answered by the fake LLM (no model call)" \
+      eval 'status_is 200 && has "\"behavior\":\"answer\"" && has "[fake LLM]"'
+  else
+    echo "NOTE  FOMO_LLM=$mode: a real model answers, so this script asked nothing. The one live check is a"
+    echo "      single question in the browser, by the team's model owner."
+  fi
+  echo
+  echo "app: $BASE     status: $BASE/api/health"
+  summary "deployment"
+}
+
+usage() { sed -n '2,31p' scripts/deploy_gke.sh; }
+
+# ---- commands ----------------------------------------------------------------------------------------------
+cmd="${1:-}"; cmd="${cmd#--}"                  # --check, --plan and --deploy work too
+case "$cmd" in
+  check)
+    require_project
+    check_all infra
+    ;;
+
+  plan)
+    require_project
+    check_all infra || die "plan: fix the problems above first"
+    echo
+    echo "== infrastructure: what \`pulumi up\` would change (a preview changes nothing)"
+    if gcq storage buckets describe "$STATE_BUCKET" --format 'value(name)' >/dev/null &&
+       pu stack select "$STACK" --non-interactive >/dev/null 2>&1; then
+      pu preview --stack "$STACK" --non-interactive --diff     # (Pulumi holds its lock in the state bucket meanwhile)
+    else
+      # No state yet, so this is a first deployment: preview it against a throw-away state on this machine.
+      scratch="$(mktemp -d)"
+      note "no Pulumi state yet in $STATE_BUCKET: previewing a first deployment, where everything in infra/ is new"
+      PULUMI_BACKEND_URL="file://$(cygpath -m "$scratch" 2>/dev/null || echo "$scratch")"
+      export PULUMI_BACKEND_URL
+      pu stack select "$STACK" --create --non-interactive
+      pu preview --stack "$STACK" --non-interactive
+      unset PULUMI_BACKEND_URL
+      rm -rf "$scratch"
+    fi
+    echo
+    echo "== images (tag $TAG)"
+    for name in agent rag frontend; do
+      if image_exists "$name"; then echo "   $IMAGES/$name:$TAG exists: not built again"
+      else echo "   $IMAGES/$name:$TAG would be built ($BUILD)"; fi
+    done
+    echo
+    echo "== Kubernetes objects of $OVERLAY"
+    render | awk '/^kind:/ {kind=$2} /^  name:/ && kind {print "   " kind "/" $2; kind=""}'
+    echo "   plus the ConfigMap agent-llm, created with FOMO_LLM=fake when the cluster has none"
+    echo
+    echo "plan: nothing was created or changed. To do it: scripts/deploy_gke.sh deploy"
     ;;
 
   deploy)
+    require_project
+    if [ -n "$(git status --porcelain 2>/dev/null)" ] && [ -z "${ALLOW_DIRTY:-}" ]; then
+      die "there are uncommitted changes, so the tag $TAG would not describe the images. Commit them, or set ALLOW_DIRTY=1."
+    fi
+    check_all infra || die "deploy: fix the problems above first. Nothing was created or changed."
+    cat <<EOF
+
+About to deploy to project $PROJECT ($REGION): the Autopilot cluster $CLUSTER and its identities (infra/),
+three images tagged $TAG, and the manifests of $OVERLAY.
+The cluster and its load balancer cost money for as long as they exist (docs/deployment.md has the estimate);
+\`scripts/deploy_gke.sh destroy\` removes them. A new cluster answers with the offline fake LLM.
+EOF
+    confirm "$PROJECT" "Deploy?"
+
+    log "infrastructure (pulumi up)"
+    if ! gcq storage buckets describe "$STATE_BUCKET" --format 'value(name)' >/dev/null; then
+      log "creating the Pulumi state bucket $STATE_BUCKET (private, versioned)"
+      gc storage buckets create "$STATE_BUCKET" --project "$PROJECT" --location "$REGION" \
+        --uniform-bucket-level-access --public-access-prevention
+      gc storage buckets update "$STATE_BUCKET" --versioning
+    fi
+    pu stack select "$STACK" --create --non-interactive
+    pu up --stack "$STACK" --non-interactive --yes
+
     credentials
-    INDEX_URI="${INDEX_URI:-$(newest_index)}"
-    [ -n "$INDEX_URI" ] || { echo "no index under $BUCKET/rag/: run scripts/deploy_rag.sh publish or index-job first"; exit 1; }
-    if [ "$LLM" = "openai" ]; then
-      [ -n "${LLM_MODEL:-}" ] || { echo "FOMO_LLM=openai needs LLM_MODEL (the provider's model name)"; exit 1; }
-    elif [ "$LLM" != "vertex" ]; then
-      echo "FOMO_LLM=$LLM: deploy supports vertex or openai"; exit 1
-    fi
-
-    if [ -z "${SKIP_BUILD:-}" ]; then
-      log "building $IMAGES/agent:$TAG"
-      gcloud builds submit src/agent --tag "$IMAGES/agent:$TAG" --project "$PROJECT"
-      log "building $IMAGES/rag:$TAG"
-      gcloud builds submit src/rag --tag "$IMAGES/rag:$TAG" --project "$PROJECT"
-      # VITE_API_URL=/ : the page calls /ask on its own address, and the Ingress routes it to agent-api
-      log "building $IMAGES/frontend:$TAG"
-      gcloud builds submit src/frontend --config src/frontend/cloudbuild.yaml --project "$PROJECT" \
-        --substitutions "_IMAGE=$IMAGES/frontend:$TAG,_VITE_API_URL=/"
-    fi
-
-    kubectl apply -f k8s/namespace.yaml
-    if [ "$LLM" = "openai" ]; then
-      # the key goes from Secret Manager into a Kubernetes secret without touching the disk or the command line
-      gcloud secrets versions access latest --secret "$OPENAI_SECRET" --project "$PROJECT" |
-        k create secret generic llm-keys --from-file=openai-api-key=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
-    fi
-    log "applying k8s/ (images $TAG, llm: $LLM $MODEL, index: $INDEX_URI)"
-    render | kubectl apply -f -
-
-    # rag-api downloads the index and agent-api the data before they are ready
-    k rollout status deployment/frontend --timeout 5m
-    k rollout status deployment/rag-api --timeout 15m
-    k rollout status deployment/agent-api --timeout 10m
-
-    log "waiting for the load balancer's address"
-    IP=""
-    for _ in $(seq 1 90); do
-      IP="$(address)"
-      [ -n "$IP" ] && break
-      sleep 10
-    done
-    [ -n "$IP" ] || { echo "the Ingress has no address yet: check scripts/deploy_gke.sh status in a few minutes"; exit 1; }
-    log "app: http://$IP   API status: http://$IP/health   (a new load balancer takes a few more minutes to answer)"
+    build_images
+    apply_manifests
+    wait_rollout
+    verify
     ;;
 
-  url)
+  rollout)
+    require_project
+    check_all rollout || die "rollout: fix the problems above first. Nothing was changed."
+    cluster_exists || die "there is no cluster $CLUSTER: scripts/deploy_gke.sh deploy creates it"
     credentials
-    IP="$(address)"
-    [ -n "$IP" ] && echo "http://$IP" || { echo "the Ingress has no address (yet)"; exit 1; }
+    build_images
+    apply_manifests
+    wait_rollout
+    verify
+    ;;
+
+  verify)
+    require_project; credentials
+    verify
+    ;;
+
+  llm)
+    require_project; credentials
+    case "${2:-}" in
+      "")
+        echo "FOMO_LLM=$(llm_mode)   (ConfigMap agent-llm in namespace $NS of cluster $CLUSTER)"
+        ask value projects get-iam-policy "$PROJECT" --flatten 'bindings[].members' \
+          --filter "bindings.role=roles/aiplatform.user AND bindings.members=serviceAccount:$AGENT_SA" --format 'value(bindings.role)' || true
+        echo "agent-api's identity $([ -n "$value" ] && echo "MAY" || echo "may not") call Vertex AI (vertexAccess in $STACK_FILE)"
+        ;;
+      fake)
+        k create configmap agent-llm --from-literal=FOMO_LLM=fake --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f -
+        k rollout restart deployment/agent-api
+        k rollout status deployment/agent-api --timeout 15m
+        log "agent-api answers with the offline fake LLM: no model is called"
+        ;;
+      vertex)
+        ask value projects get-iam-policy "$PROJECT" --flatten 'bindings[].members' \
+          --filter "bindings.role=roles/aiplatform.user AND bindings.members=serviceAccount:$AGENT_SA" --format 'value(bindings.role)' || true
+        if [ -z "$value" ]; then
+          echo "agent-api's identity ($AGENT_SA) has no access to Vertex AI, so the real model stays off." >&2
+          echo "To give it access: set fomosavior-gke:vertexAccess to \"true\" in $STACK_FILE (a reviewed commit)," >&2
+          echo "run scripts/deploy_gke.sh deploy, then this command again. Nothing was changed." >&2
+          exit 1
+        fi
+        cat <<EOF
+This makes every question on the public page call Gemini on Vertex AI: 2 to 4 model calls a question.
+Limits in force in the running pod (k8s/base/agent-api.env): $(k exec deployment/agent-api -c agent-api -- printenv FOMO_RATE_PER_CLIENT FOMO_RATE_GLOBAL FOMO_DAILY_CAP 2>/dev/null | tr '\n' ' ' | awk '{print $1 " questions a minute per client, " $2 " a minute and " $3 " a day in total"}')
+Only the team's model owner switches this on, after Google's answer on the project is known.
+Off again at once: scripts/deploy_gke.sh llm fake
+EOF
+        confirm real-model "Switch the public app to the real model?"
+        k create configmap agent-llm --from-literal=FOMO_LLM=vertex --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f -
+        k rollout restart deployment/agent-api
+        k rollout status deployment/agent-api --timeout 15m
+        need_address
+        call GET /api/health
+        echo "$BODY"
+        log "agent-api now calls the real model. This script asked no question: check with one, by hand."
+        ;;
+      *) die "usage: scripts/deploy_gke.sh llm [fake|vertex]" ;;
+    esac
     ;;
 
   status)
-    credentials
-    k get deployments,pods,services,ingress -o wide
+    require_project; credentials
+    k get deployments,pods,services,networkpolicies -o wide
+    echo
+    echo "FOMO_LLM=$(llm_mode)"
+    IP="$(address)"
+    if [ -n "$IP" ]; then echo "app: http://$IP"; else echo "app: no address yet"; fi
+    ;;
+
+  url)
+    require_project; credentials; need_address
+    echo "$BASE"
     ;;
 
   scale)
-    [[ "${2:-}" =~ ^[0-9]+$ ]] || { echo "usage: scripts/deploy_gke.sh scale <replicas>"; exit 1; }
-    credentials
-    log "before:"; k get pods -l app=agent-api
-    k scale deployment/agent-api --replicas "$2"
-    k rollout status deployment/agent-api --timeout 10m
-    log "after:"; k get pods -l app=agent-api -o wide
+    [[ "${2:-}" =~ ^[0-9]+$ ]] || die "usage: scripts/deploy_gke.sh scale <frontend replicas>"
+    require_project; credentials
+    log "before"; k get pods -l app=frontend
+    k scale deployment/frontend --replicas "$2"
+    k rollout status deployment/frontend --timeout 10m
+    log "after"; k get pods -l app=frontend -o wide
     ;;
 
-  load)
-    SECONDS_TO_RUN="${2:-60}"
-    [[ "$SECONDS_TO_RUN" =~ ^[0-9]+$ ]] || { echo "usage: scripts/deploy_gke.sh load [seconds]"; exit 1; }
-    credentials
-    IP="$(address)"
-    [ -n "$IP" ] || { echo "the Ingress has no address (yet)"; exit 1; }
-    log "GET http://$IP/health for $SECONDS_TO_RUN s, 20 requests at a time (no model call)"
-    END=$(( $(date +%s) + SECONDS_TO_RUN ))
-    while [ "$(date +%s)" -lt "$END" ]; do
-      seq 1 200 | xargs -P 20 -I{} curl -s -o /dev/null -m 10 -w '%{http_code}\n' "http://$IP/health"
-    done | sort | uniq -c | sed 's/^ *\([0-9]*\) \(.*\)$/status \2: \1 replies/'
+  scale-demo)
+    require_project; credentials; need_address
+    start="$(k get deployment frontend -o 'jsonpath={.spec.replicas}')"; more=$((start + 2))
+    hold="${FOMO_SCALE_HOLD:-20}"            # seconds to stay at each size, so the screen can be read
+    echo "== $(stamp) before: the frontend Deployment and its pods"
+    k get deployment frontend
+    k get pods -l app=frontend -o wide
+    echo "== $(stamp) load: GET $BASE/healthz, one request after another (answered by nginx: no API call, no model call)"
+    load_start /healthz
+    sleep "$((hold / 4))"
+    echo "== $(stamp) scale up: kubectl scale deployment/frontend --replicas $more"
+    k scale deployment/frontend --replicas "$more"
+    k rollout status deployment/frontend --timeout 10m
+    k get pods -l app=frontend -o wide
+    echo "ready replicas: $(k get deployment frontend -o 'jsonpath={.status.readyReplicas}')"
+    sleep "$hold"
+    echo "== $(stamp) scale down: kubectl scale deployment/frontend --replicas $start"
+    k scale deployment/frontend --replicas "$start"
+    k rollout status deployment/frontend --timeout 10m
+    sleep "$hold"                            # the pods that leave finish their open requests first
+    echo "== $(stamp) after: back to $start"
+    k get deployment frontend
+    k get pods -l app=frontend -o wide
+    echo "== replies of GET /healthz during the demonstration, by status"
+    load_stop
+    check "every one of the $LOAD_TOTAL requests was answered with 200" all_answered
+    check "the Deployment is back at $start ready replicas" [ "$(k get deployment frontend -o 'jsonpath={.status.readyReplicas}')" = "$start" ]
+    summary "scaling demonstration"
     ;;
 
   restart)
-    credentials
+    require_project; credentials
     k rollout restart deployment/rag-api deployment/agent-api
-    k rollout status deployment/rag-api --timeout 15m
-    k rollout status deployment/agent-api --timeout 10m
+    k rollout status deployment/rag-api --timeout 20m
+    k rollout status deployment/agent-api --timeout 15m
     ;;
 
   render)
-    INDEX_URI="${INDEX_URI:-gs://<bucket>/rag/<newest vector_db archive>}"
     render
     ;;
 
-  delete)
-    # gcloud asks for confirmation; the load balancer is removed with the Ingress first, so nothing is left behind
-    credentials && kubectl delete namespace "$NS" --ignore-not-found --timeout 10m || true
-    gcloud container clusters delete "$CLUSTER" --region "$REGION" --project "$PROJECT"
+  destroy)
+    require_project
+    cat <<EOF
+About to delete, in project $PROJECT (Pulumi stack $STACK, state in $STATE_BUCKET):
+  - the namespace $NS of cluster $CLUSTER: the app's pods and its load balancer (the public address);
+  - what infra/ created: the cluster $CLUSTER, the service accounts fomo-gke-nodes, fomo-gke-agent,
+    fomo-gke-rag and fomo-gke-deployer, their role bindings, and the pool fomo-github.
+Not touched: the bucket and its data, the images, the Cloud Run services, the training resources, the
+state bucket, and the APIs that were enabled.
+EOF
+    confirm "destroy-$CLUSTER" "Delete all of that?"
+    for tool in pulumi uv; do have "$tool" || die "$tool is not installed"; done
+    if cluster_exists; then
+      credentials
+      # first the namespace: its Service owns the load balancer, which must go before the cluster does
+      kubectl --context "$CONTEXT" delete namespace "$NS" --ignore-not-found --timeout 10m
+    fi
+    pu stack select "$STACK" --non-interactive
+    pu destroy --stack "$STACK" --non-interactive --yes
+    cat <<EOF
+
+Deleted. Left in place, to remove by hand when the course is over:
+  images          gcloud artifacts docker images list $IMAGES
+  Pulumi state    $STATE_BUCKET
+  kubectl entry   kubectl config delete-context $CONTEXT
+EOF
     ;;
 
   *)
-    sed -n '2,25p' "$0"; exit 1 ;;
+    usage; exit 1 ;;
 esac

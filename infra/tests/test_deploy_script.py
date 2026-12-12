@@ -1,0 +1,389 @@
+"""scripts/deploy_gke.sh, run for real against stand-ins of gcloud, kubectl, pulumi, curl and git (stubs.py).
+
+What is checked is what the script would DO: which commands it runs, in which order, and above all which it
+does not run. Nothing here reaches Google Cloud, a cluster or a model.
+"""
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from conftest import REAL_KUBECTL, ROOT
+from stubs import ADDRESS, BASH, CONTEXT, PROJECT, Cloud
+
+pytestmark = [pytest.mark.skipif(not BASH, reason="no bash (Git Bash on Windows)"),
+              pytest.mark.skipif(not REAL_KUBECTL, reason="kubectl renders the manifests (kubectl kustomize)")]
+
+# Anything that creates, changes or deletes: in the cloud, in the cluster, in the kubeconfig, or by asking a question.
+CHANGES = re.compile(
+    r"^gcloud .*( create| delete| update| deploy| add-iam-policy-binding| set-iam-policy| enable| submit| execute"
+    r"| get-credentials| cp | rm )"
+    r"|^kubectl .*( apply| create| delete| scale| set | patch| rollout restart| rollout undo| exec )"
+    r"|^pulumi \[(?!file://).*\] .*( up| destroy| import| refresh|--create)"
+    r"|^pulumi .*( up | destroy )"
+    r"|^docker |^curl (POST|PUT|DELETE|PATCH) ")
+
+
+def changes(run) -> list[str]:
+    return [c for c in run.calls if CHANGES.search(c + " ")]
+
+
+@pytest.fixture
+def cloud(tmp_path):
+    return Cloud(tmp_path)
+
+
+# ---- nothing happens by accident ---------------------------------------------------------------------------
+
+def test_without_arguments_it_explains_itself_and_does_nothing(cloud):
+    run = cloud.run()
+    assert run.code == 1 and "scripts/deploy_gke.sh check" in run.out and "scripts/deploy_gke.sh destroy" in run.out
+    assert run.calls == []
+
+
+def test_an_unknown_command_does_nothing(cloud):
+    run = cloud.run("deploi")
+    assert run.code == 1 and run.calls == []
+
+
+@pytest.mark.parametrize("command", ["check", "plan", "deploy", "rollout", "verify", "status", "url", "llm",
+                                     "scale", "scale-demo", "restart", "destroy"])
+def test_another_gcloud_project_stops_every_command_before_its_first_request(cloud, command):
+    run = cloud.cluster().run(command, "3", STUB_ACTIVE_PROJECT="some-other-project", FOMO_CONFIRM=PROJECT)
+    assert run.code == 2, run.out
+    assert "some-other-project" in run.out and PROJECT in run.out and "Nothing was done" in run.out
+    assert run.calls == ["gcloud config get-value project"]
+
+
+def test_a_gcp_project_variable_for_another_project_stops_before_gcloud_is_asked_anything(cloud):
+    run = cloud.run("deploy", GCP_PROJECT="my-own-project", FOMO_CONFIRM=PROJECT)
+    assert run.code == 2 and "my-own-project" in run.out and "Nothing was done" in run.out
+    assert run.calls == []
+
+
+def test_gcloud_set_to_no_project_is_refused_too(cloud):
+    run = cloud.run("check", STUB_ACTIVE_PROJECT="")
+    assert run.code == 2 and "'none'" in run.out
+
+
+# ---- check -------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("command", ["check", "--check"])
+def test_check_passes_on_a_project_that_is_ready_and_changes_nothing(cloud, command):
+    run = cloud.run(command)
+    assert run.code == 0, run.out
+    assert "check: nothing stands in the way. Nothing was created or changed." in run.out
+    assert "FAIL" not in run.out
+    assert changes(run) == []
+    # what it looked at: the data the pods will download, named in k8s/overlays/gke
+    assert run.ran("storage cat", "gs://fomosavior-dvc-508704/serving/latest.json")
+    assert run.ran("storage cat", "vector_db_20261121T201024Z.tar.gz.manifest.json")
+    assert "data version fa1124059b1db141" in run.out and "139307 chunks" in run.out
+    # and what it says about things a person has to know before a first deployment
+    assert "there is no cluster fomo yet" in run.out
+    assert "container.googleapis.com is not enabled yet" in run.out
+    assert "no access to Vertex AI" in run.out
+    assert "anyone can still call: fomo-agent-api fomo-frontend" in run.out
+    assert "credits and budget are not visible" in run.out
+
+
+def test_every_gcloud_request_names_the_project_or_a_bucket_of_it(cloud):
+    run = cloud.run("check")
+    for call in run.ran("gcloud "):
+        if "config get-value" in call or "auth list" in call:
+            continue
+        assert PROJECT in call or "gs://fomosavior-dvc-508704/" in call, call
+
+
+@pytest.mark.parametrize("situation, words", [
+    ({"STUB_BILLING": "False"}, "billing is not enabled"),
+    ({"STUB_PROJECT_STATE": "DELETE_REQUESTED"}, "is not ACTIVE"),
+    ({"STUB_ACCOUNT": ""}, "gcloud is not logged in"),
+    ({"STUB_APIS": "compute.googleapis.com iam.googleapis.com serviceusage.googleapis.com storage.googleapis.com cloudbuild.googleapis.com"},
+     "not enabled, and this script does not enable them: artifactregistry"),
+    ({"STUB_NO_REPOSITORY": "1"}, "image repository fomo does not exist"),
+    ({"STUB_NO_DATA": "1"}, "latest.json cannot be read"),
+    ({"STUB_NO_INDEX": "1"}, "manifest.json cannot be read"),
+    ({"STUB_INDEX_BYTES": "12"}, "its size is not the manifest's"),
+])
+def test_check_names_what_is_missing_and_fails(cloud, situation, words):
+    run = cloud.run("check", **situation)
+    assert run.code == 1, run.out
+    assert words in run.out and "problem(s) above. Nothing was created or changed." in run.out
+    assert changes(run) == []
+
+
+def test_check_fails_without_the_tools_and_the_login_the_infrastructure_step_needs(cloud):
+    run = cloud.run("check", without=("pulumi", "gke-gcloud-auth-plugin"), adc=False)
+    assert run.code == 1
+    assert "pulumi is not installed" in run.out and "gke-gcloud-auth-plugin is not installed" in run.out
+    assert "no Application Default Credentials" in run.out
+
+
+def test_a_policy_refusal_stops_the_script_at_that_request_and_nothing_is_retried(cloud):
+    run = cloud.run("check", STUB_SUSPENDED_ON="projects describe")
+    assert run.code == 3, run.out
+    assert "CONSUMER_SUSPENDED" in run.out and "STOP: Google refused this request for a policy reason" in run.out
+    assert "Nothing is retried" in run.out
+    refused = run.ran("gcloud projects describe")
+    assert len(refused) == 1                                   # asked once
+    assert run.calls[-1] == refused[0]                         # and nothing after it
+
+
+def test_a_policy_refusal_in_the_middle_of_a_deployment_stops_it_there(cloud):
+    run = cloud.cluster().run("rollout", STUB_SUSPENDED_ON="builds submit")
+    assert run.code == 3 and "STOP" in run.out
+    assert len(run.ran("builds submit")) == 1                  # the first build was refused; no second one
+    assert not run.ran("kubectl", "apply") and not run.ran("rollout")
+
+
+# ---- plan --------------------------------------------------------------------------------------------------
+
+def test_plan_previews_a_first_deployment_without_creating_anything(cloud):
+    run = cloud.run("plan")
+    assert run.code == 0, run.out
+    assert changes(run) == []
+    previews = run.ran("pulumi [", " preview ")
+    assert len(previews) == 1 and previews[0].startswith("pulumi [file://")   # a throw-away state on this machine
+    assert not run.ran("pulumi [", " up ")
+    assert "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:abc1234 would be built" in run.out
+    for thing in ("Deployment/agent-api", "Deployment/rag-api", "Deployment/frontend", "Service/frontend",
+                  "NetworkPolicy/agent-api-from-frontend", "FOMO_LLM=fake"):
+        assert thing in run.out
+    assert "plan: nothing was created or changed." in run.out
+
+
+def test_plan_on_an_existing_deployment_previews_against_its_real_state(cloud):
+    run = cloud.cluster().run("--plan", STUB_IMAGES_EXIST="1")
+    assert run.code == 0, run.out
+    assert changes(run) == []
+    assert run.ran("pulumi [gs://ac215-508704-pulumi-state]", " preview ", "--diff")
+    assert "agent:abc1234 exists: not built again" in run.out
+
+
+def test_plan_stops_at_a_failed_check(cloud):
+    run = cloud.run("plan", STUB_BILLING="False")
+    assert run.code == 1 and not run.by("pulumi")
+
+
+# ---- deploy ------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("confirmation", [{}, {"FOMO_CONFIRM": "yes"}, {"FOMO_CONFIRM": "fomo"}])
+def test_deploy_changes_nothing_unless_the_project_id_is_given_as_confirmation(cloud, confirmation):
+    run = cloud.run("deploy", **confirmation)
+    assert run.code == 1, run.out
+    assert "costs money" in run.out.replace("cost money", "costs money") and "Not confirmed: nothing was changed." in run.out
+    assert changes(run) == []
+
+
+def test_deploy_refuses_uncommitted_changes_because_the_tag_would_not_describe_the_images(cloud):
+    run = cloud.run("deploy", STUB_GIT_DIRTY="k8s/base/agent-api.yaml", FOMO_CONFIRM=PROJECT)
+    assert run.code == 1 and "uncommitted changes" in run.out and changes(run) == []
+    assert cloud.run("deploy", STUB_GIT_DIRTY="x", ALLOW_DIRTY="1", FOMO_CONFIRM=PROJECT).code == 0
+
+
+def test_a_first_deployment_runs_every_step_in_order_and_starts_on_the_fake_llm(cloud):
+    run = cloud.run("deploy", FOMO_CONFIRM=PROJECT)
+    assert run.code == 0, run.out
+    order = [run.index("storage buckets create", "gs://ac215-508704-pulumi-state"),
+             run.index("pulumi [gs://ac215-508704-pulumi-state]", "stack select gke --create"),
+             run.index("pulumi [gs://ac215-508704-pulumi-state]", " up "),
+             run.index("container clusters get-credentials fomo"),
+             run.index("builds submit src/agent"),
+             run.index("builds submit src/rag"),
+             run.index("builds submit src/frontend"),
+             run.index("kubectl", "apply -f k8s/base/namespace.yaml"),
+             run.index("kubectl", "create configmap agent-llm --from-literal=FOMO_LLM=fake"),
+             run.index("kubectl", "apply -f -"),
+             run.index("rollout status deployment/frontend"),
+             run.index("rollout status deployment/rag-api"),
+             run.index("rollout status deployment/agent-api"),
+             run.index("curl GET", f"http://{ADDRESS}/healthz")]
+    assert order == sorted(order), run.calls
+    # the state bucket is private and versioned
+    assert run.ran("storage buckets create", "--uniform-bucket-level-access", "--public-access-prevention")
+    assert run.ran("storage buckets update", "--versioning")
+    # images: tagged with the commit; the page is built to call /api on its own address
+    assert run.ran("builds submit src/agent", "--tag us-east1-docker.pkg.dev/ac215-508704/fomo/agent:abc1234")
+    assert run.ran("builds submit src/frontend", "_IMAGE=us-east1-docker.pkg.dev/ac215-508704/fomo/frontend:abc1234,_VITE_API_URL=/api")
+    # manifests: the commit in place of the placeholder, and no word about a real model anywhere
+    assert "fomo/agent:abc1234" in run.applied and "fomo/rag:abc1234" in run.applied and "GIT_SHA" not in run.applied
+    assert "FOMO_LLM" not in run.applied and cloud.llm == "fake"
+    assert not [c for c in run.calls if "vertex" in c.lower()]
+    # verification: the chunk count of the manifest against the running service, and one fake-LLM question
+    assert "rag-api serves the whole index (139307 of 139307 chunks)" in run.out
+    assert run.ran("curl POST", f"http://{ADDRESS}/api/ask")
+    assert f"app: http://{ADDRESS}" in run.out and "deployment: all checks passed" in run.out
+    assert "FAIL" not in run.out
+
+
+def test_every_kubectl_call_names_the_cluster_of_this_project(cloud):
+    run = cloud.run("deploy", FOMO_CONFIRM=PROJECT)
+    kubectl = run.ran("kubectl ")
+    assert kubectl and all(f"--context {CONTEXT}" in c for c in kubectl), kubectl
+
+
+def test_a_redeployment_never_touches_the_model_setting_and_asks_a_real_model_nothing(cloud):
+    cloud.cluster(llm="vertex")
+    run = cloud.run("deploy", FOMO_CONFIRM=PROJECT, STUB_IMAGES_EXIST="1")
+    assert run.code == 0, run.out
+    assert cloud.llm == "vertex"                                 # left exactly as the model owner set it
+    assert not run.ran("configmap agent-llm", "create")
+    assert "FOMO_LLM" not in run.applied
+    assert not run.ran("storage buckets create") and not run.ran("builds submit")   # nothing is made twice
+    assert not [c for c in run.calls if c.startswith("curl POST")]                  # no question to a real model
+    assert "FOMO_LLM=vertex: a real model answers, so this script asked nothing" in run.out
+
+
+def test_deploy_stops_before_any_change_when_the_check_fails(cloud):
+    run = cloud.run("deploy", FOMO_CONFIRM=PROJECT, STUB_NO_INDEX="1")
+    assert run.code == 1 and "Nothing was created or changed." in run.out and changes(run) == []
+
+
+def test_verification_fails_when_the_running_index_is_not_the_published_one(cloud):
+    run = cloud.cluster().run("verify", STUB_CHUNKS="8")
+    assert run.code == 1 and "FAIL  rag-api serves the whole index (8 of 139307 chunks)" in run.out
+
+
+def test_verification_fails_when_the_agent_runs_another_model_than_the_cluster_is_set_to(cloud):
+    cloud.cluster(llm="fake")
+    (cloud.dir / "llm").write_text("fake", encoding="utf-8")
+    run = cloud.run("verify", STUB_RETRIEVER="corpus")
+    assert run.code == 1 and "FAIL  agent-api retrieves with keyword search plus rag-api (hybrid)" in run.out
+
+
+# ---- rollout (what the deploy workflow runs) -------------------------------------------------------------
+
+def test_rollout_builds_applies_and_verifies_without_touching_the_infrastructure(cloud):
+    run = cloud.cluster().run("rollout")
+    assert run.code == 0, run.out
+    assert not run.by("pulumi") and not run.ran("storage buckets create")
+    assert len(run.ran("builds submit")) == 3 and run.ran("kubectl", "apply -f -")
+    # it asks for none of the things only a project owner may read
+    assert not run.ran("billing") and not run.ran("services list") and not run.ran("projects describe")
+    assert cloud.llm == "fake" and "deployment: all checks passed" in run.out
+
+
+def test_rollout_needs_a_cluster(cloud):
+    run = cloud.run("rollout")
+    assert run.code == 1 and "there is no cluster fomo" in run.out and changes(run) == []
+
+
+def test_a_rollout_that_does_not_finish_is_undone_and_fails(cloud):
+    run = cloud.cluster().run("rollout", STUB_ROLLOUT_FAILS="agent-api")
+    assert run.code == 1 and "the rollout did not finish for: agent-api" in run.out
+    assert run.ran("kubectl", "rollout undo deployment/agent-api")
+    assert not run.ran("rollout undo deployment/frontend") and not run.ran("rollout undo deployment/rag-api")
+    assert not [c for c in run.calls if c.startswith("curl")]    # a failed rollout is not verified as if it had worked
+
+
+def test_images_can_be_built_with_docker_as_the_workflow_does(cloud):
+    run = cloud.cluster().run("rollout", BUILD="docker")
+    assert run.code == 0, run.out
+    assert not run.ran("builds submit")
+    assert run.ran("docker build", "fomo/frontend:abc1234", "--build-arg VITE_API_URL=/api")
+    assert len(run.ran("docker push")) == 3
+
+
+def test_images_that_exist_for_this_commit_are_not_built_again(cloud):
+    run = cloud.cluster().run("rollout", STUB_IMAGES_EXIST="1")
+    assert run.code == 0 and not run.ran("builds submit") and not run.by("docker")
+    assert "is already in the repository: not built again" in run.out
+
+
+# ---- which model answers -----------------------------------------------------------------------------------
+
+def test_llm_shows_the_setting_and_changes_nothing(cloud):
+    run = cloud.cluster(llm="fake").run("llm")
+    assert run.code == 0 and "FOMO_LLM=fake" in run.out and "may not call Vertex AI" in run.out
+    assert [c for c in changes(run) if "get-credentials" not in c] == []
+
+
+def test_the_real_model_is_refused_while_the_agents_identity_has_no_access(cloud):
+    run = cloud.cluster(llm="fake").run("llm", "vertex", FOMO_CONFIRM="real-model")
+    assert run.code == 1 and "has no access to Vertex AI" in run.out and "Nothing was changed" in run.out
+    assert cloud.llm == "fake" and not run.ran("kubectl", "apply") and not run.ran("rollout restart")
+
+
+@pytest.mark.parametrize("confirmation", [{}, {"FOMO_CONFIRM": PROJECT}, {"FOMO_CONFIRM": "vertex"}])
+def test_the_real_model_is_refused_without_its_own_confirmation(cloud, confirmation):
+    run = cloud.cluster(llm="fake").run("llm", "vertex", STUB_VERTEX_IAM="1", **confirmation)
+    assert run.code == 1 and "Not confirmed: nothing was changed." in run.out
+    assert "10 questions a minute per client, 30 a minute and 200 a day in total" in run.out   # the limits it shows
+    assert cloud.llm == "fake" and not run.ran("rollout restart")
+
+
+def test_switching_the_real_model_on_restarts_the_agent_and_asks_it_no_question(cloud):
+    run = cloud.cluster(llm="fake").run("llm", "vertex", STUB_VERTEX_IAM="1", FOMO_CONFIRM="real-model")
+    assert run.code == 0, run.out
+    assert cloud.llm == "vertex" and run.ran("kubectl", "rollout restart deployment/agent-api")
+    assert [c for c in run.calls if c.startswith("curl")] == [f"curl GET http://{ADDRESS}/api/health"]
+    assert "This script asked no question" in run.out
+
+
+def test_switching_back_to_the_fake_llm_needs_no_confirmation(cloud):
+    run = cloud.cluster(llm="vertex").run("llm", "fake")
+    assert run.code == 0, run.out
+    assert cloud.llm == "fake" and run.ran("kubectl", "rollout restart deployment/agent-api")
+    assert "no model is called" in run.out
+
+
+def test_llm_accepts_nothing_but_fake_and_vertex(cloud):
+    run = cloud.cluster(llm="fake").run("llm", "openai")
+    assert run.code == 1 and "usage" in run.out and cloud.llm == "fake"
+
+
+# ---- scaling -----------------------------------------------------------------------------------------------
+
+def test_scale_changes_the_frontend_and_only_the_frontend(cloud):
+    run = cloud.cluster().run("scale", "3")
+    assert run.code == 0, run.out
+    assert run.ran("kubectl", "scale deployment/frontend --replicas 3")
+    assert not run.ran("scale deployment/agent-api") and not run.ran("scale deployment/rag-api")
+    assert cloud.cluster().run("scale", "many").code == 1
+
+
+def test_the_scaling_demonstration_loads_the_health_path_only(cloud):
+    run = cloud.cluster().run("scale-demo")
+    assert run.code == 0, run.out
+    up, down = run.index("scale deployment/frontend --replicas 4"), run.index("scale deployment/frontend --replicas 2")
+    assert up < down
+    requests = {c for c in run.calls if c.startswith("curl")}
+    assert requests == {f"curl GET http://{ADDRESS}/healthz"}    # never /api/ask: no model call, even on a real model
+    assert "status 200:" in run.out and "scaling demonstration: all checks passed" in run.out
+
+
+# ---- render and destroy ----------------------------------------------------------------------------------
+
+def test_render_needs_no_cloud_and_no_cluster(cloud):
+    run = cloud.run("render", TAG="v1")
+    assert run.code == 0 and run.calls == []
+    assert "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:v1" in run.out and "GIT_SHA" not in run.out
+
+
+@pytest.mark.parametrize("confirmation", [{}, {"FOMO_CONFIRM": PROJECT}, {"FOMO_CONFIRM": "destroy"}])
+def test_destroy_deletes_nothing_without_its_own_confirmation(cloud, confirmation):
+    run = cloud.cluster().run("destroy", **confirmation)
+    assert run.code == 1 and "Not confirmed: nothing was changed." in run.out
+    assert PROJECT in run.out and "Pulumi stack gke" in run.out          # it says what it is about to delete
+    assert changes(run) == []
+
+
+def test_destroy_removes_the_app_then_the_infrastructure_and_nothing_that_existed_before(cloud):
+    run = cloud.cluster().run("destroy", FOMO_CONFIRM="destroy-fomo")
+    assert run.code == 0, run.out
+    assert run.index("kubectl", "delete namespace fomo") < run.index("pulumi [", " destroy ")   # the load balancer first
+    for never in ("storage rm", "storage buckets delete", "artifacts docker images delete", "artifacts repositories delete",
+                  "run services delete", "run services update", "projects delete", "services disable", "ai "):
+        assert not run.ran("gcloud", never), never
+    assert "Not touched: the bucket and its data, the images, the Cloud Run services" in run.out
+
+
+def test_destroy_gke_sh_is_the_same_command(cloud):
+    import subprocess
+
+    text = (ROOT / "scripts/destroy_gke.sh").read_text(encoding="utf-8")
+    assert 'exec "$(dirname "$0")/deploy_gke.sh" destroy "$@"' in text
+    done = subprocess.run([BASH, "-n", (ROOT / "scripts/destroy_gke.sh").as_posix()], capture_output=True)
+    assert done.returncode == 0

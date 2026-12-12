@@ -151,10 +151,12 @@ def test_github_tokens_are_accepted_from_one_repository_and_one_branch_only(depl
     assert outputs["deployServiceAccount"] == email("fomo-gke-deployer")
 
 
-def test_the_deploy_identity_can_push_images_and_roll_out_and_nothing_else(deploy):
+def test_the_deploy_identity_can_push_images_roll_out_and_read_the_data_it_checks_and_nothing_else(deploy):
     resources, _ = deploy(settings(github_repository="owner/repo"))
     assert roles_of(resources, email("fomo-gke-deployer")) == {"roles/artifactregistry.writer",
-                                                                "roles/container.developer"}
+                                                                "roles/container.developer",
+                                                                "roles/storage.objectViewer"}
+    assert one(resources, "deployer-bucket").inputs["bucket"] == "demo-bucket"
     services = {s.inputs["service"] for s in of_type(resources, "projects/service:Service")}
     assert services == {"container.googleapis.com", "cloudresourcemanager.googleapis.com",
                         "iamcredentials.googleapis.com", "sts.googleapis.com"}

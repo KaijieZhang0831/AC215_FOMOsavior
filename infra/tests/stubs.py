@@ -1,0 +1,228 @@
+"""Stand-ins for the commands scripts/deploy_gke.sh runs, so its behaviour can be tested with no cloud, no
+cluster and no credentials. Each stand-in appends its arguments to one log and answers the way the real tool
+would in the situation a test sets up through STUB_* variables. `kubectl kustomize` alone goes to the real
+kubectl: rendering the manifests is local and is part of what is tested.
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from conftest import REAL_KUBECTL, ROOT
+
+PROJECT = "ac215-508704"                # the project of infra/Pulumi.gke.yaml, which the script deploys to
+CONTEXT = f"gke_{PROJECT}_us-east1_fomo"
+ADDRESS = "203.0.113.10"        # a documentation address (TEST-NET-3): nothing answers there
+
+GCLOUD = r'''#!/usr/bin/env bash
+echo "gcloud $*" >> "$STUB_LOG"
+all=" $* "
+if [ -n "${STUB_SUSPENDED_ON:-}" ]; then
+  case "$all" in *" $STUB_SUSPENDED_ON "*)
+    echo "ERROR: (gcloud) PERMISSION_DENIED: Consumer 'projects/1' has been suspended. reason: CONSUMER_SUSPENDED" >&2
+    exit 1 ;;
+  esac
+fi
+missing() { echo "ERROR: (gcloud) NOT_FOUND: $1" >&2; exit 1; }
+case "$all" in
+  *" config get-value project "*) echo "${STUB_ACTIVE_PROJECT-ac215-508704}" ;;
+  *" auth list "*) echo "${STUB_ACCOUNT-someone@example.com}" ;;
+  *" billing projects describe "*) echo "${STUB_BILLING-True}" ;;
+  *" projects describe "*) echo "${STUB_PROJECT_STATE-ACTIVE}" ;;
+  *" projects get-iam-policy "*) [ "${STUB_VERTEX_IAM:-0}" = 1 ] && echo "roles/aiplatform.user" ;;
+  *" run services list "*) printf 'fomo-agent-api\nfomo-frontend\n' ;;
+  *" run services get-iam-policy "*) echo "allUsers" ;;
+  *" services list "*) printf '%s\n' ${STUB_APIS-artifactregistry.googleapis.com compute.googleapis.com iam.googleapis.com serviceusage.googleapis.com storage.googleapis.com cloudbuild.googleapis.com} ;;
+  *" artifacts repositories describe "*) [ "${STUB_NO_REPOSITORY:-0}" = 1 ] && missing repository; echo fomo ;;
+  *" artifacts docker images describe "*) [ "${STUB_IMAGES_EXIST:-0}" = 1 ] || missing image ;;
+  *" storage cat "*latest.json*)
+    [ "${STUB_NO_DATA:-0}" = 1 ] && missing latest.json
+    echo '{"data_version": "fa1124059b1db141", "prefix": "gs://fomosavior-dvc-508704/serving/fa1124059b1db141"}' ;;
+  *" storage cat "*manifest.json*)
+    [ "${STUB_NO_INDEX:-0}" = 1 ] && missing manifest
+    echo '{"archive_bytes": 715906405, "chunks": 139307}' ;;
+  *" storage ls -l "*) echo " ${STUB_INDEX_BYTES-715906405}  2026-11-21T20:59:35Z  gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz" ;;
+  *" storage ls "*) echo "${@: -1}" ;;
+  *" storage buckets describe "*) [ -f "$STUB_DIR/state-bucket" ] && echo state || missing bucket ;;
+  *" storage buckets create "*) touch "$STUB_DIR/state-bucket" ;;
+  *" compute regions describe "*) printf '200.0\t0.0\n' ;;
+  *" container clusters describe "*) [ -f "$STUB_DIR/cluster" ] && echo RUNNING || missing cluster ;;
+esac
+exit 0
+'''
+
+KUBECTL = r'''#!/usr/bin/env bash
+if [ "${1:-}" = kustomize ]; then exec "$REAL_KUBECTL" "$@"; fi
+echo "kubectl $*" >> "$STUB_LOG"
+all=" $* "
+case "$all" in
+  *" create configmap agent-llm "*"--dry-run=client"*)
+    for word in "$@"; do case "$word" in --from-literal=FOMO_LLM=*) value="${word#--from-literal=FOMO_LLM=}" ;; esac; done
+    printf 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: agent-llm\ndata:\n  FOMO_LLM: %s\n' "$value" ;;
+  *" create configmap agent-llm "*)
+    for word in "$@"; do case "$word" in --from-literal=FOMO_LLM=*) printf '%s' "${word#--from-literal=FOMO_LLM=}" > "$STUB_DIR/llm" ;; esac; done ;;
+  *" get configmap agent-llm "*jsonpath*) cat "$STUB_DIR/llm" 2>/dev/null ;;
+  *" get configmap agent-llm "*) [ -f "$STUB_DIR/llm" ] || { echo "Error from server (NotFound)" >&2; exit 1; } ;;
+  *" get service frontend "*) printf '%s' "${STUB_ADDRESS-203.0.113.10}" ;;
+  *" get deployment frontend "*) printf '2' ;;
+  *" apply -f - "*)
+    input="$(cat)"
+    printf '%s\n---\n' "$input" >> "$STUB_DIR/applied.yaml"
+    value="$(printf '%s\n' "$input" | sed -n 's/^  FOMO_LLM: //p' | head -n 1)"     # a ConfigMap agent-llm, if one is applied
+    [ -z "$value" ] || printf '%s' "$value" > "$STUB_DIR/llm" ;;
+  *" rollout status deployment/"*)
+    for d in ${STUB_ROLLOUT_FAILS:-}; do
+      case "$all" in *" deployment/$d "*) echo "error: timed out waiting for the condition" >&2; exit 1 ;; esac
+    done ;;
+  *" exec deployment/rag-api "*) echo "${STUB_CHUNKS-139307}" ;;
+  *" exec deployment/agent-api "*printenv*) printf '10\n30\n200\n' ;;
+esac
+exit 0
+'''
+
+CURL = r'''#!/usr/bin/env bash
+url="${@: -1}"; method=GET; body=0
+while [ $# -gt 0 ]; do
+  [ "$1" = -X ] && method="$2"
+  [ "$1" = "@-" ] && body=1
+  shift
+done
+[ "$body" = 1 ] && cat > /dev/null
+echo "curl $method $url" >> "$STUB_LOG"
+rest="${url#*://}"
+case "$rest" in */*) path="/${rest#*/}" ;; *) path=/ ;; esac
+reply() { printf 'HTTP/1.1 %s X\r\nContent-Type: text/plain\r\n\r\n%s\n%s' "$1" "$2" "$1"; }
+llm="$(cat "$STUB_DIR/llm" 2>/dev/null || echo fake)"
+case "$path" in
+  /healthz) reply 200 ok ;;
+  /) reply 200 '<html><script type="module" crossorigin src="/assets/index-abc.js"></script><div id="root"></div></html>' ;;
+  /assets/index-abc.js) reply 200 'const base="/api";' ;;
+  /api/health) reply 200 "{\"status\":\"ok\",\"llm\":\"$llm\",\"model\":\"m\",\"retriever\":\"${STUB_RETRIEVER-hybrid}\",\"db\":\"/app/data/fomo.duckdb\",\"db_exists\":true}" ;;
+  /api/ask) reply 200 '{"behavior":"answer","answer":"[fake LLM] The query returned 5 rows."}' ;;
+  *) reply 404 'not found' ;;
+esac
+'''
+
+GIT = r'''#!/usr/bin/env bash
+case " $* " in
+  *" rev-parse --short HEAD "*) echo "${STUB_GIT_COMMIT-abc1234}" ;;
+  *" status --porcelain "*) [ -n "${STUB_GIT_DIRTY:-}" ] && echo " M $STUB_GIT_DIRTY" ;;
+esac
+exit 0
+'''
+
+PULUMI = r'''#!/usr/bin/env bash
+echo "pulumi [${PULUMI_BACKEND_URL:-}] $*" >> "$STUB_LOG"
+case " $* " in
+  *" stack select "*"--create"*) ;;
+  *" stack select "*) [ -f "$STUB_DIR/stack" ] || { echo "error: no stack named 'gke' found" >&2; exit 1; } ;;
+  *" up "*) touch "$STUB_DIR/cluster" "$STUB_DIR/stack" ;;
+  *" preview "*) echo "    + 21 to create" ;;
+esac
+exit 0
+'''
+
+PLAIN = r'''#!/usr/bin/env bash
+echo "NAME $*" >> "$STUB_LOG"
+exit 0
+'''
+
+
+def find_bash() -> str | None:
+    """Git Bash on Windows (WSL's bash.exe would run the script inside Linux), plain bash elsewhere."""
+    bash = shutil.which("bash")
+    if sys.platform != "win32":
+        return bash
+    if bash and "system32" not in bash.lower() and "windowsapps" not in bash.lower():
+        return bash
+    git = shutil.which("git")
+    candidate = Path(git).parents[1] / "bin/bash.exe" if git else None
+    return str(candidate) if candidate and candidate.is_file() else None
+
+
+BASH = find_bash()
+
+
+@dataclass
+class Run:
+    code: int
+    out: str                    # stdout and stderr together
+    calls: list[str]            # every command the script ran, in order: "gcloud ...", "kubectl ...", ...
+    applied: str                # everything piped to `kubectl apply -f -`
+
+    def ran(self, *needles: str) -> list[str]:
+        """The calls that contain every one of the given pieces of text."""
+        return [c for c in self.calls if all(n in c for n in needles)]
+
+    def by(self, tool: str) -> list[str]:
+        """The calls of one tool: by("pulumi"), by("docker"), by("curl") ..."""
+        return [c for c in self.calls if c.split(" ", 1)[0] == tool]
+
+    def index(self, *needles: str) -> int:
+        found = [i for i, c in enumerate(self.calls) if all(n in c for n in needles)]
+        assert found, f"no call with {needles}: {self.calls}"
+        return found[0]
+
+
+class Cloud:
+    """One imagined state of the project, and a way to run the script against it."""
+
+    def __init__(self, tmp: Path):
+        self.dir = tmp / "stub-state"
+        self.bin = tmp / "stub-bin"
+        self.dir.mkdir()
+        self.bin.mkdir()
+        scripts = {"gcloud": GCLOUD, "kubectl": KUBECTL, "curl": CURL, "git": GIT, "pulumi": PULUMI}
+        for name in ("uv", "docker", "gke-gcloud-auth-plugin"):
+            scripts[name] = PLAIN.replace("NAME", name)
+        for name, text in scripts.items():
+            path = self.bin / name
+            path.write_text(text, encoding="utf-8", newline="\n")
+            path.chmod(0o755)
+        self.adc = self.dir / "adc.json"
+        self.adc.write_text("{}", encoding="utf-8")
+
+    # ---- what exists already ----
+    def cluster(self, llm: str | None = "fake") -> Cloud:
+        (self.dir / "cluster").touch()
+        (self.dir / "stack").touch()
+        (self.dir / "state-bucket").touch()
+        if llm:
+            (self.dir / "llm").write_text(llm, encoding="utf-8")
+        return self
+
+    @property
+    def llm(self) -> str | None:
+        path = self.dir / "llm"
+        return path.read_text(encoding="utf-8") if path.exists() else None
+
+    # ---- run ----
+    def run(self, *args: str, without: tuple[str, ...] = (), adc: bool = True, **env: str) -> Run:
+        for name in without:                       # a tool that is not installed
+            (self.bin / name).unlink(missing_ok=True)
+        log = self.dir / "calls.log"
+        log.write_text("", encoding="utf-8")
+        (self.dir / "applied.yaml").write_text("", encoding="utf-8")
+        empty = self.dir / "home"
+        empty.mkdir(exist_ok=True)
+        keep = {k: v for k, v in os.environ.items()
+                if not k.startswith(("STUB_", "FOMO_", "PULUMI_", "CLOUDSDK_", "GOOGLE_", "GCP_"))
+                and k not in ("TAG", "BUILD", "ALLOW_DIRTY", "KUBECONFIG")}
+        # the developer's own Google login must not be what makes a test pass: every place the script looks
+        # for Application Default Credentials points into the test's folder
+        keep.update(PATH=str(self.bin) + os.pathsep + keep.get("PATH", ""), STUB_LOG=log.as_posix(),
+                    STUB_DIR=self.dir.as_posix(), REAL_KUBECTL=REAL_KUBECTL or "kubectl",
+                    HOME=empty.as_posix(), APPDATA=str(empty), CLOUDSDK_CONFIG=empty.as_posix(),
+                    GOOGLE_APPLICATION_CREDENTIALS=self.adc.as_posix() if adc else (self.dir / "none.json").as_posix(),
+                    FOMO_SCALE_HOLD="0")
+        keep.update(env)
+        done = subprocess.run([BASH, (ROOT / "scripts/deploy_gke.sh").as_posix(), *args], cwd=ROOT, env=keep,
+                              capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
+                              encoding="utf-8", errors="replace")
+        calls = [c.strip() for c in log.read_text(encoding="utf-8", errors="replace").splitlines() if c.strip()]
+        return Run(done.returncode, done.stdout + done.stderr, calls,
+                   (self.dir / "applied.yaml").read_text(encoding="utf-8", errors="replace"))
