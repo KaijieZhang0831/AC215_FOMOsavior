@@ -29,15 +29,16 @@ class Declared:
 
 
 class Recorder(pulumi.runtime.Mocks):
-    def __init__(self) -> None:
+    def __init__(self, unique_id: str = "100000000000087654321") -> None:
         self.resources: list[Declared] = []
+        self.unique_id = unique_id       # the 21 digits Google assigns to a service account when it is created
 
     def new_resource(self, args: pulumi.runtime.MockResourceArgs):
         self.resources.append(Declared(args.typ, args.name, dict(args.inputs)))
         outputs = dict(args.inputs)
         if args.typ == "gcp:serviceaccount/account:Account":   # what Google returns for a service account
             email = f"{args.inputs['accountId']}@{PROJECT}.iam.gserviceaccount.com"
-            outputs.update(email=email, name=f"projects/{PROJECT}/serviceAccounts/{email}")
+            outputs.update(email=email, name=f"projects/{PROJECT}/serviceAccounts/{email}", uniqueId=self.unique_id)
         if args.typ == "gcp:iam/workloadIdentityPool:WorkloadIdentityPool":
             outputs["name"] = (f"projects/{NUMBER}/locations/global/workloadIdentityPools/"
                                f"{args.inputs['workloadIdentityPoolId']}")
@@ -71,11 +72,12 @@ def event_loop():
 
 @pytest.fixture
 def deploy():
-    """deploy(settings) -> (resources declared, outputs as plain values)."""
-    def run(s: Settings):
+    """deploy(settings) -> (resources declared, outputs as plain values). A second argument stands for a
+    stack that is created anew: Google gives its service accounts other unique ids."""
+    def run(s: Settings, unique_id: str = "100000000000087654321"):
         from fomo_infra.stack import build
 
-        recorder = Recorder()
+        recorder = Recorder(unique_id)
         pulumi.runtime.set_mocks(recorder, project="fomosavior-gke", stack="test", preview=False)
         result: dict = {}
 

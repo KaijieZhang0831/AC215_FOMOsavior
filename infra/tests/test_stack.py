@@ -2,6 +2,8 @@
 program must never own. Each test names the rule it protects."""
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from conftest import NUMBER, PROJECT, Recorder, of_type, one, settings
@@ -146,9 +148,24 @@ def test_github_tokens_are_accepted_from_one_repository_and_one_branch_only(depl
     binding = one(resources, "deployer-github").inputs
     assert binding["role"] == "roles/iam.workloadIdentityUser"
     assert binding["member"] == (f"principalSet://iam.googleapis.com/projects/{NUMBER}/locations/global/"
-                                 "workloadIdentityPools/fomo-github/attribute.repository/owner/repo")
-    assert outputs["workloadIdentityProvider"].endswith("/workloadIdentityPools/fomo-github/providers/github")
+                                 "workloadIdentityPools/fomo-github-87654321/attribute.repository/owner/repo")
+    assert outputs["workloadIdentityProvider"].endswith("/workloadIdentityPools/fomo-github-87654321/providers/github")
     assert outputs["deployServiceAccount"] == email("fomo-gke-deployer")
+
+
+def test_a_stack_that_is_created_again_gets_a_pool_with_another_id(deploy):
+    """Google keeps a deleted pool's id for 30 days and refuses a new pool with it meanwhile. With a fixed id,
+    `deploy` after a `destroy` failed at the pool for a month. The id follows the deploy account's unique id,
+    which Google assigns anew each time the account is created."""
+    ids = []
+    for unique_id in ("100000000000087654321", "117000000000011112222"):
+        resources, outputs = deploy(settings(github_repository="owner/repo"), unique_id)
+        pool = one(resources, "github-pool").inputs["workloadIdentityPoolId"]
+        assert re.fullmatch(r"fomo-github-\d{8}", pool) and 4 <= len(pool) <= 32      # what Google accepts as an id
+        assert one(resources, "github-provider").inputs["workloadIdentityPoolId"] == pool
+        assert f"/workloadIdentityPools/{pool}/providers/github" in outputs["workloadIdentityProvider"]
+        ids.append(pool)
+    assert ids == ["fomo-github-87654321", "fomo-github-11112222"]
 
 
 def test_the_deploy_identity_can_push_images_roll_out_and_read_the_data_it_checks_and_nothing_else(deploy):

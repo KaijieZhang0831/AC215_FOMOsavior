@@ -10,7 +10,8 @@ name: deploy
 # workflow touches nothing. Switching it on needs, once (docs/deployment.md, "Continuous deployment"):
 #   1. the cluster and the deploy identity: scripts/deploy_gke.sh deploy
 #   2. two more repository variables, printed by `pulumi stack output` (identifiers, not secrets):
-#        GCP_WORKLOAD_IDENTITY_PROVIDER   projects/<number>/locations/global/workloadIdentityPools/fomo-github/providers/github
+#        GCP_WORKLOAD_IDENTITY_PROVIDER   projects/<number>/locations/global/workloadIdentityPools/fomo-github-<digits>/providers/github
+#                                         (new digits after a destroy and a new deploy: set it again then)
 #        GCP_DEPLOY_SERVICE_ACCOUNT       fomo-gke-deployer@<project>.iam.gserviceaccount.com
 #   3. optionally, required reviewers on the environment `gke` (Settings > Environments)
 #

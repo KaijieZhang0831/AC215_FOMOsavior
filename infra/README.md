@@ -9,7 +9,7 @@ themselves are in [`k8s/`](../k8s/).
 | service account `fomo-gke-nodes` | nodes pull images and write logs with a minimal identity, not the project's default compute account |
 | service accounts `fomo-gke-agent`, `fomo-gke-rag` | Workload Identity: the pods read the data bucket without a key file |
 | `roles/aiplatform.user` for `fomo-gke-agent` | **only while `vertexAccess` is `true`**; off by default, so a cluster on the fake LLM cannot reach a model |
-| pool `fomo-github`, service account `fomo-gke-deployer` | a deploy workflow can sign in from this repository's `main` branch without a key |
+| pool `fomo-github-<8 digits>`, service account `fomo-gke-deployer` | a deploy workflow can sign in from this repository's `main` branch without a key. The digits change each time the stack is created: a deleted pool's id cannot be used again for 30 days |
 
 Never declared, so `pulumi destroy` cannot delete them: the data bucket, the image repository and its images,
 the Cloud Run services, the training pipeline's resources. The program only adds members to the bucket's and

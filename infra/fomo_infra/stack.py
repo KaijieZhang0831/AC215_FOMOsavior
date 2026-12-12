@@ -9,7 +9,8 @@
                  fomo-gke-agent   reads the data bucket; may call Vertex AI only while vertexAccess is true
                  fomo-gke-rag     reads the data bucket
   deployment   optional: an identity GitHub Actions can take on from one repository and one branch
-               (Workload Identity Federation, no key) to push images and roll them out.
+               (Workload Identity Federation, no key) to push images and roll them out. Its pool is
+               fomo-github-<8 digits>: new digits each time the stack is created (see below, at the pool).
 
 Not managed here, on purpose: the data bucket, the image repository and its images, the Cloud Run services
 of Milestones 3 and 4, the training pipeline's resources. The program only ADDS members to the bucket's and
@@ -127,8 +128,18 @@ def build(s: Settings) -> Deployment:
 
     # ---- deployment from GitHub Actions ------------------------------------------------------------------
     if s.github_repository:
+        deployer = d.add("deployer", gcp.serviceaccount.Account(
+            "deployer", project=s.project, account_id="fomo-gke-deployer",
+            display_name="FOMOsavior deploy workflow",
+            description=f"GitHub Actions of {s.github_repository} ({s.deploy_branch}): push images, roll them out"))
+        # A deleted pool keeps its id for 30 days, and Google refuses a new pool with that id meanwhile
+        # (iam/docs/manage-workload-identity-pools-providers). With a fixed id, a `deploy` after a `destroy`
+        # would fail here for a month. So the id ends in digits of the deploy account's unique id, which
+        # Google assigns when the account is created: a new id whenever the stack is created anew, the same id
+        # for as long as it lives. Deleted pools disappear by themselves after the 30 days.
         pool = d.add("github-pool", gcp.iam.WorkloadIdentityPool(
-            "github-pool", project=s.project, workload_identity_pool_id="fomo-github",
+            "github-pool", project=s.project,
+            workload_identity_pool_id=deployer.unique_id.apply(lambda unique: f"fomo-github-{unique[-8:]}"),
             display_name="GitHub Actions",
             description="Workflows of the FOMOsavior repository",
             opts=after_apis))
@@ -147,10 +158,6 @@ def build(s: Settings) -> Deployment:
             # included), are refused here, before a role is even looked at.
             attribute_condition=(f'assertion.repository == "{s.github_repository}" && '
                                  f'assertion.ref == "refs/heads/{s.deploy_branch}"')))
-        deployer = d.add("deployer", gcp.serviceaccount.Account(
-            "deployer", project=s.project, account_id="fomo-gke-deployer",
-            display_name="FOMOsavior deploy workflow",
-            description=f"GitHub Actions of {s.github_repository} ({s.deploy_branch}): push images, roll them out"))
         d.add("deployer-github", gcp.serviceaccount.IAMMember(
             "deployer-github", service_account_id=deployer.name, role="roles/iam.workloadIdentityUser",
             member=pool.name.apply(

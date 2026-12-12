@@ -317,6 +317,12 @@ To switch it off again, set `GKE_DEPLOY_ENABLED` to anything else. Google accept
 from this repository and only for `refs/heads/main`; a pull request, a fork or another branch is refused
 before any role is looked at.
 
+Two things to know once it is on. A commit is rolled out only while it is still the newest of `main`: a
+`tests` run that finishes late, or is run again later, does not take the cluster back to its old commit.
+And after a `destroy` followed by a new `deploy`, `GCP_WORKLOAD_IDENTITY_PROVIDER` has a new value and must
+be set again: the pool is `fomo-github-<8 digits>` with new digits each time, because Google keeps a deleted
+pool's id for 30 days and refuses to create another pool with it meanwhile.
+
 ## 9. Scaling
 
 The frontend is stateless, so it is the Deployment to scale. `agent-api` stays at one replica on purpose
@@ -410,7 +416,8 @@ scripts/deploy_gke.sh destroy      # or scripts/destroy_gke.sh
 
 It names the project, the Pulumi stack and everything that will go, and asks for the word `destroy-fomo`.
 Then it deletes the namespace (which releases the load balancer) and runs `pulumi destroy`: the cluster, the
-four service accounts, their role bindings and the GitHub pool. It leaves the data bucket, the images, the
+four service accounts, their role bindings and the GitHub pool (Google keeps the deleted pool for 30 days,
+at no cost; the next `deploy` creates one with another id). It leaves the data bucket, the images, the
 Cloud Run services, the tuned model, the enabled APIs and the state bucket, and prints the three things you
 may want to remove by hand afterwards.
 

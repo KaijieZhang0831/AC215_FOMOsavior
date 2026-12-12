@@ -703,7 +703,7 @@ EOF
 About to delete, in project $PROJECT (Pulumi stack $STACK, state in $STATE_BUCKET):
   - the namespace $NS of cluster $CLUSTER: the app's pods and its load balancer (the public address);
   - what infra/ created: the cluster $CLUSTER, the service accounts fomo-gke-nodes, fomo-gke-agent,
-    fomo-gke-rag and fomo-gke-deployer, their role bindings, and the pool fomo-github.
+    fomo-gke-rag and fomo-gke-deployer, their role bindings, and the GitHub identity pool.
 Not touched: the bucket and its data, the images, the Cloud Run services, the training resources, the
 state bucket, and the APIs that were enabled.
 EOF
