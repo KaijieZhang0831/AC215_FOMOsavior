@@ -59,7 +59,8 @@ case "$all" in
     [ "${STUB_NO_ANSWER:-}" = bucket ] && { echo "ERROR: (gcloud.storage.buckets.describe) There was a problem refreshing your current auth tokens" >&2; exit 1; }
     [ -f "$STUB_DIR/state-bucket" ] && echo state || { echo "ERROR: (gcloud.storage.buckets.describe) gs://ac215-508704-pulumi-state not found: 404." >&2; exit 1; } ;;
   *" storage buckets create "*) touch "$STUB_DIR/state-bucket" ;;
-  *" compute regions list "*) printf 'CPUS\t%s\t0\nE2_CPUS\t24\t0\nSSD_TOTAL_GB\t500\t80\n' "${STUB_CPUS-200}" ;;
+  # (limits and usage as gcloud prints them: with a decimal point)
+  *" compute regions list "*) printf 'CPUS\t%s.0\t0.0\nE2_CPUS\t24.0\t0.0\nIN_USE_ADDRESSES\t%s.0\t1.0\nSSD_TOTAL_GB\t500.0\t80.0\n' "${STUB_CPUS-200}" "${STUB_ADDRESSES-9}" ;;
   *" compute forwarding-rules list "*) [ -n "${STUB_LEFT_RULES:-}" ] && echo "$STUB_LEFT_RULES" ;;
   *" container clusters describe "*)
     [ "${STUB_NO_ANSWER:-}" = cluster ] && { echo "ERROR: (gcloud.container.clusters.describe) There was a problem refreshing your current auth tokens" >&2; exit 1; }

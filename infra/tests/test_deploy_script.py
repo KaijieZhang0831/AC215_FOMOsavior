@@ -108,6 +108,17 @@ def test_a_small_cpu_quota_is_pointed_out_but_does_not_block(cloud):
     assert run.code == 0 and "CPU quota in us-east1: 4 free; the cluster needs about 4 to 8" in run.out
 
 
+def test_the_quota_of_external_addresses_is_reported_because_every_node_uses_one(cloud):
+    """The project has 8 per region (read on 2026-12-12), and the cluster needs one per node plus one for the
+    load balancer. Running out leaves pods Pending instead of failing the deployment, so it is said before."""
+    run = cloud.run("check")                                     # 9 allowed, 1 in use
+    assert run.code == 0, run.out
+    assert "note  external addresses in us-east1: 8 free; one per node and one for the load balancer" in run.out
+    assert "IN_USE_ADDRESSES" in run.out
+    roomy = cloud.run("check", STUB_ADDRESSES="64")
+    assert roomy.code == 0 and "ok    external addresses in us-east1: 63 free" in roomy.out
+
+
 def test_every_gcloud_request_names_the_project_or_a_bucket_of_it(cloud):
     run = cloud.run("check")
     for call in run.ran("gcloud "):
@@ -172,7 +183,7 @@ def test_an_ordinary_failure_is_not_taken_for_a_policy_refusal(cloud):
     policy message: that message tells people to stop and wait for Google."""
     denied = "ERROR: (gcloud) PERMISSION_DENIED: Permission 'compute.regions.list' denied on resource"
     run = cloud.run("check", STUB_SUSPENDED_ON="compute regions list", STUB_REFUSAL=denied)
-    assert run.code == 0 and "STOP" not in run.out and "the CPU quota of us-east1 cannot be read" in run.out
+    assert run.code == 0 and "STOP" not in run.out and "the quotas of us-east1 cannot be read" in run.out
     noisy = cloud.cluster().run("rollout", STUB_NOISE_ON="builds submit",
                                 STUB_NOISE="npm warn: this release violates the peer dependency policy of react")
     assert noisy.code == 0 and "STOP" not in noisy.out and "deployment: all checks passed" in noisy.out

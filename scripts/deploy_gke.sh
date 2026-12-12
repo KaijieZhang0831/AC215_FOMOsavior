@@ -321,8 +321,14 @@ check_all() {   # check_all infra|rollout: `rollout` leaves out what only the in
     free="$(printf '%s\n' "$value" | awk '$1 == "CPUS" {printf "%d", $2 - $3}')"
     if [ "${free:-0}" -ge 8 ]; then ok "CPU quota in $REGION: $free free (the cluster needs about 4 to 8)"
     else note "CPU quota in $REGION: ${free:-unknown} free; the cluster needs about 4 to 8"; fi
+    # Every node has a public address of its own (it pulls images and reaches the bucket with it) and the
+    # load balancer has one. A project that never asked for more has 8 per region, which is the tightest
+    # limit this deployment meets: a quota that runs out leaves pods Pending, it does not fail the deploy.
+    free="$(printf '%s\n' "$value" | awk '$1 == "IN_USE_ADDRESSES" {printf "%d", $2 - $3}')"
+    if [ "${free:-0}" -ge 10 ]; then ok "external addresses in $REGION: $free free (one per node and one for the load balancer: about 5 to 7)"
+    else note "external addresses in $REGION: ${free:-unknown} free; one per node and one for the load balancer are needed, about 5 to 7. If pods stay Pending, look for IN_USE_ADDRESSES in the events and ask for more (console: IAM & Admin > Quotas)"; fi
   else
-    note "the CPU quota of $REGION cannot be read"
+    note "the quotas of $REGION cannot be read"
   fi
 
   echo "== what exists already"
