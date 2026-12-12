@@ -47,8 +47,9 @@ hand. Milestone 5 puts the same three images on Kubernetes, makes the deployment
 rehearsal, and extends the pipeline from "test" to "test, then deploy". This section covers the
 infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md).
 
-> **Status on 2026-12-12.** Everything below is written and tested offline, and the Kubernetes deployment is
-> verified on a local cluster. **It is not running on GKE yet**: creating the cluster costs money and is the
+> **Status on 2026-12-12.** Everything below is written and tested offline, the workflow passes on GitHub, and
+> the Kubernetes deployment is verified on a local cluster, on a laptop and in the CI job that creates one.
+> **It is not running on GKE yet**: creating the cluster costs money and is the
 > team's decision, and no real model has been called on Kubernetes. There is no Milestone 5 public address
 > yet. Where a line says "local", read it as that and no more.
 
@@ -58,8 +59,8 @@ infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md
 | The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; `pulumi preview` with the network closed, and once with the project's credentials against an empty state (22 to create, no error). Never applied |
 | One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 91 tests against stand-ins of gcloud, kubectl and pulumi; `check` and `plan` run read-only against the project: nothing stands in the way |
 | The same deployment on your machine | [`scripts/k8s_local.sh`](scripts/k8s_local.sh) | run: [evidence](docs/ms5_evidence/) |
-| CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | the jobs' commands were run locally; the two new jobs have not run on GitHub yet |
-| Continuous deployment after the tests pass on `main`, switched off until the team enables it | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | checked with actionlint, and its rules by tests that read the workflow as data; never run |
+| CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | on GitHub: run 112 (commit `a702b42`, 2026-12-12) passed all eleven jobs, the two new ones included. Run 111, the first, had failed one check of `kubernetes` ([what it found](docs/testing.md#results)) |
+| Continuous deployment after the tests pass on `main`, switched off until the team enables it | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | checked with actionlint, and its rules by tests that read the workflow as data. On GitHub its job has been skipped after every `tests` run so far, as it must be while the switch is off; a rollout has never run |
 | Scaling: frontend replicas up and down with requests running | `scripts/k8s_local.sh scale-demo`, `scripts/deploy_gke.sh scale-demo` | local: 1 -> 3 -> 1, every request answered ([output](docs/ms5_evidence/local_scale_demo.txt)). GKE: not yet |
 | Coverage and what is not tested | [`docs/testing.md`](docs/testing.md) | measured on this branch |
 
@@ -93,12 +94,12 @@ team chose to add, after the Milestone 4 review asked why deploying took several
 
 | # | Requirement | Owner | Implementation | Evidence | Status | Remaining |
 |---|---|---|---|---|---|---|
-| 1 | Deploy the application to a Kubernetes cluster | Zun (first manifests: Monica) | [`k8s/`](k8s/), [`infra/`](infra/), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | local cluster: [`docs/ms5_evidence/`](docs/ms5_evidence/) | IMPLEMENTED AND VERIFIED LOCALLY; on GKE: IMPLEMENTED, NOT CLOUD VERIFIED | team go-ahead, two tools to install, `deploy`, then record the result |
+| 1 | Deploy the application to a Kubernetes cluster | Zun (first manifests: Monica) | [`k8s/`](k8s/), [`infra/`](infra/), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | local cluster: [`docs/ms5_evidence/`](docs/ms5_evidence/) | IMPLEMENTED AND VERIFIED LOCALLY; on GKE: IMPLEMENTED, NOT CLOUD VERIFIED | team go-ahead, `deploy`, then record the result |
 | 2 | Demonstrate scaling by hand; commands and screenshots or logs | Zun | `scale-demo` in both scripts; commands in [`docs/deployment.md`](docs/deployment.md#9-scaling) | [`local_scale_demo.txt`](docs/ms5_evidence/local_scale_demo.txt) | IMPLEMENTED AND VERIFIED LOCALLY | the same on GKE, with a screenshot |
-| 3 | Unit tests across every container | all; workflow: Zun | jobs `test` (corpus, rag, agent, training), `frontend`, `infra` | [`docs/testing.md`](docs/testing.md) | IMPLEMENTED AND VERIFIED LOCALLY | first run on GitHub after the push |
-| 4 | Integration tests across the exposed API on every pull request | Zun, Ivy | jobs `e2e`, `e2e-retrieval` (docker compose) and `kubernetes` (kind) | [`local_test.txt`](docs/ms5_evidence/local_test.txt), [`local_playwright.txt`](docs/ms5_evidence/local_playwright.txt) | IMPLEMENTED AND VERIFIED LOCALLY | job `kubernetes` has not run on a GitHub runner yet |
-| 5 | Deploy to the cluster when changes are merged into `main` | Zun | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | actionlint; the script it runs is tested | IMPLEMENTED, NOT CLOUD VERIFIED (switched off) | a cluster, three repository variables, one observed run |
-| 6 | At least 70% line coverage of the API and backend | all; gate: Zun | `--cov-fail-under=70` in job `test` | [`docs/testing.md`](docs/testing.md) | IMPLEMENTED AND VERIFIED LOCALLY | none |
+| 3 | Unit tests across every container | all; workflow: Zun | jobs `test` (corpus, rag, agent, training), `frontend`, `infra` | [`docs/testing.md`](docs/testing.md); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
+| 4 | Integration tests across the exposed API on every pull request | Zun, Ivy | jobs `e2e`, `e2e-retrieval` (docker compose) and `kubernetes` (kind) | [`local_test.txt`](docs/ms5_evidence/local_test.txt), [`local_playwright.txt`](docs/ms5_evidence/local_playwright.txt); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none (the first run on GitHub found a fault in the checks' timing: [`docs/testing.md`](docs/testing.md#results)) |
+| 5 | Deploy to the cluster when changes are merged into `main` | Zun | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | actionlint; the script it runs is tested; on GitHub its job is skipped while the switch is off (after runs 111 and 112) | IMPLEMENTED, NOT CLOUD VERIFIED (switched off) | a cluster, three repository variables, one observed rollout |
+| 6 | At least 70% line coverage of the API and backend | all; gate: Zun | `--cov-fail-under=70` in job `test` | [`docs/testing.md`](docs/testing.md); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
 | 7 | Document what functions and modules lack testing | Zun, with each service's owner | [`docs/testing.md`](docs/testing.md) | the list itself | IMPLEMENTED AND VERIFIED LOCALLY | owners to confirm their parts |
 | 8 | ML workflow: data preprocessing in the pipeline | Jacky | `build_data` step, [`src/training/training/pipeline.py`](src/training/training/pipeline.py) | [Milestone 3 runs](#milestone-3-runs-evidence-and-results) | TEAMMATE DEPENDENCY: built in Milestone 3, not run again | see 11 |
 | 9 | ML workflow: model training | Jacky | `tune` step (Vertex AI tuning job) | Milestone 3 runs of 2026-11-06 and 2026-11-12 | TEAMMATE DEPENDENCY: historical runs; no new fine-tuning by decision | REQUIRES INSTRUCTOR APPROVAL: is evidence of the earlier real runs plus an offline rehearsal enough? |

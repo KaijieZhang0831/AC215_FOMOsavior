@@ -5,14 +5,15 @@ the team's Google Cloud project `ac215-508704`. What the Kubernetes objects are 
 [`k8s/README.md`](../k8s/README.md); what Google Cloud resources are created is in
 [`infra/README.md`](../infra/README.md). This page is the guide to running it.
 
-> **Where things stand (2026-12-11, evening).**
+> **Where things stand (2026-12-12).**
 >
 > | | State |
 > |---|---|
-> | Manifests, scripts, Pulumi program, CI and CD workflows | written; in the repository |
+> | Manifests, scripts, Pulumi program, CI and CD workflows | written; on `main` |
 > | Local Kubernetes (kind) | **verified**: every check, scaling, failure drills, browser tests ([evidence](ms5_evidence/)) |
-> | GKE | **not deployed.** No cluster exists; creating one costs money and waits for the team's go-ahead. `scripts/deploy_gke.sh check` passes against the project except for two tools missing on the machine it ran on |
-> | Deploy workflow | written, checked with actionlint, **switched off** (repository variable not set) |
+> | CI on GitHub | **passes**: run 112 (commit `a702b42`), all eleven jobs, among them the app on a kind cluster inside the runner. Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
+> | GKE | **not deployed.** No cluster exists; creating one costs money and waits for the team's go-ahead. `scripts/deploy_gke.sh check` and `plan` run clean against the project ([section 2](#2-prerequisites)) |
+> | Deploy workflow | written, checked with actionlint, **switched off** (repository variable not set): on GitHub its job is skipped after each `tests` run |
 > | A real model on Kubernetes | **never called.** New clusters answer with the offline fake LLM |
 >
 > Nothing on this page that describes GKE has been observed on GKE yet. It is what the code does, checked
@@ -387,7 +388,7 @@ GKE's load balancer. The levels are kept apart:
 | Unit | functions and modules of each service | run; numbers in [`testing.md`](testing.md) |
 | Integration | services together through their HTTP APIs (docker compose, fake LLM) | run in CI (`e2e`, `e2e-retrieval`) |
 | Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows, the deploy script against stand-ins | run: 183 tests |
-| System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)) |
+| System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)), and in CI on every pull request and every push to `main` (job `kubernetes`) |
 | GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **not run** |
 | Real model | Gemini's answers, latency, refusals | **not run** on Kubernetes, by decision; one question by hand after the switch |
 | Benchmark and fine-tuning | scores, tuned model | **not run** in this milestone; the results of Milestones 3 and 4 stand |

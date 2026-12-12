@@ -83,7 +83,9 @@ retrieval error. The scripts now wait until the app answers through its Services
 (`cb712aa`; the same wait in the GKE verification, `dee35fa`). The first version of that fix passed on Linux
 and failed on Windows, where Git Bash hands `curl -o /dev/null` a path that a Windows program cannot open;
 one test now runs the helper with the real curl. Each of the two faults was invisible on one of the two
-systems, which is the reason the job runs on GitHub and not only on a laptop.
+systems, which is the reason the job runs on GitHub and not only on a laptop. Run 112, on the fixed scripts
+(commit `a702b42`), passed all eleven jobs; in `kubernetes`: 28 of 28 checks, 6 browser tests, 2,996 of 2,996
+requests answered during scaling, the failure drills 10 of 10 and the request limits 6 of 6.
 
 ## What the tests do not run
 
@@ -145,7 +147,7 @@ Not part of any coverage number, and with no test that runs it:
 | `scripts/corpus_*.sh`, `scripts/snapshot.sh` | data collection helpers | not run by tests (one test checks how `run_all.sh` calls `snapshot.sh`) |
 | `scripts/k8s_local.sh`, `scripts/e2e_local.sh` | checks that need Docker | each is a CI job of its own; no unit test |
 | `scripts/deploy_gke.sh` | the GKE deployment | 91 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` and `plan`, which change nothing, were run against the project |
-| `.github/workflows/deploy.yml` | continuous deployment | linted, and its rules are checked by 8 tests that read both workflows as data; never run |
+| `.github/workflows/deploy.yml` | continuous deployment | linted, and its rules are checked by 8 tests that read both workflows as data. On GitHub its one job has only been skipped (the switch is off), so no step of it has ever run |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
 | `src/frontend` | the React page | 28 Vitest tests and 6 browser tests; line coverage is not measured |
