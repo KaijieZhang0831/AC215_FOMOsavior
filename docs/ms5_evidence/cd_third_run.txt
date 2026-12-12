@@ -1,0 +1,246 @@
+# Continuous deployment to the GKE cluster fomo (project ac215-508704, us-east1). Real output of
+# 2026-12-12, times in UTC. The cluster answers with the offline fake LLM: no model was called.
+#
+# The third automatic rollout: the push of commit 40ea66a at 10:24:57 (documentation and evidence of the
+# first two), tests run 117, deploy run 8. Then what the cluster's autoscaler did in the half hour after it:
+# it removed three nodes one after another and deleted the one agent-api pod with each. The last part has
+# the region's disk quota at two moments. Pod addresses are written as <pod address>.
+
+## workflow tests, run 117: the jobs
+
+run 48963011395 #117 attempt 1 | workflow: tests | event: push | branch: main | commit: 40ea66ad770d2a15609c8d7d6653a342558fab4f | status: completed | conclusion: success | created: 2026-12-12T10:25:01Z | started: 2026-12-12T10:25:01Z | updated: 2026-12-12T10:30:52Z
+    frontend           success  28 s
+    lint               success  8 s
+    test (rag)         success  21 s
+    kubernetes         success  349 s
+    compose            success  124 s
+    infra              success  52 s
+    e2e-retrieval      success  117 s
+    e2e                success  113 s
+    test (corpus)      success  26 s
+    test (training)    success  144 s
+    test (agent)       success  138 s
+
+## workflow deploy, run 8: every step
+
+run 48963552660 #8 attempt 1 | workflow: deploy | event: workflow_run | branch: main | commit: 40ea66ad770d2a15609c8d7d6653a342558fab4f | status: completed | conclusion: success | created: 2026-12-12T10:30:54Z | started: 2026-12-12T10:30:54Z | updated: 2026-12-12T10:35:46Z
+job 150598073390 | rollout | completed | success | started 2026-12-12T10:30:57Z | completed 2026-12-12T10:35:45Z | 288 s | runner: ['ubuntu-latest']
+    step  1: success      1 s  Set up job
+    step  2: success      3 s  Run actions/checkout@v4
+    step  3: skipped      0 s  Did the tests pass for this commit? (asked when the run was started by hand)
+    step  4: success      1 s  Is this still the newest commit of main?
+    step  5: success      1 s  Sign in to Google Cloud (Workload Identity Federation, no key)
+    step  6: success     48 s  Run google-github-actions/setup-gcloud@v2
+    step  7: success      1 s  Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+    step  8: success    223 s  Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+    step  9: success      3 s  What is running
+    step 17: success      0 s  Post Sign in to Google Cloud (Workload Identity Federation, no key)
+    step 18: success      0 s  Post Run actions/checkout@v4
+    step 19: success      0 s  Complete job
+
+## the job's log of that step: what was pushed, applied and checked (docker's build output left out)
+
+2026-12-12 10:32:01 building us-east1-docker.pkg.dev/ac215-508704/fomo/agent:40ea66a (docker)
+40ea66a: digest: sha256:d86cfcd679bfa29042c0652245cafd555784b82e40e4ba7d666ada51d931c75d size: 856
+2026-12-12 10:32:31 building us-east1-docker.pkg.dev/ac215-508704/fomo/rag:40ea66a (docker)
+40ea66a: digest: sha256:70ead1604e8508f0515ae123e4e79d61bd104164483ad40c135c8a06ac79b73d size: 856
+2026-12-12 10:33:16 building us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:40ea66a (docker)
+40ea66a: digest: sha256:9db6cb2394fae49e16904177be5daa6edc408cbab48a9ceabacc4c23995149ac size: 856
+namespace/fomo configured
+2026-12-12 10:33:48 which model answers: FOMO_LLM=fake (the cluster's setting, left as it is)
+2026-12-12 10:33:48 applying k8s/overlays/gke with images 40ea66a
+namespace/fomo configured
+serviceaccount/agent-api unchanged
+serviceaccount/frontend unchanged
+serviceaccount/rag-api unchanged
+configmap/agent-api-8hgh787594 unchanged
+configmap/frontend-nginx-ccd62c5ftb unchanged
+configmap/rag-api-mdd7t6hcgc unchanged
+service/agent-api unchanged
+service/frontend unchanged
+service/rag-api unchanged
+deployment.apps/agent-api configured
+deployment.apps/frontend configured
+deployment.apps/rag-api configured
+networkpolicy.networking.k8s.io/agent-api-from-frontend unchanged
+networkpolicy.networking.k8s.io/rag-api-from-agent unchanged
+deployment "frontend" successfully rolled out
+deployment "rag-api" successfully rolled out
+deployment "agent-api" successfully rolled out
+2026-12-12 10:35:29 waiting for the load balancer's address
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=fake)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  agent-api reaches rag-api through its Service
+PASS  one question goes through the whole app and is answered by the fake LLM (no model call)
+PASS  its retrieval went through rag-api: chunks in the trace, no retrieval error
+deployment: all checks passed
+
+## does the cluster run what run 8 pushed?
+
+The three digests docker printed in the job are in the block above. The same tags in the repository and the
+pods, read again before any later rollout:
+
+# read 2026-12-12 11:36:47 UTC
+$ kubectl get pods -n fomo   (image and the digest the container runs)
+agent-api-8c97bbdb-zwl5q  agent:40ea66a  agent@sha256:d86cfcd679bfa29042c0652245cafd555784b82e40e4ba7d666ada51d931c75d
+frontend-69cc8c97fb-sx5tp  frontend-k8s:40ea66a  frontend-k8s@sha256:9db6cb2394fae49e16904177be5daa6edc408cbab48a9ceabacc4c23995149ac
+frontend-69cc8c97fb-vvkd7  frontend-k8s:40ea66a  frontend-k8s@sha256:9db6cb2394fae49e16904177be5daa6edc408cbab48a9ceabacc4c23995149ac
+rag-api-78bb967b6c-lbmg7  rag:40ea66a  rag@sha256:70ead1604e8508f0515ae123e4e79d61bd104164483ad40c135c8a06ac79b73d
+
+$ gcloud artifacts docker images describe <repository>/<image>:40ea66a   (the digest the tag points to)
+agent:40ea66a  sha256:d86cfcd679bfa29042c0652245cafd555784b82e40e4ba7d666ada51d931c75d
+rag:40ea66a  sha256:70ead1604e8508f0515ae123e4e79d61bd104164483ad40c135c8a06ac79b73d
+frontend-k8s:40ea66a  sha256:9db6cb2394fae49e16904177be5daa6edc408cbab48a9ceabacc4c23995149ac
+
+## pods of the app that the autoscaler deleted on 2026-12-12
+
+Cloud Logging, every event of namespace fomo with the reason ScaleDown since the cluster was created at 08:27
+(`gcloud logging read`, resource k8s_pod). Kubernetes itself keeps events for about an hour.
+
+2026-12-12T09:19:38Z Normal  ScaleDown            Pod/frontend-7f68764c96-hnwgb          deleting pod for node scale down
+2026-12-12T09:31:04Z Normal  ScaleDown            Pod/frontend-7f68764c96-2j7pq          deleting pod for node scale down
+2026-12-12T09:50:55Z Normal  ScaleDown            Pod/frontend-75985b59d4-gnhm9          deleting pod for node scale down
+2026-12-12T10:40:16Z Normal  ScaleDown            Pod/frontend-69cc8c97fb-vnhdp          deleting pod for node scale down
+2026-12-12T10:46:33Z Normal  ScaleDown            Pod/agent-api-8c97bbdb-jjrss           deleting pod for node scale down
+2026-12-12T10:46:33Z Normal  ScaleDown            Pod/frontend-69cc8c97fb-rl48c          deleting pod for node scale down
+2026-12-12T10:57:21Z Normal  ScaleDown            Pod/agent-api-8c97bbdb-n8p5t           deleting pod for node scale down
+2026-12-12T10:57:21Z Normal  ScaleDown            Pod/frontend-69cc8c97fb-vh6rg          deleting pod for node scale down
+2026-12-12T10:58:54Z Normal  ScaleDown            Pod/frontend-69cc8c97fb-p2fqq          deleting pod for node scale down
+2026-12-12T10:58:54Z Normal  ScaleDown            Pod/agent-api-8c97bbdb-pvd2k           deleting pod for node scale down
+
+## the autoscaler's own log around those deletions (10:32 to 11:23)
+
+Cloud Logging, log cluster-autoscaler-visibility of the cluster: 57 entries, of them
+0 scale-up decisions, 5 scale-down decisions, 13 reports of nodes it would not remove. One line per decision or report:
+
+2026-12-12T10:35:03Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable kube-dns-autoscaler-6f65b547cd-ndt2d (nodes in all: 1)
+2026-12-12T10:35:25Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable event-exporter-gke-5c75d68dc6-nzmtf (nodes in all: 1)
+2026-12-12T10:36:39Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-dc128885-6bm8: no.scale.down.node.pod.not.backed.by.controller lookahead-virtual-pod-default-0 ; gk3-fomo-nap-xtuhvp76-005ce52d-xbvl: no.scale.down.node.no.place.to.move.pods (nodes in all: 2)
+2026-12-12T10:36:56Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable kube-dns-8466ff48d4-kmn9p (nodes in all: 1)
+2026-12-12T10:37:12Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-005ce52d-6wv2 (its use is not given) | pods to move: kube-system/konnectivity-agent-5db79c4886-8frmj (1 in all)
+2026-12-12T10:40:15Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-dc128885-6bm8 (cpu 7%, mem 6%) | pods to move: fomo/frontend-69cc8c97fb-vnhdp, kube-system/konnectivity-agent-5db79c4886-26ttm (2 in all)
+2026-12-12T10:40:39Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable egress-nat-controller-78647596dd-5wrzw (nodes in all: 1)
+2026-12-12T10:41:02Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable event-exporter-gke-5c75d68dc6-nzmtf (nodes in all: 1)
+2026-12-12T10:41:24Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable kube-dns-autoscaler-6f65b547cd-ndt2d (nodes in all: 1)
+2026-12-12T10:41:56Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-005ce52d-xbvl: no.scale.down.node.no.place.to.move.pods ; gk3-fomo-nap-xtuhvp76-005ce52d-mjsp: no.scale.down.node.pod.not.backed.by.controller lookahead-virtual-pod-default-0 (nodes in all: 2)
+2026-12-12T10:42:29Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable antrea-controller-horizontal-autoscaler-7d9b47959d-sr4nl (nodes in all: 1)
+2026-12-12T10:44:17Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.kube.system.unmovable metrics-server-v1.36.0-56ff6454d9-twlf4 (nodes in all: 1)
+2026-12-12T10:46:33Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-005ce52d-xbvl (cpu 91%, mem 99%) | pods to move: fomo/agent-api-8c97bbdb-jjrss, fomo/frontend-69cc8c97fb-rl48c, kube-system/konnectivity-agent-5db79c4886-q65pf (3 in all)
+2026-12-12T10:46:46Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-005ce52d-mjsp: no.scale.down.node.no.place.to.move.pods (nodes in all: 1)
+2026-12-12T10:48:42Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-dc128885-dzq2: no.scale.down.node.no.place.to.move.pods (nodes in all: 1)
+2026-12-12T10:53:50Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-dc128885-dzq2: no.scale.down.node.no.place.to.move.pods (nodes in all: 1)
+2026-12-12T10:57:20Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-005ce52d-mjsp (cpu 91%, mem 99%) | pods to move: fomo/frontend-69cc8c97fb-vh6rg, kube-system/konnectivity-agent-5db79c4886-ftlf4, fomo/agent-api-8c97bbdb-n8p5t (3 in all)
+2026-12-12T10:58:53Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-dc128885-dzq2 (cpu 91%, mem 98%) | pods to move: fomo/agent-api-8c97bbdb-pvd2k, fomo/frontend-69cc8c97fb-p2fqq, kube-system/konnectivity-agent-5db79c4886-ftsgh (3 in all)
+
+Node count and the count it was heading for, at every change (the same log, up to 2026-12-12T11:22:36Z):
+
+    2026-12-12T10:32:15Z   nodes 2   target 2
+    2026-12-12T10:33:54Z   nodes 2   target 3
+    2026-12-12T10:33:59Z   nodes 2   target 4
+    2026-12-12T10:34:52Z   nodes 4   target 4
+    2026-12-12T10:37:57Z   nodes 4   target 3
+    2026-12-12T10:38:41Z   nodes 3   target 3
+    2026-12-12T10:39:20Z   nodes 3   target 4
+    2026-12-12T10:40:39Z   nodes 4   target 4
+    2026-12-12T10:41:34Z   nodes 4   target 3
+    2026-12-12T10:43:24Z   nodes 3   target 3
+    2026-12-12T10:46:40Z   nodes 3   target 4
+    2026-12-12T10:47:24Z   nodes 4   target 4
+    2026-12-12T10:47:52Z   nodes 4   target 3
+    2026-12-12T10:48:47Z   nodes 3   target 3
+    2026-12-12T10:49:31Z   nodes 4   target 3
+    2026-12-12T10:49:37Z   nodes 3   target 3
+    2026-12-12T10:57:20Z   nodes 3   target 4
+    2026-12-12T10:57:27Z   nodes 3   target 5
+    2026-12-12T10:58:02Z   nodes 3   target 4
+    2026-12-12T10:58:20Z   nodes 4   target 4
+    2026-12-12T10:58:42Z   nodes 4   target 3
+    2026-12-12T11:00:10Z   nodes 4   target 2
+    2026-12-12T11:00:27Z   nodes 3   target 2
+    2026-12-12T11:01:06Z   nodes 2   target 2
+
+## agent-api's pods from 10:46 to 10:59 (Kubernetes events, read at 11:05)
+
+2026-12-12T10:46:33Z Normal  Killing                  Pod/agent-api-8c97bbdb-jjrss  Stopping container agent-api
+2026-12-12T10:46:33Z Normal  ScaleDown                Pod/agent-api-8c97bbdb-jjrss  deleting pod for node scale down
+2026-12-12T10:46:34Z Normal  Scheduled                Pod/agent-api-8c97bbdb-n8p5t  Successfully assigned fomo/agent-api-8c97bbdb-n8p5t to gk3-fomo-nap-xtuhvp76-005ce52d-mjsp
+2026-12-12T10:46:35Z Normal  Pulling                  Pod/agent-api-8c97bbdb-n8p5t  Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:40ea66a"
+2026-12-12T10:46:36Z Normal  Created                  Pod/agent-api-8c97bbdb-n8p5t  Container created
+2026-12-12T10:46:36Z Normal  Pulled                   Pod/agent-api-8c97bbdb-n8p5t  Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:40ea66a" in 1.463s (1.463s including wait
+2026-12-12T10:46:37Z Normal  Started                  Pod/agent-api-8c97bbdb-n8p5t  Container started
+2026-12-12T10:46:54Z Warning Unhealthy                Pod/agent-api-8c97bbdb-n8p5t  Startup probe failed: Traceback (most recent call last): ... urllib.error.URLError: <urlopen error [Errno 111] Conne
+2026-12-12T10:57:21Z Normal  Killing                  Pod/agent-api-8c97bbdb-n8p5t  Stopping container agent-api
+2026-12-12T10:57:21Z Normal  ScaleDown                Pod/agent-api-8c97bbdb-n8p5t  deleting pod for node scale down
+2026-12-12T10:57:21Z Normal  Scheduled                Pod/agent-api-8c97bbdb-pvd2k  Successfully assigned fomo/agent-api-8c97bbdb-pvd2k to gk3-fomo-nap-xtuhvp76-dc128885-dzq2
+2026-12-12T10:57:22Z Normal  Pulling                  Pod/agent-api-8c97bbdb-pvd2k  Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:40ea66a"
+2026-12-12T10:57:24Z Normal  Created                  Pod/agent-api-8c97bbdb-pvd2k  Container created
+2026-12-12T10:57:24Z Normal  Pulled                   Pod/agent-api-8c97bbdb-pvd2k  Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:40ea66a" in 1.619s (1.619s including wait
+2026-12-12T10:57:24Z Normal  Started                  Pod/agent-api-8c97bbdb-pvd2k  Container started
+2026-12-12T10:57:29Z Warning Unhealthy                Pod/agent-api-8c97bbdb-n8p5t  Readiness probe failed: Get "http://<pod address>:8000/health": dial tcp <pod address>:8000: connect: connection refused
+2026-12-12T10:57:42Z Warning Unhealthy                Pod/agent-api-8c97bbdb-pvd2k  Startup probe failed: Traceback (most recent call last): ... urllib.error.URLError: <urlopen error [Errno 111] Conne
+2026-12-12T10:58:54Z Normal  Killing                  Pod/agent-api-8c97bbdb-pvd2k  Stopping container agent-api
+2026-12-12T10:58:54Z Normal  ScaleDown                Pod/agent-api-8c97bbdb-pvd2k  deleting pod for node scale down
+2026-12-12T10:58:54Z Normal  Scheduled                Pod/agent-api-8c97bbdb-zwl5q  Successfully assigned fomo/agent-api-8c97bbdb-zwl5q to gk3-fomo-nap-xtuhvp76-005ce52d-j97l
+2026-12-12T10:58:55Z Normal  Pulling                  Pod/agent-api-8c97bbdb-zwl5q  Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:40ea66a"
+2026-12-12T10:58:57Z Normal  Created                  Pod/agent-api-8c97bbdb-zwl5q  Container created
+2026-12-12T10:58:57Z Normal  Pulled                   Pod/agent-api-8c97bbdb-zwl5q  Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:40ea66a" in 1.996s (1.996s including wait
+2026-12-12T10:58:57Z Normal  Started                  Pod/agent-api-8c97bbdb-zwl5q  Container started
+2026-12-12T10:59:15Z Warning Unhealthy                Pod/agent-api-8c97bbdb-zwl5q  Startup probe failed: Traceback (most recent call last): ... urllib.error.URLError: <urlopen error [Errno 111] Conne
+
+The pods at 11:05, with the time each became ready (the pods deleted before that are gone, and their ready
+times with them):
+
+POD                         NODE                                  CREATED                READY_SINCE
+agent-api-8c97bbdb-zwl5q    gk3-fomo-nap-xtuhvp76-005ce52d-j97l   2026-12-12T10:58:54Z   2026-12-12T10:59:19Z
+
+## what of this is measured, and what is not
+
+Measured, by the cluster's own events and pod status: the three deletions of the agent-api pod (10:46:33,
+10:57:21, 10:58:54); that each replacement's container was started 3 to 4 seconds later on another node; that
+21 seconds after each deletion the replacement's start-up probe was still failing; that the third replacement
+was ready at 10:59:19, 25 seconds after the deletion. When the first two became ready was not recorded.
+Not measured: what a visitor would have got in those windows. No probe was running, and nobody of the team
+asked the app anything from outside between 10:40 and 11:04. That questions failed then is inferred from
+agent-api having one pod and that pod not being ready; that conversations and request counters were lost is
+inferred from their living in the process that ended.
+
+## the region's disk quota at two moments
+
+At 10:37:08, minutes after the rolling update, with four nodes. (This reading was not kept as a file; the
+lines are from the record of the session that made it.)
+
+    gk3-fomo-nap-xtuhvp76-005ce52d-6wv2 Ready 2m32s
+    gk3-fomo-nap-xtuhvp76-005ce52d-xbvl Ready 2m36s
+    gk3-fomo-nap-xtuhvp76-0739872c-bbpc Ready 42m
+    gk3-fomo-nap-xtuhvp76-dc128885-6bm8 Ready 25m
+    CPUS: 16 of 200
+    IN_USE_ADDRESSES: 4 of 8
+    SSD_TOTAL_GB: 480 of 500
+    INSTANCES: 6 of 24
+
+At 11:04:47, the cluster at rest with two nodes (`gcloud compute regions list --filter name=us-east1
+--flatten 'quotas[]'`, then the disks and the nodes):
+
+  CPUS                                   limit       200   in use         8   free       192
+  IN_USE_ADDRESSES                       limit         8   in use         2   free         6
+  SSD_TOTAL_GB                           limit       500   in use       280   free       220
+  INSTANCES                              limit        24   in use         4   free        20
+
+$ gcloud compute disks list   (every disk the project lists)
+NAME           ZONE        SIZE_GB  TYPE         STATUS  ATTACHED_TO    CREATED
+fomo-ms2       us-east1-b  30       pd-balanced  READY   fomo-ms2       2026-10-20
+fomo-frontend  us-east1-c  50       pd-balanced  READY   fomo-frontend  2026-10-21
+
+$ kubectl get nodes   (zone, machine type, the node's own disk as the kubelet reports it, created)
+NAME                                  ZONE         TYPE            EPHEMERAL    CREATED
+gk3-fomo-nap-xtuhvp76-005ce52d-j97l   us-east1-b   ek-standard-8   98831908Ki   2026-12-12T10:58:00Z
+gk3-fomo-nap-xtuhvp76-0739872c-bbpc   us-east1-c   ek-standard-8   98831908Ki   2026-12-12T09:54:53Z
+
+280 = two nodes at 100 GB and the two disks listed (30 + 50 GB, of two stopped VMs of Milestone 2);
+480 = four nodes and the same two disks. The nodes' own disks are in the quota and not in the list of disks.

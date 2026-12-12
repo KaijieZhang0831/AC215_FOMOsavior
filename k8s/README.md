@@ -11,8 +11,10 @@ Commands, prerequisites, cost and clean-up for GKE: [`docs/deployment.md`](../do
 > `src/frontend/e2e`. **Applied to GKE on 2026-12-12** (Autopilot, Kubernetes 1.36.6, code of commit
 > `c1bb58f`): three Deployments ready with the real data and the whole vector index, the two network policies
 > enforced, scaling 2 -> 4 -> 2 with every request answered. Since the same day a push to `main` rolls these
-> manifests out by itself, with the images of that commit (seen twice; every request from outside was
-> answered during the rolling updates). It answers with the offline fake LLM. Outputs:
+> manifests out by itself, with the images of that commit (seen three times by 10:36 UTC; during the first
+> two rolling updates every request from outside was answered, the third was not watched; what the
+> autoscaler did after it is under [Known limitations](#known-limitations)). It answers with the offline
+> fake LLM. Outputs:
 > [`docs/ms5_evidence/`](../docs/ms5_evidence/).
 
 ## What runs

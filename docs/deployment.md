@@ -11,9 +11,9 @@ the team's Google Cloud project `ac215-508704`. What the Kubernetes objects are 
 > |---|---|
 > | Manifests, scripts, Pulumi program, CI and CD workflows | written; on `main` |
 > | Local Kubernetes (kind) | **verified**: every check, scaling, failure drills, browser tests ([evidence](ms5_evidence/)) |
-> | CI on GitHub | **passes**: runs 112 to 116 (the last for commit `bf2cd05`), all eleven jobs each, among them the app on a kind cluster inside the runner. Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
+> | CI on GitHub | **passes**: runs 112 to 117 (the last for commit `40ea66a`), all eleven jobs each, among them the app on a kind cluster inside the runner. Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
 > | GKE | **deployed and verified on 2026-12-12** (code of commit `c1bb58f`): Autopilot cluster `fomo` in `us-east1`, Kubernetes 1.36.6, created by one run of `scripts/deploy_gke.sh deploy` in 12 minutes. Three Deployments ready, the real data and the whole vector index loaded, 9 of 9 checks, scaling 2 -> 4 -> 2 with 753 of 753 requests answered ([evidence](ms5_evidence/)) |
-> | Continuous deployment | **on since 2026-12-12 09:38 UTC, and seen to work**: two pushes to `main` were rolled out to the cluster with no person in between (`deploy` runs 5 and 7: sign-in without a key, three images, rolling update, 11 of 11 checks, about ten minutes from push to verified app). The pods run the digests the jobs pushed, the address did not change, and every request from outside during the rollouts was answered ([section 8](#8-ci-and-continuous-deployment)) |
+> | Continuous deployment | **on since 2026-12-12 09:38 UTC, and seen to work**: by 10:36 UTC three pushes to `main` had been rolled out to the cluster with no person in between (`deploy` runs 5, 7 and 8: sign-in without a key, three images, rolling update, 11 of 11 checks, about ten minutes from push to verified app). After each, the pods ran the digests the job had pushed, and the address did not change. Measured from outside during the first two rolling updates: every request was answered. Not measured: the half hour after the third, in which the cluster's autoscaler deleted and restarted `agent-api` three times; `agent-api` and `rag-api` have disruption budgets since ([section 8](#8-ci-and-continuous-deployment), [section 10](#10-what-was-tested-where)) |
 > | A real model on Kubernetes | **never called.** The cluster answers with the offline fake LLM, and `agent-api`'s identity has no role on Vertex AI |
 >
 > Where this page says "on GKE", it was seen on that cluster on 2026-12-12 unless it says otherwise. `rollout`
@@ -145,7 +145,7 @@ flowchart LR
 | `check` | no | 2026-12-12 against the project, last at 05:08 UTC: nothing stands in the way ([output](ms5_evidence/gke_check_readonly.txt)) |
 | `plan` | no (Pulumi holds a lock in its state bucket while it previews, once that bucket exists) | before a first deployment the preview runs against a throw-away state on your machine |
 | `deploy` | yes, after confirmation | the first one, on 2026-12-12, took 12 minutes: 5 for the infrastructure, 4 for the three images, 3 until every pod had its data ([output](ms5_evidence/gke_deploy.txt)) |
-| `rollout` | yes: images and Kubernetes objects only | what the deploy workflow runs; needs the cluster. On 2026-12-12 the workflow ran it twice: about 3 minutes each, half of it building the images ([output](ms5_evidence/cd_first_run.txt)) |
+| `rollout` | yes: images and Kubernetes objects only | what the deploy workflow runs; needs the cluster. By 10:36 UTC on 2026-12-12 the workflow had run it four times: three times after a push (3 to 4 minutes each, half of it building the images) and once by hand, when it found nothing to build ([first](ms5_evidence/cd_first_run.txt), [third](ms5_evidence/cd_third_run.txt)) |
 | `verify`, `status`, `url` | no | the checks a deployment ends with (11 while the fake LLM answers); `verify` asks one question only then, and none of a real model |
 | `llm`, `llm fake`, `llm vertex` | the model setting | [section 7](#7-which-model-answers) |
 | `scale N`, `scale-demo` | the frontend's replica count | [section 9](#9-scaling) |
@@ -360,8 +360,10 @@ signs in.
 |---|---|
 | First automatic rollout: push of `54d2376` at 09:38:40 UTC, `tests` run 115 (11 of 11 jobs, 6 min 5 s), `deploy` run 5 | the sign-in worked at the first try; three images built and pushed in 97 s, the rolling update of the three Deployments in 79 s, 11 of 11 checks. 4 min 7 s for the job, 10 min 21 s from the push to the verified app ([`cd_first_run.txt`](ms5_evidence/cd_first_run.txt)) |
 | Second: push of `bf2cd05` at 10:02:37, `tests` run 116, `deploy` run 7 | the same in 4 min 8 s ([`cd_second_run.txt`](ms5_evidence/cd_second_run.txt)) |
-| Do the pods run what the job pushed? | yes, after both runs: for each of the three images, the digest docker printed in the job, the digest the repository holds for the tag, and the digest in the running pods are the same ([`cd_cluster.txt`](ms5_evidence/cd_cluster.txt)) |
-| Did the app stay reachable? | a laptop outside asked `/healthz` and `/api/health` about every 1.4 s: 355 of 355 and 469 of 469 answered with 200 around the two runs, 58 and 59 of them during the rolling updates themselves |
+| Third: push of `40ea66a` at 10:24:57 (this page and the evidence of the first two), `tests` run 117, `deploy` run 8 | the same in 4 min 48 s; the rolling update ran from 10:33:48 to 10:35:29 ([`cd_third_run.txt`](ms5_evidence/cd_third_run.txt)) |
+| Do the pods run what the job pushed? | yes, after each of the three runs: for each of the three images, the digest docker printed in the job, the digest the repository holds for the tag, and the digest in the running pods are the same ([`cd_cluster.txt`](ms5_evidence/cd_cluster.txt) for runs 5 and 7, [`cd_third_run.txt`](ms5_evidence/cd_third_run.txt) for run 8) |
+| Did the app stay reachable during a rolling update? | measured for the first two: a laptop outside asked `/healthz` and `/api/health` about every 1.4 s, and 355 of 355 and 469 of 469 were answered with 200 around runs 5 and 7, 58 and 59 of them during the rolling updates themselves. Run 8 was not watched from outside |
+| And in the half hour after one? | **not for `agent-api`, after run 8.** Between 11 and 24 minutes after that rolling update the cluster's autoscaler removed three nodes one after another and deleted the `agent-api` pod with each. That is known from the cluster's events and logs; no probe was running from outside in those minutes, so no failed request was measured ([section 10](#10-what-was-tested-where)). The probes of runs 5 and 7 had ended 51 and 41 seconds after their rolling updates: they did not cover that half hour either |
 | Did the address change? | no. The frontend Service was `unchanged` in every apply, and the address is the one of the first deployment |
 | The model setting, the data, the identities | `FOMO_LLM=fake` before and after; the new pods loaded the same data version and all 139,307 chunks; two listings of the project, before the switch and after the second rollout, differ in nothing but the images added to the repository ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) |
 | An old run cannot take the cluster back | run 4, which belongs to an older commit (`8449f0f`, the head of `main` before that push), was run again: the guard skipped every step after it, in 7 s, and no image exists for that commit ([`cd_guards.txt`](ms5_evidence/cd_guards.txt)) |
@@ -403,8 +405,16 @@ local cluster (`scripts/k8s_local.sh failures`) and against stand-ins, not on GK
   environment `gke` (GitHub created it at the first run) has no required reviewers: whoever can push to
   `main` changes the public app about ten minutes later, provided the tests pass. The repository is private
   on GitHub's free plan; asked for its rule sets, GitHub's API answered "Upgrade to GitHub Pro or make this
-  repository public to enable this feature". A pull request into `main` that is still open (number 29, the
-  first manifests, since replaced on `main`) would be rolled out the same way if somebody merged it.
+  repository public to enable this feature". Pull request 29 (the first manifests, since replaced on `main`)
+  was closed without a merge on 2026-12-12 for that reason: merged by mistake, it would have been rolled out
+  the same way. Its branch is kept.
+- **The half hour after a rollout.** After run 8 the autoscaler deleted the `agent-api` pod three times in
+  that time ([section 10](#10-what-was-tested-where)). The disruption budgets added since are meant to end
+  that. Until it has been seen to hold on GKE, do the last rollout before a showcase at least an hour ahead
+  and look at the pods' ages before it starts.
+- **The rollout of run 8 took two more nodes for a while, and the region's disk quota has room for exactly
+  two**: 500 GB in `us-east1`, 100 GB a node, 280 GB in use with the cluster at rest
+  ([section 10](#10-what-was-tested-where)).
 - **Actions minutes.** On that plan a private repository has a monthly allowance of minutes (2,000 when this
   was written; to be checked on GitHub's pricing page, and only the account's owner sees what is left). A
   push to `main` now uses about 30: 25 for the eleven test jobs, each rounded up to a whole minute, and 5 for
@@ -483,10 +493,10 @@ GKE's load balancer. The levels are kept apart:
 |---|---|---|
 | Unit | functions and modules of each service | run; numbers in [`testing.md`](testing.md) |
 | Integration | services together through their HTTP APIs (docker compose, fake LLM) | run in CI (`e2e`, `e2e-retrieval`) |
-| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows (their two gates are also executed), the deploy script against stand-ins | run: 197 tests |
+| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows (their two gates are also executed), the deploy script against stand-ins | run: 201 tests |
 | System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)), and in CI on every pull request and every push to `main` (job `kubernetes`) |
 | GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **run on 2026-12-12** ([evidence](ms5_evidence/)): `deploy`, `verify`, `scale-demo`, and by hand the network policies, the pods' identities, the proxy's routes and the request limit. `rollout` ran there through the deploy workflow. Not run there: `llm`, `restart`, `destroy`, the failure drills, the browser tests |
-| Continuous deployment | the whole chain on GitHub and GKE: a push, the tests, the sign-in without a key, the images, the rolling update, the checks | **run on 2026-12-12** ([section 8](#8-ci-and-continuous-deployment)): two pushes rolled out with no person in between (runs 5 and 7), one run by hand (6), one old run that rolled out nothing (4, run again). Not run: a rollout that fails on GKE, and the way back there |
+| Continuous deployment | the whole chain on GitHub and GKE: a push, the tests, the sign-in without a key, the images, the rolling update, the checks | **run on 2026-12-12** ([section 8](#8-ci-and-continuous-deployment)): three pushes rolled out with no person in between (runs 5, 7 and 8), one run by hand (6), one old run that rolled out nothing (4, run again). Not run: a rollout that fails on GKE, and the way back there |
 | Real model | Gemini's answers, latency, refusals | **not run** on Kubernetes, by decision; one question by hand after the switch |
 | Benchmark and fine-tuning | scores, tuned model | **not run** in this milestone; the results of Milestones 3 and 4 stand |
 
@@ -510,11 +520,47 @@ What the first GKE deployment showed (2026-12-12), against what this page expect
 - **Not expected: a message in `rag-api`'s log.** The embedding library prints
   `pthread_setaffinity_np failed` for its threads on Autopilot, at start and at the first query. Retrieval
   works (the first query took 0.6 s). Setting the library's thread count would silence it (owner: retrieval).
-- **Seen later the same day: Autopilot moves pods.** Twice within an hour (09:19 and 09:31 UTC) it removed a
-  node it no longer needed, and the frontend pod on it was started again on another node; the other frontend
-  pod served meanwhile. `agent-api` and `rag-api` have one pod each: if their node is the one removed,
-  questions fail, or are answered without retrieval, for the minutes a new pod needs to load its data. That
-  has not happened so far. A PodDisruptionBudget for the two would prevent it and has not been added.
+- **Seen later the same day: the autoscaler moves pods, and after one rollout it moved `agent-api` three
+  times.** Cloud Logging keeps every such event of the day
+  ([`cd_third_run.txt`](ms5_evidence/cd_third_run.txt)). The cluster autoscaler removed a node and deleted a
+  pod of the app with it ("deleting pod for node scale down") at 09:19:38, 09:31:04, 09:50:55 and 10:40:16
+  UTC, one frontend pod each time, and at 10:46:33, 10:57:21 and 10:58:54, the `agent-api` pod and one
+  frontend pod each time. `rag-api` was never moved. The three moves of `agent-api` came 11 to 24 minutes
+  after the rolling update of run 8. The autoscaler's own log has its decision each time, "removing node",
+  for a node that was 91% requested in CPU and 98 to 99% in memory: not an idle one. Each time the pods went
+  to a node that had been added 1 to 10 minutes before. That log has no scale-up decision between 10:32 and
+  11:23, although the node count in it rises four times after the rollout: what added those nodes, and why,
+  is not in the logs read here.
+  - *Measured*, by the cluster's events and pod status: the deletions and their times; that the container of
+    each replacement was started 3 to 4 seconds later, on another node; that 21 seconds after each deletion
+    the replacement's start-up probe was still failing; that the third replacement was ready 25 seconds
+    after the deletion. When the first two became ready was not recorded.
+  - *Inferred, not measured*: that questions failed in those windows. `agent-api` has one pod, a deleted
+    pod leaves its Service at once, and the page's API requests have nowhere else to go; but no probe was
+    running, and nobody of the team asked the app anything from outside, between 10:40 and 11:04 UTC, so no
+    failed request was recorded. Also inferred: that the conversations and the request counters were lost
+    each time, because they live in the process that ended.
+  - After runs 5 and 7 the autoscaler moved no `agent-api` pod. The outside probes of those runs ended less
+    than a minute after their rolling updates, so they say nothing about the half hour after.
+  - **What was changed:** since commit `9512e1c`, `agent-api` and `rag-api` each have a
+    PodDisruptionBudget of at least one available pod
+    ([`k8s/base/disruption-budgets.yaml`](../k8s/base/disruption-budgets.yaml)). An eviction of the only pod
+    is then refused, and GKE's documentation lists such a budget among the reasons its autoscaler leaves a
+    node in place. The refusal was seen on a local cluster
+    ([`local_budgets.txt`](ms5_evidence/local_budgets.txt)). On GKE the budgets had not been rolled out when
+    this was written: that the autoscaler there leaves the two pods alone is expected, not yet observed. A
+    budget does not cover a node that fails, and for a node upgrade GKE's documentation says it is waited
+    for up to an hour.
+- **Not looked at before the deployment: the region's quota for disks.** Every Autopilot node takes 100 GB of
+  `SSD_TOTAL_GB` ("Persistent Disk SSD (GB)" in the console), of which `us-east1` allows this project 500.
+  Read twice on 2026-12-12: 480 in use with four nodes (10:37 UTC, two minutes after the rolling update of
+  run 8) and 280 with two nodes (11:04 UTC, the cluster at rest); 80 of each are the disks of the two stopped
+  Milestone 2 VMs ([`cd_third_run.txt`](ms5_evidence/cd_third_run.txt)). The nodes' own disks count against
+  the quota and are not in `gcloud compute disks list`. That rolling update took the cluster from two nodes
+  to four, and at 10:57:27 the autoscaler's log shows five as the number it was heading for, for half a
+  minute; four were the most that existed. So a rollout fits, and a fifth node would not: its pods would stay
+  Pending. That has not happened. `scripts/deploy_gke.sh check` reports the CPU and address quotas and not
+  this one. More is asked for in the console (IAM & Admin, Quotas & System Limits).
 
 ## 11. Cost
 
@@ -613,7 +659,7 @@ the Kubernetes layer; some are narrowed by it.
 | Item | Where | Owner | What Kubernetes adds |
 |---|---|---|---|
 | **Required before the real model is switched on** ([section 7](#7-which-model-answers), condition 2): no stop after a refused model call in the serving path. A 403 is not retried within one question (`RETRY_CODES` in [`llm.py`](../src/agent/agent/llm.py)), but the next question calls the model again; the circuit breaker ([`circuit.py`](../src/agent/agent/circuit.py)) wraps `agent evaluate` only | `src/agent/agent/workflow.py`, `api.py` | Nick | `scripts/deploy_gke.sh llm fake` stops all calls within seconds, but only when a person runs it; `llm vertex` names this condition before it asks for confirmation |
-| The request limits count questions per process and reset when the pod restarts; the daily cap therefore restarts with every rollout of `agent-api` | [`ratelimit.py`](../src/agent/agent/ratelimit.py) | Monica | one replica, and the limits are always on |
+| The request limits count questions per process and reset when the pod restarts; the daily cap therefore restarts with every rollout of `agent-api`, and with every other restart of its pod (the autoscaler caused three on 2026-12-12) | [`ratelimit.py`](../src/agent/agent/ratelimit.py) | Monica | one replica, the limits are always on, and a disruption budget that refuses an eviction of the pod |
 | No sign-in. Anyone with the address can ask up to the limits | `src/agent/agent/api.py`, frontend | Nick, Ivy | only three API requests are reachable; a made-up `X-Forwarded-For` does not reset the per-client limit |
 | The vector index was built from scraped READMEs, release notes and HN stories and was never reviewed as a whole; the content filter works on retrieved passages at question time. **The page is public already.** With the fake LLM, a "What is ...?" question returns one retrieved passage to the visitor (about 400 characters, with its title and address); other questions return a table from the database and the passages' ids ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) | `src/agent/agent/content_filter.py`, `src/rag` | Monica | none beyond the request limits: at most 200 questions a day in all |
 | Every push to `main` is rolled out to the public app, with no review step in between ([section 8](#limits-to-know)) | `.github/workflows/deploy.yml`; the repository's settings | Zun; branch protection and reviewers: the repository's admin | the tests have to pass first; the workflow cannot change the model setting, IAM or the infrastructure; `GKE_DEPLOY_ENABLED=false` turns it off |

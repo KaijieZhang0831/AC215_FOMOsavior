@@ -1,0 +1,66 @@
+# The disruption budgets of agent-api and rag-api on the local cluster (k8s/base/disruption-budgets.yaml)
+# The manifests of commit 9512e1c, run before they were committed (40ea66a plus the budgets), kind cluster
+# fomo-local (v1.37.0), 2026-12-12, times in UTC. Synthetic data and the offline fake LLM: no model was
+# called, no cloud project used.
+# $ scripts/k8s_local.sh up, then the requests below, then every check of the CI job `kubernetes`
+#
+# An eviction is what a drain and the cluster autoscaler send before they take a node away. The two requests
+# for agent-api and rag-api below are real ones: had a budget not held, the pod would have been deleted.
+
+# The disruption budgets on the local cluster, 2026-12-12 11:34:39 UTC
+
+$ kubectl get poddisruptionbudgets -n fomo
+NAME        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+agent-api   1               N/A               0                     12s
+rag-api     1               N/A               0                     12s
+
+$ kubectl get poddisruptionbudgets -n fomo -o jsonpath (status as the cluster computed it)
+agent-api: expectedPods=1 currentHealthy=1 desiredHealthy=1 disruptionsAllowed=0
+rag-api: expectedPods=1 currentHealthy=1 desiredHealthy=1 disruptionsAllowed=0
+
+pods before:
+POD                          READY   STARTED
+agent-api-5ff4ff9d88-jflbz   true    2026-12-12T11:34:27Z
+frontend-6585769d47-4bxpg    true    2026-12-12T11:34:27Z
+rag-api-f6f5c56fb-mkrv5      true    2026-12-12T11:34:27Z
+
+$ evict agent-api-5ff4ff9d88-jflbz   (a real eviction request, as a drain sends it)
+Error from server (TooManyRequests): Cannot evict pod as it would violate the pod's disruption budget.
+RESULT: the eviction of agent-api was refused
+
+$ evict rag-api-f6f5c56fb-mkrv5   (a real eviction request, as a drain sends it)
+Error from server (TooManyRequests): Cannot evict pod as it would violate the pod's disruption budget.
+RESULT: the eviction of rag-api was refused
+
+$ evict frontend-6585769d47-4bxpg, dry run   (the frontend has no budget; a dry run evicts nothing)
+{"kind":"Status","apiVersion":"v1","metadata":{},"status":"Success","code":201}
+RESULT: the eviction of a frontend pod would be accepted
+
+pods after:
+POD                          READY   STARTED
+agent-api-5ff4ff9d88-jflbz   true    2026-12-12T11:34:27Z
+frontend-6585769d47-4bxpg    true    2026-12-12T11:34:27Z
+rag-api-f6f5c56fb-mkrv5      true    2026-12-12T11:34:27Z
+RESULT: the same pods, started at the same times: nothing was evicted
+
+## the checks of the CI job `kubernetes`, run with the budgets in place
+
+Among them: a rollout restart of agent-api under load, a deleted pod, a rollout to an image that does not
+exist and its undo, rag-api scaled to 0 and back. None of these is an eviction, and none was held up.
+
+    scripts/k8s_local.sh test                exit status: 0   28 of 28 checks
+    npx playwright test (src/frontend/e2e)   exit status: 0   6 passed (3.1s)
+    scripts/k8s_local.sh scale-demo          exit status: 0   2 of 2 checks; every one of the 492 requests was answered with 200
+    scripts/k8s_local.sh failures            exit status: 0   10 of 10 checks; none of the 375 requests failed: the new pod was ready before the old one stopped
+    scripts/k8s_local.sh limits              exit status: 0   6 of 6 checks
+
+# After every check of the CI job (rollout restart, deleted pod, missing image and undo, rag-api scaled to 0 and back), 2026-12-12 11:38:16 UTC
+NAME        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+agent-api   1               N/A               0                     3m49s
+rag-api     1               N/A               0                     3m49s
+agent-api: expectedPods=1 currentHealthy=1 desiredHealthy=1 disruptionsAllowed=0
+rag-api: expectedPods=1 currentHealthy=1 desiredHealthy=1 disruptionsAllowed=0
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+agent-api   1/1     1            1           3m50s
+frontend    1/1     1            1           3m50s
+rag-api     1/1     1            1           3m50s
