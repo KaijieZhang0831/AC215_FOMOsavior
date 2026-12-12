@@ -2,7 +2,8 @@ name: deploy
 
 # Continuous deployment to the GKE cluster (Milestone 5): when the `tests` workflow has passed for a push to
 # main, build the three images for that commit, push them to Artifact Registry and roll them out with
-# scripts/deploy_gke.sh rollout, the same command a person runs. A commit whose tests fail never gets here.
+# scripts/deploy_gke.sh rollout, the same command a person runs. A commit whose tests fail never gets here,
+# and neither does a commit that is no longer the newest of main when its tests finish.
 #
 # OFF until the team switches it on. The job runs only when the repository variable GKE_DEPLOY_ENABLED is
 # "true" (Settings > Secrets and variables > Actions > Variables); until then every run is skipped and the
@@ -57,17 +58,36 @@ jobs:
         with:
           ref: ${{ env.COMMIT }}
 
+      # A `tests` run that finishes late, or one that somebody runs again days later, is still "success on
+      # main" for its old commit. Rolling that commit out would take the cluster back in time. So the job
+      # goes on only while its commit is the newest of main; a newer commit has a tests run of its own, and
+      # that run starts its own rollout.
+      - name: Is this still the newest commit of main?
+        id: newest
+        run: |
+          git fetch --quiet --depth 1 origin main
+          head="$(git rev-parse FETCH_HEAD)"
+          if [ "$head" = "$COMMIT" ]; then
+            echo "rollout=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "rollout=false" >> "$GITHUB_OUTPUT"
+            echo "main is at \`${head::7}\`, this run is for \`${COMMIT::7}\`: nothing was rolled out." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Sign in to Google Cloud (Workload Identity Federation, no key)
+        if: steps.newest.outputs.rollout == 'true'
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
       - uses: google-github-actions/setup-gcloud@v2
+        if: steps.newest.outputs.rollout == 'true'
         with:
           install_components: gke-gcloud-auth-plugin
 
       - name: Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+        if: steps.newest.outputs.rollout == 'true'
         run: |
           project="$(sed -n 's/^  gcp:project: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
           region="$(sed -n 's/^  gcp:region: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
@@ -76,12 +96,13 @@ jobs:
           gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
 
       - name: Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+        if: steps.newest.outputs.rollout == 'true'
         env:
           BUILD: docker             # images are built on the runner and pushed; Cloud Build is not involved
         run: bash scripts/deploy_gke.sh rollout
 
       - name: What is running
-        if: always()
+        if: always() && steps.newest.outputs.rollout == 'true'
         run: |
           {
             echo "### Deployment of \`${COMMIT::7}\`"
