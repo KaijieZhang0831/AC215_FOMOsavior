@@ -330,25 +330,32 @@ check_all() {   # check_all infra|rollout: `rollout` leaves out what only the in
 # ---- the steps of a deployment -----------------------------------------------------------------------------
 image_exists() { gcq artifacts docker images describe "$IMAGES/$1:$TAG" --project "$PROJECT" > /dev/null; }
 
+# The three images, as k8s/overlays/gke/kustomization.yaml names them. The page has a name of its own here:
+# an image that exists for the commit is not built again, and fomo/frontend:<commit> is what
+# scripts/deploy_cloudrun.sh pushes, with the Cloud Run API's address built into the page. A page that calls
+# that API (a real model, open to anyone) must never be what this cluster serves.
+PAGE_IMAGE=frontend-k8s
+IMAGE_NAMES="agent rag $PAGE_IMAGE"
+
 build_images() {
   local name
-  for name in agent rag frontend; do
+  for name in $IMAGE_NAMES; do
     if image_exists "$name"; then
       log "image $name:$TAG is already in the repository: not built again"
       continue
     fi
     log "building $IMAGES/$name:$TAG ($BUILD)"
     if [ "$BUILD" = docker ]; then
-      if [ "$name" = frontend ]; then   # /api: the page calls its own address and nginx forwards (k8s/base)
-        MSYS_NO_PATHCONV=1 docker build -t "$IMAGES/$name:$TAG" --build-arg VITE_API_URL=/api "src/$name"
+      if [ "$name" = "$PAGE_IMAGE" ]; then   # /api: the page calls its own address and nginx forwards (k8s/base)
+        MSYS_NO_PATHCONV=1 docker build -t "$IMAGES/$name:$TAG" --build-arg VITE_API_URL=/api src/frontend
       else
         docker build -t "$IMAGES/$name:$TAG" "src/$name"
       fi
       docker push "$IMAGES/$name:$TAG"
-    elif [ "$name" = frontend ]; then
+    elif [ "$name" = "$PAGE_IMAGE" ]; then
       # (Git Bash on Windows would turn /api into a Windows path: the variable keeps this argument as it is)
       MSYS2_ARG_CONV_EXCL="_IMAGE" gcs builds submit src/frontend --config src/frontend/cloudbuild.yaml --project "$PROJECT" \
-        --substitutions "_IMAGE=$IMAGES/frontend:$TAG,_VITE_API_URL=/api"
+        --substitutions "_IMAGE=$IMAGES/$name:$TAG,_VITE_API_URL=/api"
     else
       gcs builds submit "src/$name" --tag "$IMAGES/$name:$TAG" --project "$PROJECT"
     fi
@@ -452,7 +459,7 @@ case "$cmd" in
     fi
     echo
     echo "== images (tag $TAG)"
-    for name in agent rag frontend; do
+    for name in $IMAGE_NAMES; do
       if image_exists "$name"; then echo "   $IMAGES/$name:$TAG exists: not built again"
       else echo "   $IMAGES/$name:$TAG would be built ($BUILD)"; fi
     done

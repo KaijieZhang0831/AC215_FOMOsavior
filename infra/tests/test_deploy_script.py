@@ -245,9 +245,11 @@ def test_a_first_deployment_runs_every_step_in_order_and_starts_on_the_fake_llm(
     assert run.ran("storage buckets update", "--versioning")
     # images: tagged with the commit; the page is built to call /api on its own address
     assert run.ran("builds submit src/agent", "--tag us-east1-docker.pkg.dev/ac215-508704/fomo/agent:abc1234")
-    assert run.ran("builds submit src/frontend", "_IMAGE=us-east1-docker.pkg.dev/ac215-508704/fomo/frontend:abc1234,_VITE_API_URL=/api")
+    assert run.ran("builds submit src/frontend", "_IMAGE=us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:abc1234,_VITE_API_URL=/api")
     # manifests: the commit in place of the placeholder, and no word about a real model anywhere
     assert "fomo/agent:abc1234" in run.applied and "fomo/rag:abc1234" in run.applied and "GIT_SHA" not in run.applied
+    # the page that was built is the page the pods run, and it is not the Cloud Run page (fomo/frontend:<commit>)
+    assert "fomo/frontend-k8s:abc1234" in run.applied and "fomo/frontend:" not in run.applied + " ".join(run.calls)
     assert "FOMO_LLM" not in run.applied and cloud.llm == "fake"
     assert not [c for c in run.calls if "vertex" in c.lower()]
     # verification: the chunk count of the manifest against the running service, and one fake-LLM question
@@ -321,8 +323,8 @@ def test_images_can_be_built_with_docker_as_the_workflow_does(cloud):
     run = cloud.cluster().run("rollout", BUILD="docker")
     assert run.code == 0, run.out
     assert not run.ran("builds submit")
-    assert run.ran("docker build", "fomo/frontend:abc1234", "--build-arg VITE_API_URL=/api")
-    assert len(run.ran("docker push")) == 3
+    assert run.ran("docker build", "fomo/frontend-k8s:abc1234", "--build-arg VITE_API_URL=/api", "src/frontend")
+    assert len(run.ran("docker push")) == 3 and run.ran("docker push", "fomo/frontend-k8s:abc1234")
 
 
 def test_images_that_exist_for_this_commit_are_not_built_again(cloud):

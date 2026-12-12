@@ -42,6 +42,9 @@ images:
   - name: fomo/rag
     newName: us-east1-docker.pkg.dev/ac215-508704/fomo/rag
     newTag: GIT_SHA
+  # frontend-k8s, not frontend: the page for this cluster is built to call /api on its own address. The
+  # Cloud Run script (scripts/deploy_cloudrun.sh) pushes fomo/frontend:<commit> with the address of the Cloud
+  # Run API built into the page, and for the same commit that would be the same name and tag.
   - name: fomo/frontend
-    newName: us-east1-docker.pkg.dev/ac215-508704/fomo/frontend
+    newName: us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s
     newTag: GIT_SHA

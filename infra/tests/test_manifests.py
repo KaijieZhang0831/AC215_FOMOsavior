@@ -254,8 +254,20 @@ def test_gke_identities_are_the_ones_the_pulumi_program_creates():
 
 
 def test_gke_images_come_from_the_projects_repository_and_wait_for_a_commit():
-    for name, image in (("agent-api", "agent"), ("rag-api", "rag"), ("frontend", "frontend")):
+    for name, image in (("agent-api", "agent"), ("rag-api", "rag"), ("frontend", "frontend-k8s")):
         assert container("gke", name)["image"] == f"{REGION}-docker.pkg.dev/{PROJECT}/{REPOSITORY}/{image}:GIT_SHA"
+
+
+def test_the_gke_page_is_not_the_image_the_cloud_run_script_pushes():
+    """scripts/deploy_cloudrun.sh pushes <repository>/frontend:<commit> with the Cloud Run API's address built
+    into the page. The deploy script does not rebuild an image that exists, so under that name the cluster
+    could serve a page that calls the Cloud Run API (a real model) instead of /api on its own address."""
+    cloud_run = (ROOT / "scripts/deploy_cloudrun.sh").read_text(encoding="utf-8")
+    assert "$IMAGES/frontend:$TAG" in cloud_run                # the name to stay away from
+    image = container("gke", "frontend")["image"]
+    assert not image.endswith("/frontend:GIT_SHA") and image.endswith("/frontend-k8s:GIT_SHA")
+    script = (ROOT / "scripts/deploy_gke.sh").read_text(encoding="utf-8")
+    assert "PAGE_IMAGE=frontend-k8s" in script                 # what the script builds is what the manifest names
 
 
 # ---- local: the same start as the compose demo -----------------------------------------------------------
