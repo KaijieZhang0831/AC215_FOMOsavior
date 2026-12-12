@@ -150,6 +150,18 @@ echo "NAME $*" >> "$STUB_LOG"
 exit 0
 '''
 
+# "This tool is not installed" has to hold on every machine, also on one that has the real tool somewhere on
+# its PATH (a laptop after `gcloud components install`, a CI runner with Pulumi preinstalled). Taking the
+# stand-in away is not enough then, so the script's own question, `command -v NAME`, is answered here: bash
+# reads this file before it runs the script (BASH_ENV).
+MISSING = r'''command() {
+  if [ "${1:-}" = -v ]; then
+    case " ${STUB_MISSING:-} " in *" ${2:-} "*) return 1 ;; esac
+  fi
+  builtin command "$@"
+}
+'''
+
 
 def find_bash() -> str | None:
     """Git Bash on Windows (WSL's bash.exe would run the script inside Linux), plain bash elsewhere."""
@@ -204,6 +216,8 @@ class Cloud:
             path.chmod(0o755)
         self.adc = self.dir / "adc.json"
         self.adc.write_text("{}", encoding="utf-8")
+        self.missing = self.dir / "missing.sh"
+        self.missing.write_text(MISSING, encoding="utf-8", newline="\n")
 
     # ---- what exists already ----
     def cluster(self, llm: str | None = "fake") -> Cloud:
@@ -237,7 +251,7 @@ class Cloud:
                     STUB_DIR=self.dir.as_posix(), REAL_KUBECTL=REAL_KUBECTL or "kubectl",
                     HOME=empty.as_posix(), APPDATA=str(empty), CLOUDSDK_CONFIG=empty.as_posix(),
                     GOOGLE_APPLICATION_CREDENTIALS=self.adc.as_posix() if adc else (self.dir / "none.json").as_posix(),
-                    FOMO_SCALE_HOLD="0")
+                    FOMO_SCALE_HOLD="0", BASH_ENV=self.missing.as_posix(), STUB_MISSING=" ".join(without))
         keep.update(env)
         done = subprocess.run([BASH, (ROOT / "scripts/deploy_gke.sh").as_posix(), *args], cwd=ROOT, env=keep,
                               capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL,
