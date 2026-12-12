@@ -1,0 +1,91 @@
+name: deploy
+
+# Continuous deployment to the GKE cluster (Milestone 5): when the `tests` workflow has passed for a push to
+# main, build the three images for that commit, push them to Artifact Registry and roll them out with
+# scripts/deploy_gke.sh rollout, the same command a person runs. A commit whose tests fail never gets here.
+#
+# OFF until the team switches it on. The job runs only when the repository variable GKE_DEPLOY_ENABLED is
+# "true" (Settings > Secrets and variables > Actions > Variables); until then every run is skipped and the
+# workflow touches nothing. Switching it on needs, once (docs/deployment.md, "Continuous deployment"):
+#   1. the cluster and the deploy identity: scripts/deploy_gke.sh deploy
+#   2. two more repository variables, printed by `pulumi stack output` (identifiers, not secrets):
+#        GCP_WORKLOAD_IDENTITY_PROVIDER   projects/<number>/locations/global/workloadIdentityPools/fomo-github/providers/github
+#        GCP_DEPLOY_SERVICE_ACCOUNT       fomo-gke-deployer@<project>.iam.gserviceaccount.com
+#   3. optionally, required reviewers on the environment `gke` (Settings > Environments)
+#
+# What it cannot do:
+#   - sign in from anywhere but this repository's main branch: Google refuses other tokens (infra/), and no
+#     key is stored in GitHub; the job exchanges GitHub's OIDC token for a short-lived Google token;
+#   - create, change or delete infrastructure: its identity can push images and change Kubernetes objects;
+#   - change which model answers: `rollout` never touches the cluster's FOMO_LLM setting, and its verification
+#     asks a question only while that setting is the offline fake LLM;
+#   - run a fine-tuning job, a benchmark or any other model call, or deploy to Cloud Run.
+
+on:
+  workflow_run:
+    workflows: [tests]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:        # by hand: deploys the head of main (the condition below refuses other branches)
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-gke         # one rollout at a time; a newer one waits for the one that is running
+  cancel-in-progress: false
+
+jobs:
+  rollout:
+    if: >-
+      vars.GKE_DEPLOY_ENABLED == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: gke
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+      # as in the tests workflow: nothing here may reach a model. (The app's own setting lives in the cluster.)
+      FOMO_LLM: fake
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+
+      - name: Sign in to Google Cloud (Workload Identity Federation, no key)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          install_components: gke-gcloud-auth-plugin
+
+      - name: Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+        run: |
+          project="$(sed -n 's/^  gcp:project: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+          region="$(sed -n 's/^  gcp:region: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+          test -n "$project" && test -n "$region"
+          gcloud config set project "$project"
+          gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
+
+      - name: Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+        env:
+          BUILD: docker             # images are built on the runner and pushed; Cloud Build is not involved
+        run: bash scripts/deploy_gke.sh rollout
+
+      - name: What is running
+        if: always()
+        run: |
+          {
+            echo "### Deployment of \`${COMMIT::7}\`"
+            echo '```'
+            bash scripts/deploy_gke.sh status || echo "(the cluster's state could not be read)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
