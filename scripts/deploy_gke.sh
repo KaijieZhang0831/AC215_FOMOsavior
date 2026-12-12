@@ -113,7 +113,9 @@ gcs() {     # gcloud for a long step: its output is shown while it runs
 ask() {     # ask VARIABLE gcloud-arguments...: the command's output in VARIABLE; fails when the command fails
   local __name="$1" __code=0; shift
   gcq "$@" > "$OUT" || __code=$?
-  printf -v "$__name" '%s' "$(cat "$OUT")"
+  # gcloud on Windows ends its lines with CR LF; a CR left on a name would make the next command ask for
+  # something that does not exist
+  printf -v "$__name" '%s' "$(tr -d '\r' < "$OUT")"
   return "$__code"
 }
 
@@ -281,11 +283,11 @@ check_all() {   # check_all infra|rollout: `rollout` leaves out what only the in
 
   if [ "$scope" = infra ]; then
   echo "== capacity"
-  if ask value compute regions describe "$REGION" --project "$PROJECT" --flatten 'quotas[]' \
-       --filter 'quotas.metric=CPUS' --format 'value(quotas.limit,quotas.usage)'; then
-    free="$(printf '%s' "$value" | awk '{printf "%d", $1 - $2}')"
+  if ask value compute regions list --project "$PROJECT" --filter "name=$REGION" --flatten 'quotas[]' \
+       --format 'value(quotas.metric,quotas.limit,quotas.usage)'; then
+    free="$(printf '%s\n' "$value" | awk '$1 == "CPUS" {printf "%d", $2 - $3}')"
     if [ "${free:-0}" -ge 8 ]; then ok "CPU quota in $REGION: $free free (the cluster needs about 4 to 8)"
-    else note "CPU quota in $REGION: ${free:-?} free; the cluster needs about 4 to 8"; fi
+    else note "CPU quota in $REGION: ${free:-unknown} free; the cluster needs about 4 to 8"; fi
   else
     note "the CPU quota of $REGION cannot be read"
   fi

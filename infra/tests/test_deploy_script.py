@@ -86,6 +86,23 @@ def test_check_passes_on_a_project_that_is_ready_and_changes_nothing(cloud, comm
     assert "no access to Vertex AI" in run.out
     assert "anyone can still call: fomo-agent-api fomo-frontend" in run.out
     assert "credits and budget are not visible" in run.out
+    assert "CPU quota in us-east1: 200 free" in run.out
+
+
+def test_check_reads_gcloud_answers_that_end_their_lines_the_windows_way(cloud):
+    """gcloud on Windows writes CR LF. A CR left on a service's name made the next request ask about a
+    service that does not exist, so only the last Cloud Run service was reported (seen on 2026-12-12)."""
+    run = cloud.run("check", STUB_CRLF="1")
+    assert run.code == 0, run.out
+    assert "anyone can still call: fomo-agent-api fomo-frontend" in run.out
+    assert "\r" not in "".join(run.ran("get-iam-policy"))
+    assert "data version fa1124059b1db141" in run.out and "139307 chunks, 715906405 bytes" in run.out
+    assert "CPU quota in us-east1: 200 free" in run.out and "FAIL" not in run.out
+
+
+def test_a_small_cpu_quota_is_pointed_out_but_does_not_block(cloud):
+    run = cloud.run("check", STUB_CPUS="4")
+    assert run.code == 0 and "CPU quota in us-east1: 4 free; the cluster needs about 4 to 8" in run.out
 
 
 def test_every_gcloud_request_names_the_project_or_a_bucket_of_it(cloud):

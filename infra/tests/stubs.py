@@ -19,6 +19,10 @@ CONTEXT = f"gke_{PROJECT}_us-east1_fomo"
 ADDRESS = "203.0.113.10"        # a documentation address (TEST-NET-3): nothing answers there
 
 GCLOUD = r'''#!/usr/bin/env bash
+if [ "${STUB_CRLF:-0}" = 1 ] && [ -z "${STUB_INNER:-}" ]; then   # gcloud on Windows ends its lines with CR LF
+  STUB_INNER=1 "$0" "$@" | sed 's/$/\r/'
+  exit "${PIPESTATUS[0]}"
+fi
 echo "gcloud $*" >> "$STUB_LOG"
 all=" $* "
 if [ -n "${STUB_SUSPENDED_ON:-}" ]; then
@@ -49,7 +53,7 @@ case "$all" in
   *" storage ls "*) echo "${@: -1}" ;;
   *" storage buckets describe "*) [ -f "$STUB_DIR/state-bucket" ] && echo state || missing bucket ;;
   *" storage buckets create "*) touch "$STUB_DIR/state-bucket" ;;
-  *" compute regions describe "*) printf '200.0\t0.0\n' ;;
+  *" compute regions list "*) printf 'CPUS\t%s\t0\nE2_CPUS\t24\t0\nSSD_TOTAL_GB\t500\t80\n' "${STUB_CPUS-200}" ;;
   *" container clusters describe "*) [ -f "$STUB_DIR/cluster" ] && echo RUNNING || missing cluster ;;
 esac
 exit 0
