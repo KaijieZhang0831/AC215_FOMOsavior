@@ -5,9 +5,12 @@ does not run. Nothing here reaches Google Cloud, a cluster or a model.
 """
 from __future__ import annotations
 
+import http.server
 import os
 import re
+import shutil
 import subprocess
+import threading
 import time
 
 import pytest
@@ -532,6 +535,76 @@ def test_a_load_whose_script_ended_early_stops_by_itself(cloud):
         # if the loop did not end by itself, end it here: a failing test must not leave it running either
         subprocess.run([BASH, "-c", 'touch "$(cat "$STUB_DIR/stop-path")"'], cwd=ROOT, env=env, timeout=60,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ---- waiting for the app after a rollout -----------------------------------------------------------------
+# `kubectl rollout status` returns when the pods are ready, and the cluster sends a Service's traffic to a new
+# pod only a moment later. The first run of the CI job on GitHub asked its first question in that moment: the
+# agent's connection to rag-api was refused and the check of the retrieved chunks failed. The scripts now
+# wait for the answer itself (wait_for in scripts/k8s_checks.sh).
+
+def with_checks(cloud, script: str, **env: str):
+    """A snippet with scripts/k8s_checks.sh loaded, the stand-in curl first on the PATH and BASE set."""
+    log = cloud.dir / "calls.log"
+    log.write_text("", encoding="utf-8")
+    done = subprocess.run([BASH, "-c", f". scripts/k8s_checks.sh; BASE=http://{ADDRESS}; {script}"], cwd=ROOT,
+                          capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+                          env={**os.environ, "PATH": f"{cloud.bin}{os.pathsep}{os.environ['PATH']}",
+                               "STUB_LOG": log.as_posix(), "STUB_DIR": cloud.dir.as_posix(), **env})
+    return done, [c for c in log.read_text(encoding="utf-8").splitlines() if c.strip()]
+
+
+def test_waiting_goes_on_at_the_first_success_and_says_nothing_meanwhile(cloud):
+    third = 'third() { echo noise; echo try >> "$STUB_DIR/tries"; [ "$(grep -c try "$STUB_DIR/tries")" -ge 3 ]; }'
+    done, _ = with_checks(cloud, f'{third}; wait_for 30 third; echo "result $?"')
+    assert done.stdout.strip() == "result 0", done.stdout + done.stderr    # the attempts' own output is not shown
+    assert (cloud.dir / "tries").read_text(encoding="utf-8").count("try") == 3
+
+
+def test_waiting_gives_up_at_its_limit_and_leaves_the_decision_to_the_caller(cloud):
+    started = time.monotonic()
+    done, _ = with_checks(cloud, 'set -e; wait_for 3 false || echo "gave up"; echo "went on"')
+    assert done.stdout.split() == ["gave", "up", "went", "on"], done.stdout + done.stderr
+    # not at once and not much later than asked. The shell counts whole seconds, so "3" is between 2 and 3.
+    assert 2 <= time.monotonic() - started < 30
+
+
+def test_an_entry_that_answers_with_an_error_does_not_count_as_answering(cloud):
+    """Between "the pod is ready" and "its Service sends to it", nginx answers /api/health with 502. That is
+    an answer, but not the app's: the wait goes on until the status is a success."""
+    done, calls = with_checks(cloud, 'wait_for 30 entry_answers /api/health; echo "result $?"', STUB_AGENT_LATE="2")
+    assert done.stdout.strip() == "result 0", done.stdout + done.stderr
+    assert calls == [f"curl GET http://{ADDRESS}/api/health"] * 3          # refused twice, then answered
+
+
+@pytest.mark.skipif(not shutil.which("curl"), reason="the curl of this machine")
+def test_the_curl_of_this_machine_tells_an_answer_from_an_error_as_the_local_script_runs_it():
+    """Every other test here uses a stand-in for curl. This one runs entry_answers with the real one against a
+    server on this machine, with MSYS_NO_PATHCONV=1 as scripts/k8s_local.sh sets it. In Git Bash that setting
+    hands a Windows curl the path /dev/null as it is: with `-o /dev/null` every request counted as failed,
+    and `up` waited 90 s for an app that was answering. The stand-in could not show that; Linux did not."""
+    class Entry(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200 if self.path == "/api/health" else 502)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Entry)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        script = (f'. scripts/k8s_checks.sh; BASE=http://127.0.0.1:{server.server_address[1]}; '
+                  'entry_answers /api/health; echo "answering $?"; entry_answers /gone; echo "error $?"')
+        done = subprocess.run([BASH, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=60,
+                              stdin=subprocess.DEVNULL,
+                              env={**os.environ, "MSYS_NO_PATHCONV": "1", "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1"})
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert done.stdout.split() == ["answering", "0", "error", "22"], done.stdout + done.stderr
 
 
 # ---- render and destroy ----------------------------------------------------------------------------------

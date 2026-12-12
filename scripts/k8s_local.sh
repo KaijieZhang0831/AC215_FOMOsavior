@@ -3,7 +3,8 @@
 # offline fake LLM. No Google login, no model call, no cloud resource. Run from anywhere in the repo.
 #
 #   scripts/k8s_local.sh up           create the cluster fomo-local (once), build the three images, load them,
-#                                     apply k8s/overlays/local and wait for every pod; then http://127.0.0.1:8080
+#                                     apply k8s/overlays/local, wait for every pod and until the app answers
+#                                     through its Services; then http://127.0.0.1:8080
 #   scripts/k8s_local.sh test         check the deployment through its public entry and from inside the cluster
 #   scripts/k8s_local.sh limits       ask until the request limit of POST /ask refuses (429), check the refusal
 #   scripts/k8s_local.sh scale N      run the frontend with N replicas and list its pods
@@ -35,7 +36,7 @@ NS=fomo
 OVERLAY=k8s/overlays/local
 BASE="http://127.0.0.1:8080"               # kind-cluster.yaml publishes the frontend's NodePort here
 IMAGES="fomo-local/agent:dev fomo-local/rag:dev fomo-local/frontend:dev"
-. scripts/k8s_checks.sh                   # call, check, has, status_is, both, load_start, load_stop, summary, stamp
+. scripts/k8s_checks.sh                   # call, check, has, status_is, both, wait_for, entry_answers, load_start, ...
 k() { kubectl --context "$CONTEXT" --namespace "$NS" "$@"; }
 log() { echo "== $*"; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "$1 is not installed: $2"; exit 1; }; }
@@ -55,10 +56,25 @@ not_ready() {   # the Deployments that do not have every replica ready (nothing 
     done
 }
 
+# Ready pods are not yet an app that answers (k8s_checks.sh, wait_for). So after a rollout, wait for the two
+# hops of a question, each through its Service as the app itself uses it: this machine -> frontend -> agent-api
+# (entry_answers /api/health), and agent-api's pod -> rag-api.
+agent_reaches_rag() {
+  k exec deploy/agent-api -c agent-api -- python -c \
+    "import urllib.request; urllib.request.urlopen('http://rag-api:8001/health', timeout=3)"
+}
+wait_routes() {   # or say which hop does not answer
+  wait_for 90 entry_answers /api/health ||
+    { echo "the pods are ready, but $BASE/api/health (frontend -> agent-api) does not answer after 90 s"; return 1; }
+  wait_for 90 agent_reaches_rag ||
+    { echo "the pods are ready, but agent-api does not reach rag-api through its Service after 90 s"; return 1; }
+}
+
 wait_ready() {   # (generous: a CI runner has two CPUs, and rag-api embeds the sample documents before it serves)
   k rollout status deployment/frontend --timeout 180s
   k rollout status deployment/rag-api --timeout 600s
   k rollout status deployment/agent-api --timeout 600s
+  wait_routes
 }
 
 case "${1:-}" in
@@ -256,6 +272,7 @@ EOF
     k rollout status deployment/frontend --timeout 180s
     new="$(k get pods -l app=frontend -o 'jsonpath={.items[0].metadata.name}')"
     check "a new frontend pod took over ($old -> $new)" eval '[ -n "$new" ] && [ "$new" != "$old" ]'
+    wait_for 60 entry_answers / || true      # the Service sends to the new pod a moment after it is ready
     call GET /
     check "the page is served again" status_is 200
 
@@ -288,11 +305,8 @@ EOF
     check "its trace records the retrieval error" refused has '"retrieval_error":null'
     k scale deployment/rag-api --replicas 1
     k rollout status deployment/rag-api --timeout 600s
-    for _ in 1 2 3 4 5 6; do   # the cluster's network may need a moment to let agent-api reach the new pod
-      call POST /api/ask '{"question":"What changed in recent ollama releases?"}'
-      has '"retrieval_error":null' && break
-      sleep 5
-    done
+    wait_for 60 agent_reaches_rag || true    # the Service sends to the new pod a moment after it is ready
+    call POST /api/ask '{"question":"What changed in recent ollama releases?"}'
     check "with rag-api back, retrieval works again within a minute" has '"retrieval_error":null'
     summary "failure handling"
     ;;
@@ -305,6 +319,9 @@ EOF
     esac
     k rollout status deployment/agent-api --timeout 300s
     sleep 6                                  # the old pod is still leaving
+    # and the new pod is reached through the Services a moment after it is ready (see wait_for)
+    wait_for 60 entry_answers /api/health || echo "note: $BASE/api/health does not answer yet"
+    if [ "$2" = http ]; then wait_for 60 agent_reaches_rag || echo "note: agent-api does not reach rag-api yet"; fi
     curl -s -m 10 "$BASE/api/health"; echo
     ;;
 
@@ -327,5 +344,5 @@ EOF
     ;;
 
   *)
-    sed -n '2,25p' scripts/k8s_local.sh; exit 1 ;;
+    sed -n '2,26p' scripts/k8s_local.sh; exit 1 ;;
 esac

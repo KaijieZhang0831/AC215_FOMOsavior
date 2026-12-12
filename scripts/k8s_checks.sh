@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Helpers shared by scripts/k8s_local.sh and scripts/deploy_gke.sh: one HTTP request through the app's public
-# entry, PASS/FAIL checks, and a background load for the scaling demonstration. Sourced, not run: the caller
-# sets BASE (http://<address>, no trailing slash) before it uses call or load_start.
+# entry, PASS/FAIL checks, a wait for something to answer, and a background load for the scaling demonstration.
+# Sourced, not run: the caller sets BASE (http://<address>, no trailing slash) before it uses call,
+# entry_answers or load_start.
 
 # ---- one HTTP request: sets STATUS, HEADERS and BODY -------------------------------------------------------
 # call METHOD PATH [JSON BODY] [extra curl arguments...]
@@ -36,6 +37,23 @@ summary() {
   echo
   if [ "$FAILED" -eq 0 ]; then echo "$1: all checks passed"; else echo "$1: $FAILED check(s) FAILED"; exit 1; fi
 }
+
+# ---- waiting: a pod that is ready is not at once a Service that answers -------------------------------------
+# wait_for SECONDS COMMAND...: run COMMAND about once a second until it succeeds (0) or SECONDS, counted in
+# whole seconds, have passed (1). Nothing COMMAND prints is shown.
+# `kubectl rollout status` returns when the pods are ready, and the cluster sends a Service's traffic to a new
+# pod only a moment after that (measured on kind: 0.6 to 1.1 s). A script that asks its next question at once
+# is refused where a person, a second slower, never would be: the first run of the CI job failed that way.
+wait_for() {
+  local limit="$1" start=$SECONDS; shift
+  until "$@" >/dev/null 2>&1; do
+    [ $((SECONDS - start)) -lt "$limit" ] || return 1
+    sleep 1
+  done
+}
+# entry_answers PATH: GET $BASE<path> is answered, and not with an error. (The shell discards the body, not
+# `curl -o /dev/null`: in Git Bash with MSYS_NO_PATHCONV=1 a Windows curl is handed that path as it is.)
+entry_answers() { curl -s -f -m 5 "$BASE$1" > /dev/null; }
 
 # ---- load: GET one path again and again in the background, then count the replies by status ---------------
 # Only ever used with /healthz (answered by nginx) and /api/health (agent-api's status). Neither asks a model

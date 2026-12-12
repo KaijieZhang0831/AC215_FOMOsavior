@@ -102,26 +102,41 @@ exit 0
 '''
 
 CURL = r'''#!/usr/bin/env bash
-url="${@: -1}"; method=GET; body=0
+url="${@: -1}"; method=GET; body=0; strict=0
 while [ $# -gt 0 ]; do
   [ "$1" = -X ] && method="$2"
   [ "$1" = "@-" ] && body=1
+  [ "$1" = -f ] && strict=1          # curl -f: an HTTP error is a failed command, as with the real curl
   shift
 done
 [ "$body" = 1 ] && cat > /dev/null
 echo "curl $method $url" >> "$STUB_LOG"
 rest="${url#*://}"
 case "$rest" in */*) path="/${rest#*/}" ;; *) path=/ ;; esac
-reply() { printf 'HTTP/1.1 %s X\r\nContent-Type: text/plain\r\n\r\n%s\n%s' "$1" "$2" "$1"; }
+status=200
+reply() { status="$1"; printf 'HTTP/1.1 %s X\r\nContent-Type: text/plain\r\n\r\n%s\n%s' "$1" "$2" "$1"; }
 llm="$(cat "$STUB_DIR/llm" 2>/dev/null || echo fake)"
+# STUB_AGENT_LATE=N: agent-api's pod is ready, but its Service does not send to it yet. The first N requests
+# for /api/health get nginx's 502, the answer of that moment.
+late=0
+if [ "$path" = /api/health ] && [ -n "${STUB_AGENT_LATE:-}" ]; then
+  asked="$(cat "$STUB_DIR/health-asked" 2>/dev/null || echo 0)"
+  echo $((asked + 1)) > "$STUB_DIR/health-asked"
+  [ "$asked" -lt "$STUB_AGENT_LATE" ] && late=1
+fi
 case "$path" in
   /healthz) reply 200 ok ;;
   /) reply 200 '<html><script type="module" crossorigin src="/assets/index-abc.js"></script><div id="root"></div></html>' ;;
   /assets/index-abc.js) reply 200 'const base="/api";' ;;
-  /api/health) reply 200 "{\"status\":\"ok\",\"llm\":\"$llm\",\"model\":\"m\",\"retriever\":\"${STUB_RETRIEVER-hybrid}\",\"db\":\"/app/data/fomo.duckdb\",\"db_exists\":true}" ;;
+  /api/health)
+    if [ "$late" = 1 ]; then reply 502 '<html><h1>502 Bad Gateway</h1></html>'
+    else reply 200 "{\"status\":\"ok\",\"llm\":\"$llm\",\"model\":\"m\",\"retriever\":\"${STUB_RETRIEVER-hybrid}\",\"db\":\"/app/data/fomo.duckdb\",\"db_exists\":true}"
+    fi ;;
   /api/ask) reply 200 '{"behavior":"answer","answer":"[fake LLM] The query returned 5 rows."}' ;;
   *) reply 404 'not found' ;;
 esac
+if [ "$strict" = 1 ] && [ "$status" -ge 400 ]; then exit 22; fi
+exit 0
 '''
 
 GIT = r'''#!/usr/bin/env bash
