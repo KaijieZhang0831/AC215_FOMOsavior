@@ -448,6 +448,9 @@ verify() {
   call GET "${script:-/assets/missing.js}"
   check "the page is built to call the API under /api on its own address" both 200 '"/api"'
   mode="$(llm_mode)"
+  # A rollout is reported when the pods are ready; the Service sends to a new agent-api pod a moment later,
+  # and until then nginx answers 502 (k8s_checks.sh, wait_for). /api/health asks no model anything.
+  wait_for 60 entry_answers /api/health || true
   call GET /api/health
   check "agent-api answers through the frontend and has its database" both 200 '"db_exists":true'
   check "agent-api runs what the cluster is set to (FOMO_LLM=$mode)" has "\"llm\":\"$mode\""

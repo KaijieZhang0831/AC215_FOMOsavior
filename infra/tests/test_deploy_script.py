@@ -343,6 +343,16 @@ def test_verification_fails_when_the_running_index_is_not_the_published_one(clou
     assert run.code == 1 and "FAIL  rag-api serves the whole index (8 of 139307 chunks)" in run.out
 
 
+def test_verification_waits_until_a_new_agent_pod_is_reached_through_its_service(cloud):
+    """`rollout` and a second `deploy` verify at once after the rollout. In the moment between "the pod is
+    ready" and "its Service sends to it", nginx answers /api/health with 502, and a deployment that was fine
+    would have been reported as failed."""
+    run = cloud.cluster().run("verify", STUB_AGENT_LATE="2")
+    assert run.code == 0, run.out
+    assert "FAIL" not in run.out and "deployment: all checks passed" in run.out
+    assert len(run.ran("curl GET", "/api/health")) == 4          # 502 twice, answered, then the check's own request
+
+
 def test_verification_fails_when_the_agent_runs_another_model_than_the_cluster_is_set_to(cloud):
     cloud.cluster(llm="fake")
     (cloud.dir / "llm").write_text("fake", encoding="utf-8")
