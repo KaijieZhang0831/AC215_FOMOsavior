@@ -1,10 +1,11 @@
 # Tests and coverage (Milestone 5)
 
 What is tested, how much of the code the tests run, and what they do not run. Measured on 2026-12-12 on a
-Windows laptop with Python 3.14, all at the commit that precedes this page's last change: the four service
-suites (their code is still that of `c8ffac3`), the infrastructure suite, and that suite also in a Linux
-container with Python 3.12, as CI runs it. CI measures the same thing on every pull request and fails a suite
-under 70% ([`.github/workflows/test.yml`](../.github/workflows/test.yml)).
+Windows laptop with Python 3.14, all at commit `aa899f8`, which merges the latest change of the React page
+(`7119f73`) with the deployment work: the four service suites (their code is still that of `c8ffac3`), the
+infrastructure suite, that suite also in a Linux container with Python 3.12, as CI runs it, and the frontend
+suite with Node 22. CI measures the same thing on every pull request and fails a suite under 70%
+([`.github/workflows/test.yml`](../.github/workflows/test.yml)).
 
 ## How it was measured
 
@@ -30,7 +31,7 @@ model, a cloud project or any other host.
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
 | [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (57), `scripts/deploy_gke.sh` against stand-ins (86), the two workflows read as data (8) | 178 | **100%** of 87 (the Pulumi program) | 70% |
-| [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 27 | not measured (the course's threshold is for the API and backend) | none |
+| [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 28 | not measured (the course's threshold is for the API and backend) | none |
 
 Beyond the suites, against running software:
 
@@ -45,8 +46,10 @@ Beyond the suites, against running software:
 | `scripts/deploy_gke.sh check` | the project, read-only | nothing stands in the way ([output](ms5_evidence/gke_check_readonly.txt)) |
 | `scripts/deploy_gke.sh plan` | the project, read-only: `check`, then `pulumi preview` with the project's credentials against an empty state on the laptop | 22 to create, no error; the images and Kubernetes objects it would add ([output](ms5_evidence/gke_plan_readonly.txt)) |
 
-The browser tests and the retrieval check on docker compose (jobs `e2e` and `e2e-retrieval`) run in CI and
-were not run again for this page.
+The five outputs from the local cluster were recorded at commit `bdde33f`, before the page's latest change.
+The same five checks passed again at `aa899f8`, with the page rebuilt: 28 of 28, 6 browser tests, 258 of 258
+requests answered during scaling, 10 of 10 and 6 of 6. The browser tests and the retrieval check on docker
+compose (jobs `e2e` and `e2e-retrieval`) run in CI and were not run again for this page.
 
 **Do the infrastructure tests notice a broken rule?** They were checked by breaking 41 rules one at a time
 (Vertex AI access granted by default, two `agent-api` replicas, `FOMO_LLM=vertex` in the GKE overlay, a route
@@ -130,7 +133,7 @@ Not part of any coverage number, and with no test that runs it:
 | `.github/workflows/deploy.yml` | continuous deployment | linted, and its rules are checked by 8 tests that read both workflows as data; never run |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
-| `src/frontend` | the React page | 27 Vitest tests and 6 browser tests; line coverage is not measured |
+| `src/frontend` | the React page | 28 Vitest tests and 6 browser tests; line coverage is not measured |
 
 ### What no test here can show
 
