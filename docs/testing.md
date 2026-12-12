@@ -1,8 +1,9 @@
 # Tests and coverage (Milestone 5)
 
-What is tested, how much of the code the tests run, and what they do not run. Measured on 2026-12-12 at
-commit `beea5bf` on a Windows laptop with Python 3.14 for the suites (the infrastructure suite also in a
-Linux container with Python 3.12, as CI runs it). CI measures the same thing on every pull request and
+What is tested, how much of the code the tests run, and what they do not run. Measured on 2026-12-12 on a
+Windows laptop with Python 3.14: the four service suites at commit `9ef0e5c` (the same numbers as at
+`beea5bf`; their code is that of `c8ffac3`), the infrastructure suite at the head of this branch, and that
+suite also in a Linux container with Python 3.12, as CI runs it. CI measures the same thing on every pull request and
 fails a suite under 70% ([`.github/workflows/test.yml`](../.github/workflows/test.yml)).
 
 ## How it was measured
@@ -28,7 +29,7 @@ model, a cloud project or any other host.
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication | 74 | **96.18%** of 471 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
-| [`infra`](../infra/tests/) | the Pulumi program (26), the rendered Kubernetes manifests (55), `scripts/deploy_gke.sh` against stand-ins (69) | 150 | **100%** of 87 (the Pulumi program) | 70% |
+| [`infra`](../infra/tests/) | the Pulumi program (26), the rendered Kubernetes manifests (55), `scripts/deploy_gke.sh` against stand-ins (71) | 152 | **100%** of 87 (the Pulumi program) | 70% |
 | [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 26 | not measured (the course's threshold is for the API and backend) | none |
 
 Beyond the suites, against running software:
@@ -112,7 +113,7 @@ Not part of any coverage number, and with no test that runs it:
 | `scripts/deploy_cloudrun.sh`, `scripts/deploy_rag.sh`, `scripts/run_pipeline.sh`, `scripts/setup_monitoring.sh`, `scripts/bucket_sync.sh` | deployment, pipeline and data scripts of Milestones 2 to 4 that act on the cloud project | not run by any test; two tests read `setup_monitoring.sh` and `deploy_cloudrun.sh` as text. They were run by hand in their milestones |
 | `scripts/corpus_*.sh`, `scripts/snapshot.sh` | data collection helpers | not run by tests (one test checks how `run_all.sh` calls `snapshot.sh`) |
 | `scripts/k8s_local.sh`, `scripts/e2e_local.sh` | checks that need Docker | each is a CI job of its own; no unit test |
-| `scripts/deploy_gke.sh` | the GKE deployment | 69 tests against stand-ins. Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` was run against the project |
+| `scripts/deploy_gke.sh` | the GKE deployment | 71 tests against stand-ins. Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` was run against the project |
 | `.github/workflows/deploy.yml` | continuous deployment | linted; never run |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |

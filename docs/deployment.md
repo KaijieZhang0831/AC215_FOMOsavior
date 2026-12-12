@@ -343,7 +343,7 @@ GKE's load balancer. The levels are kept apart:
 |---|---|---|
 | Unit | functions and modules of each service | run; numbers in [`testing.md`](testing.md) |
 | Integration | services together through their HTTP APIs (docker compose, fake LLM) | run in CI (`e2e`, `e2e-retrieval`) |
-| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed), the manifests, the deploy script against stand-ins | run: 150 tests |
+| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed), the manifests, the deploy script against stand-ins | run: 152 tests |
 | System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)) |
 | GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **not run** |
 | Real model | Gemini's answers, latency, refusals | **not run** on Kubernetes, by decision; one question by hand after the switch |
