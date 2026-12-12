@@ -1,0 +1,38 @@
+# Failure drills
+# commit beea5bf, 2026-12-12 03:06:59 UTC, kind cluster fomo-local (v1.36.4)
+# $ bash scripts/k8s_local.sh failures
+
+== a frontend pod is deleted: the Deployment replaces it
+pod "frontend-56fd898ffc-fpw24" deleted from fomo namespace
+deployment "frontend" successfully rolled out
+PASS  a new frontend pod took over (frontend-56fd898ffc-fpw24 -> frontend-56fd898ffc-4wrkj)
+PASS  the page is served again
+== agent-api is replaced (rollout restart) while GET /api/health keeps being asked
+deployment.apps/agent-api restarted
+Waiting for deployment "agent-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "agent-api" rollout to finish: 1 old replicas are pending termination...
+deployment "agent-api" successfully rolled out
+   status 200: 321 replies
+PASS  none of the 321 requests failed: the new pod was ready before the old one stopped
+PASS  the new agent-api pod has rebuilt its database
+== a rollout to an image that does not exist: the running pod keeps answering, and the rollout is undone
+deployment.apps/agent-api image updated
+PASS  the rollout does not finish
+PASS  the old agent-api pod still answers during the failed rollout
+Warning: resource deployments/agent-api was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+deployment.apps/agent-api rolled back
+deployment "agent-api" successfully rolled out
+PASS  after the undo the Deployment runs the image it had
+== the retrieval service is gone: questions are still answered, without retrieved context
+deployment.apps/rag-api scaled
+deployment "rag-api" successfully rolled out
+PASS  POST /api/ask still answers
+PASS  its trace records the retrieval error
+deployment.apps/rag-api scaled
+Waiting for deployment "rag-api" rollout to finish: 0 of 1 updated replicas are available...
+deployment "rag-api" successfully rolled out
+PASS  with rag-api back, retrieval works again within a minute
+
+failure handling: all checks passed
+
+exit status: 0

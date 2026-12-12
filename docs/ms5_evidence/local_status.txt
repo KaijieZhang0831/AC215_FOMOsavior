@@ -1,0 +1,24 @@
+# State of the cluster afterwards
+# commit beea5bf, 2026-12-12 03:08:37 UTC, kind cluster fomo-local (v1.36.4)
+# $ bash scripts/k8s_local.sh status
+
+NAME                        READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                    SELECTOR
+deployment.apps/agent-api   1/1     1            1           56m   agent-api    fomo-local/agent:dev      app=agent-api
+deployment.apps/frontend    1/1     1            1           56m   frontend     fomo-local/frontend:dev   app=frontend
+deployment.apps/rag-api     1/1     1            1           56m   rag-api      fomo-local/rag:dev        app=rag-api
+
+NAME                             READY   STATUS    RESTARTS   AGE   IP            NODE                       NOMINATED NODE   READINESS GATES
+pod/agent-api-6f469d6647-t9flz   1/1     Running   0          92s   10.244.0.37   fomo-local-control-plane   <none>           <none>
+pod/frontend-56fd898ffc-4wrkj    1/1     Running   0          99s   10.244.0.36   fomo-local-control-plane   <none>           <none>
+pod/rag-api-586cbf89cc-zt28b     1/1     Running   0          31s   10.244.0.39   fomo-local-control-plane   <none>           <none>
+
+NAME                TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE   SELECTOR
+service/agent-api   ClusterIP   10.96.187.237   <none>        8000/TCP       56m   app=agent-api
+service/frontend    NodePort    10.96.93.236    <none>        80:30080/TCP   56m   app=frontend
+service/rag-api     ClusterIP   10.96.77.37     <none>        8001/TCP       56m   app=rag-api
+
+NAME                                                      POD-SELECTOR    AGE
+networkpolicy.networking.k8s.io/agent-api-from-frontend   app=agent-api   56m
+networkpolicy.networking.k8s.io/rag-api-from-agent        app=rag-api     56m
+
+exit status: 0

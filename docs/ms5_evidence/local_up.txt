@@ -1,0 +1,54 @@
+# Start the app on the local cluster (images already built)
+# commit beea5bf, 2026-12-12 03:04:55 UTC, kind cluster fomo-local (v1.36.4)
+# $ env SKIP_BUILD=1 bash scripts/k8s_local.sh up
+
+== loading the images into the cluster
+Image: "fomo-local/agent:dev" with ID "sha256:c054a466e785b69922595b7c8e40ebb1d43e81439d2de31e801e23d3d49ba513" not yet present on node "fomo-local-control-plane", loading...
+Image: "fomo-local/rag:dev" with ID "sha256:3b13c9c8b4474269841134fc6b208141328760a734d4dd4b42cfa8db7d778c33" not yet present on node "fomo-local-control-plane", loading...
+Image: "fomo-local/frontend:dev" with ID "sha256:e6892e00f8c8a3fecafde433407bf7e3e9ad3c55c4a2b3316cb87b3216929dd0" not yet present on node "fomo-local-control-plane", loading...
+namespace/fomo configured
+configmap/local-fixtures unchanged
+== applying k8s/overlays/local
+namespace/fomo configured
+serviceaccount/agent-api unchanged
+serviceaccount/frontend unchanged
+serviceaccount/rag-api unchanged
+configmap/agent-api-bdc7c55h5m unchanged
+configmap/agent-llm-444dk75k92 unchanged
+configmap/frontend-nginx-mt467b9522 unchanged
+configmap/rag-api-bc2mf5b442 unchanged
+service/agent-api unchanged
+service/frontend unchanged
+service/rag-api unchanged
+deployment.apps/agent-api unchanged
+deployment.apps/frontend unchanged
+deployment.apps/rag-api unchanged
+networkpolicy.networking.k8s.io/agent-api-from-frontend unchanged
+networkpolicy.networking.k8s.io/rag-api-from-agent unchanged
+deployment.apps/agent-api restarted
+deployment.apps/rag-api restarted
+deployment.apps/frontend restarted
+Waiting for deployment "frontend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "frontend" rollout to finish: 1 old replicas are pending termination...
+deployment "frontend" successfully rolled out
+Waiting for deployment "rag-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "rag-api" rollout to finish: 1 old replicas are pending termination...
+deployment "rag-api" successfully rolled out
+deployment "agent-api" successfully rolled out
+NAME                         READY   STATUS        RESTARTS   AGE
+agent-api-57b74b6ff7-dth9f   1/1     Terminating   0          40m
+agent-api-75d5dcbb74-wn26g   1/1     Running       0          11s
+frontend-56fd898ffc-fpw24    1/1     Running       0          11s
+rag-api-586cbf89cc-fcfdb     1/1     Running       0          11s
+rag-api-bb7bf8f68-2qmsp      1/1     Terminating   0          41m
+
+running on the cluster fomo-local: synthetic data and the offline fake LLM, no credentials.
+  web app : http://127.0.0.1:8080
+  status  : http://127.0.0.1:8080/api/health    (agent-api, through the frontend's nginx)
+  try     : What changed in recent ollama releases?              (answer, with chunks from rag-api)
+            What's the most popular Python package manager?      (clarifying question)
+            Which companies use uv in production?                (refusal)
+  checks  : scripts/k8s_local.sh test
+  stop    : scripts/k8s_local.sh down
+
+exit status: 0

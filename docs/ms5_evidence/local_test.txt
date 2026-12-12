@@ -1,0 +1,41 @@
+# Checks through the public entry and inside the cluster
+# commit beea5bf, 2026-12-12 03:05:36 UTC, kind cluster fomo-local (v1.36.4)
+# $ bash scripts/k8s_local.sh test
+
+== the public entry (http://127.0.0.1:8080)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  GET /healthz is answered by nginx
+PASS  GET /api/health reaches agent-api: fake LLM, database present
+== one question of each kind (POST /api/ask)
+PASS  a question is answered by the fake LLM from the synthetic database
+PASS  the answer states the data window of the synthetic database
+PASS  its trace lists chunks retrieved from rag-api, without a retrieval error
+PASS  a vague question gets a clarifying question
+PASS  a question the data cannot answer is refused
+PASS  an empty question is rejected by the API's own validation
+PASS  DELETE /api/sessions/<id> forgets the conversation
+== what is not reachable from outside
+PASS  the API's interactive docs have no route (GET /api/docs -> 404)
+PASS  GET /api/openapi.json -> 404
+PASS  the retrieval service has no route (GET /api/retrieve -> 404)
+PASS  POST /ask without the /api prefix does not reach the API
+PASS  GET /api/ask is refused by nginx (only POST is forwarded)
+PASS  POST /api/health is refused by nginx (only GET is forwarded)
+PASS  a 20 kB body is refused by nginx before it reaches the API (413)
+PASS  agent-api is a ClusterIP service
+PASS  rag-api is a ClusterIP service
+== inside the cluster
+PASS  agent-api reaches rag-api, whose index holds chunks
+PASS  the frontend reaches agent-api
+PASS  network policy: the frontend cannot reach rag-api
+PASS  network policy: rag-api cannot reach agent-api
+PASS  agent-api runs with FOMO_LLM=fake
+PASS  agent-api holds no Google credentials and no API key
+PASS  no pod mounts a Kubernetes API token
+PASS  every Deployment has all its replicas ready
+      restarts per pod: agent-api-75d5dcbb74-wn26g=0 frontend-56fd898ffc-fpw24=0 rag-api-586cbf89cc-fcfdb=0 
+
+local Kubernetes: all checks passed
+
+exit status: 0

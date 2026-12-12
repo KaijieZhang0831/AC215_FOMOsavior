@@ -1,0 +1,56 @@
+# pulumi preview of infra/ at commit beea5bf, 2026-12-12 03:06:36 UTC
+# Offline: local file backend, no credentials (a placeholder token), and every outgoing connection pointed at a
+# closed local port, so the provider's one request (listing regions) is refused before it leaves the machine.
+# Pulumi CLI v3.280.0, provider gcp 9.37.7. Nothing was created.
+
+Previewing update (gke):
+
+@ previewing update.......
+ +  pulumi:pulumi:Stack fomosavior-gke-gke create 
+    pulumi:providers:gcp default_9_37_7  warning: failed to get regions list: failed to list regions: Get "https://compute.googleapis.com/...regions": proxyconnect tcp: dial tcp 127.0.0.1:9: connectex: No connection could be made because the target machine actively refused it.
+@ previewing update....
+ +  gcp:projects:Service api-container create 
+ +  gcp:projects:Service api-cloudresourcemanager create 
+ +  gcp:projects:Service api-iamcredentials create 
+ +  gcp:projects:Service api-sts create 
+ +  gcp:serviceaccount:Account nodes create 
+ +  gcp:serviceaccount:Account deployer create 
+ +  gcp:serviceaccount:Account agent create 
+ +  gcp:serviceaccount:Account rag create 
+ +  gcp:iam:WorkloadIdentityPool github-pool create 
+ +  gcp:projects:IAMMember nodes-role create 
+ +  gcp:artifactregistry:RepositoryIamMember deployer-images create 
+ +  gcp:artifactregistry:RepositoryIamMember nodes-images create 
+ +  gcp:projects:IAMMember deployer-kubernetes create 
+ +  gcp:storage:BucketIAMMember rag-bucket create 
+ +  gcp:storage:BucketIAMMember deployer-bucket create 
+ +  gcp:storage:BucketIAMMember agent-bucket create 
+ +  gcp:iam:WorkloadIdentityPoolProvider github-provider create 
+ +  gcp:serviceaccount:IAMMember deployer-github create 
+ +  gcp:container:Cluster cluster create 
+ +  gcp:serviceaccount:IAMMember agent-workload-identity create 
+ +  gcp:serviceaccount:IAMMember rag-workload-identity create 
+ +  pulumi:pulumi:Stack fomosavior-gke-gke create 
+    pulumi:providers:gcp default_9_37_7  1 warning
+Diagnostics:
+  pulumi:providers:gcp (default_9_37_7):
+    warning: failed to get regions list: failed to list regions: Get "https://compute.googleapis.com/...regions": proxyconnect tcp: dial tcp 127.0.0.1:9: connectex: No connection could be made because the target machine actively refused it.
+
+Outputs:
+    agentServiceAccount     : "fomo-gke-agent@ac215-508704.iam.gserviceaccount.com"
+    cluster                 : "fomo"
+    deployServiceAccount    : "fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com"
+    getCredentials          : "gcloud container clusters get-credentials fomo --region us-east1 --project ac215-508704"
+    namespace               : "fomo"
+    nodeServiceAccount      : "fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com"
+    project                 : "ac215-508704"
+    ragServiceAccount       : "fomo-gke-rag@ac215-508704.iam.gserviceaccount.com"
+    region                  : "us-east1"
+    vertexAccess            : false
+    workloadIdentityProvider: [unknown]
+
+Resources:
+    + 22 to create
+
+
+exit status: 0

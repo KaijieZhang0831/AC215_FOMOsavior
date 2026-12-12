@@ -1,0 +1,17 @@
+# Request limit of POST /api/ask
+# commit beea5bf, 2026-12-12 03:08:19 UTC, kind cluster fomo-local (v1.36.4)
+# $ bash scripts/k8s_local.sh limits
+
+== asking until POST /api/ask refuses (per client: 30 a minute; the fake LLM answers, nothing is called)
+   accepted before the refusal: 28
+PASS  the request over the limit gets 429
+PASS  at most 30 questions were accepted within the minute
+PASS  the refusal names the limit and how long to wait
+PASS  the refusal carries a Retry-After header
+PASS  a made-up X-Forwarded-For does not get around the limit
+PASS  GET /api/health is not limited
+   the limit frees up again within a minute
+
+request limits: all checks passed
+
+exit status: 0
