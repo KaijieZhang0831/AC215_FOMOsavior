@@ -297,8 +297,11 @@ def test_a_first_deployment_runs_every_step_in_order_and_starts_on_the_fake_llm(
     assert "fomo/frontend-k8s:abc1234" in run.applied and "fomo/frontend:" not in run.applied + " ".join(run.calls)
     assert "FOMO_LLM" not in run.applied and cloud.llm == "fake"
     assert not [c for c in run.calls if "vertex" in c.lower()]
-    # verification: the chunk count of the manifest against the running service, and one fake-LLM question
+    # verification: the chunk count of the manifest against the running service, the hop from agent-api to
+    # rag-api, and one fake-LLM question whose retrieval went through rag-api
     assert "rag-api serves the whole index (139307 of 139307 chunks)" in run.out
+    assert "PASS  agent-api reaches rag-api through its Service" in run.out
+    assert "PASS  its retrieval went through rag-api: chunks in the trace, no retrieval error" in run.out
     assert run.ran("curl POST", f"http://{ADDRESS}/api/ask")
     assert f"app: http://{ADDRESS}" in run.out and "deployment: all checks passed" in run.out
     assert "FAIL" not in run.out
@@ -320,6 +323,8 @@ def test_a_redeployment_never_touches_the_model_setting_and_asks_a_real_model_no
     assert not run.ran("storage buckets create") and not run.ran("builds submit")   # nothing is made twice
     assert not [c for c in run.calls if c.startswith("curl POST")]                  # no question to a real model
     assert "FOMO_LLM=vertex: a real model answers, so this script asked nothing" in run.out
+    # the hop to rag-api is still checked: it reads a status page from inside the cluster and asks no model
+    assert "PASS  agent-api reaches rag-api through its Service" in run.out
 
 
 def test_the_state_is_in_the_projects_bucket_whatever_the_callers_shell_exports(cloud):
@@ -351,6 +356,26 @@ def test_verification_waits_until_a_new_agent_pod_is_reached_through_its_service
     assert run.code == 0, run.out
     assert "FAIL" not in run.out and "deployment: all checks passed" in run.out
     assert len(run.ran("curl GET", "/api/health")) == 4          # 502 twice, answered, then the check's own request
+
+
+def test_verification_fails_when_agent_api_does_not_reach_rag_api(cloud):
+    """Every pod ready, the page served, a question answered: and retrieval cut all the same, because an answer
+    falls back to keyword search. The hop is checked by itself, and the question's own trace is read."""
+    run = cloud.cluster().run("verify", STUB_RAG_CUT="1", FOMO_ROUTE_WAIT="2")
+    assert run.code == 1, run.out
+    assert "FAIL  agent-api reaches rag-api through its Service" in run.out
+    assert "FAIL  its retrieval went through rag-api: chunks in the trace, no retrieval error" in run.out
+    assert "PASS  one question goes through the whole app" in run.out      # the answer alone would not have told
+    assert "deployment: 2 check(s) FAILED" in run.out
+
+
+def test_verification_waits_until_rag_api_is_reached_through_its_service(cloud):
+    """The moment after rag-api's rollout, as for agent-api above: ready, and not yet sent to."""
+    run = cloud.cluster().run("verify", STUB_RAG_LATE="2")
+    assert run.code == 0, run.out
+    assert "FAIL" not in run.out and "PASS  agent-api reaches rag-api through its Service" in run.out
+    # refused twice, reached, then the check's own request
+    assert len(run.ran("kubectl", "exec deploy/agent-api", "rag-api:8001")) == 4
 
 
 def test_verification_fails_when_the_agent_runs_another_model_than_the_cluster_is_set_to(cloud):

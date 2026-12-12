@@ -97,6 +97,16 @@ case "$all" in
     done ;;
   *" exec deployment/rag-api "*) echo "${STUB_CHUNKS-139307}" ;;
   *" exec deployment/agent-api "*printenv*) printf '10\n30\n200\n' ;;
+  # agent-api's pod asks rag-api through its Service. STUB_RAG_CUT=1: the way is cut (a selector, a port or a
+  # network policy is wrong). STUB_RAG_LATE=N: rag-api's pod is ready, but its Service does not send to it
+  # yet, and the first N tries are refused.
+  *" exec deploy/agent-api "*rag-api:8001*)
+    tried="$(cat "$STUB_DIR/rag-asked" 2>/dev/null || echo 0)"
+    echo $((tried + 1)) > "$STUB_DIR/rag-asked"
+    if [ "${STUB_RAG_CUT:-0}" = 1 ] || [ "$tried" -lt "${STUB_RAG_LATE:-0}" ]; then
+      echo "urllib.error.URLError: <urlopen error [Errno 111] Connection refused>" >&2
+      exit 1
+    fi ;;
 esac
 exit 0
 '''
@@ -132,7 +142,12 @@ case "$path" in
     if [ "$late" = 1 ]; then reply 502 '<html><h1>502 Bad Gateway</h1></html>'
     else reply 200 "{\"status\":\"ok\",\"llm\":\"$llm\",\"model\":\"m\",\"retriever\":\"${STUB_RETRIEVER-hybrid}\",\"db\":\"/app/data/fomo.duckdb\",\"db_exists\":true}"
     fi ;;
-  /api/ask) reply 200 '{"behavior":"answer","answer":"[fake LLM] The query returned 5 rows."}' ;;
+  /api/ask)   # the reply's trace says where the retrieved chunks came from, and whether rag-api was reached
+    if [ "${STUB_RAG_CUT:-0}" = 1 ]; then
+      reply 200 '{"behavior":"answer","answer":"[fake LLM] The query returned 5 rows.","trace":{"retrieved_ids":["readme:1"],"retrieval_error":"URLError: <urlopen error [Errno 111] Connection refused>"}}'
+    else
+      reply 200 '{"behavior":"answer","answer":"[fake LLM] The query returned 5 rows.","trace":{"retrieved_ids":["readme:1","release:2"],"retrieval_error":null}}'
+    fi ;;
   *) reply 404 'not found' ;;
 esac
 if [ "$strict" = 1 ] && [ "$status" -ge 400 ]; then exit 22; fi

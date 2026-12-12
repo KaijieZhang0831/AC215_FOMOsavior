@@ -2,7 +2,7 @@
 # Helpers shared by scripts/k8s_local.sh and scripts/deploy_gke.sh: one HTTP request through the app's public
 # entry, PASS/FAIL checks, a wait for something to answer, and a background load for the scaling demonstration.
 # Sourced, not run: the caller sets BASE (http://<address>, no trailing slash) before it uses call,
-# entry_answers or load_start.
+# entry_answers or load_start, and defines k (kubectl for its cluster and namespace) before agent_reaches_rag.
 
 # ---- one HTTP request: sets STATUS, HEADERS and BODY -------------------------------------------------------
 # call METHOD PATH [JSON BODY] [extra curl arguments...]
@@ -54,6 +54,13 @@ wait_for() {
 # entry_answers PATH: GET $BASE<path> is answered, and not with an error. (The shell discards the body, not
 # `curl -o /dev/null`: in Git Bash with MSYS_NO_PATHCONV=1 a Windows curl is handed that path as it is.)
 entry_answers() { curl -s -f -m 5 "$BASE$1" > /dev/null; }
+# agent_reaches_rag: the second hop of a question, from agent-api's pod to rag-api through its Service, the
+# way the app itself goes (and the one way the network policy allows). It reads rag-api's status page: no
+# question is asked and no model has a part in it.
+agent_reaches_rag() {
+  MSYS_NO_PATHCONV=1 k exec deploy/agent-api -c agent-api -- python -c \
+    "import urllib.request; urllib.request.urlopen('http://rag-api:8001/health', timeout=3)"
+}
 
 # ---- load: GET one path again and again in the background, then count the replies by status ---------------
 # Only ever used with /healthz (answered by nginx) and /api/health (agent-api's status). Neither asks a model

@@ -42,7 +42,8 @@
 # login`), its gke-gcloud-auth-plugin, kubectl, git and curl; plan, deploy and destroy also need pulumi and uv.
 # Settings in the environment: TAG (image tag, default the git commit), BUILD=cloudbuild|docker (where the
 # images are built; default cloudbuild), ALLOW_DIRTY=1 (deploy with uncommitted changes), FOMO_CONFIRM
-# (the word a command asks for, where there is no terminal).
+# (the word a command asks for, where there is no terminal), FOMO_ROUTE_WAIT (seconds `verify` waits for
+# agent-api to reach rag-api before it judges; default 60).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/k8s_checks.sh
@@ -461,10 +462,17 @@ verify() {
   expected="$(printf '%s' "$expected" | sed -n 's/.*"chunks": *\([0-9]*\).*/\1/p' | head -n 1)"
   running="$(MSYS_NO_PATHCONV=1 k exec deployment/rag-api -c rag-api -- python -c "import json, urllib.request; print(json.load(urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=5))['chunks'])" 2>/dev/null || true)"
   check "rag-api serves the whole index (${running:-?} of ${expected:-?} chunks)" eval '[ -n "$expected" ] && [ "$running" = "$expected" ]'
+  # The second hop of a question: agent-api's pod to rag-api, through its Service. A question is answered
+  # without it (retrieval falls back to keyword search), so nothing above notices when it is cut: a selector,
+  # a port or a network policy that a commit got wrong. Waited for first, like the hop before it.
+  wait_for "${FOMO_ROUTE_WAIT:-60}" agent_reaches_rag || true
+  check "agent-api reaches rag-api through its Service" agent_reaches_rag
   if [ "$mode" = fake ]; then
     call POST /api/ask '{"question":"Which repositories have the most stars?"}'
     check "one question goes through the whole app and is answered by the fake LLM (no model call)" \
       eval 'status_is 200 && has "\"behavior\":\"answer\"" && has "[fake LLM]"'
+    check "its retrieval went through rag-api: chunks in the trace, no retrieval error" \
+      eval 'has "\"retrieved_ids\":[\"" && has "\"retrieval_error\":null"'
   else
     echo "NOTE  FOMO_LLM=$mode: a real model answers, so this script asked nothing. The one live check is a"
     echo "      single question in the browser, by the team's model owner."

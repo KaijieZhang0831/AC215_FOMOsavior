@@ -58,11 +58,7 @@ not_ready() {   # the Deployments that do not have every replica ready (nothing 
 
 # Ready pods are not yet an app that answers (k8s_checks.sh, wait_for). So after a rollout, wait for the two
 # hops of a question, each through its Service as the app itself uses it: this machine -> frontend -> agent-api
-# (entry_answers /api/health), and agent-api's pod -> rag-api.
-agent_reaches_rag() {
-  k exec deploy/agent-api -c agent-api -- python -c \
-    "import urllib.request; urllib.request.urlopen('http://rag-api:8001/health', timeout=3)"
-}
+# (entry_answers /api/health), and agent-api's pod -> rag-api (agent_reaches_rag).
 wait_routes() {   # or say which hop does not answer
   wait_for 90 entry_answers /api/health ||
     { echo "the pods are ready, but $BASE/api/health (frontend -> agent-api) does not answer after 90 s"; return 1; }
