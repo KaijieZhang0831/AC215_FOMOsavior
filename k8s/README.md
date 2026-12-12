@@ -152,5 +152,9 @@ The load never goes to `/api/ask`, so it makes no model call even when a real mo
 - **Scaling is manual.** There is no HorizontalPodAutoscaler.
 - **`rag-api` has one replica**, each replica holds the whole index in memory (about 4 GiB on GKE), and it
   downloads the index again whenever its pod starts.
+- **The moment after a pod is ready.** A Service sends to a new pod a moment after the pod is reported ready
+  (0.6 to 1.1 s, measured on a local cluster). A question that arrives in that moment, with `rag-api` just
+  started, is answered without the passages `rag-api` would have found, and its trace says so; the next
+  question has them. The scripts wait for that moment to pass before they check anything.
 - **Cost.** The GKE cluster and its load balancer cost money while they exist, also when idle
   (`docs/deployment.md`, "Cost"). `scripts/deploy_gke.sh destroy` removes them.

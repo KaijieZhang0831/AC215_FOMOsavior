@@ -1,11 +1,12 @@
 # Tests and coverage (Milestone 5)
 
 What is tested, how much of the code the tests run, and what they do not run. Measured on 2026-12-12 on a
-Windows laptop with Python 3.14, all at commit `aa899f8`, which merges the latest change of the React page
-(`7119f73`) with the deployment work: the four service suites (their code is still that of `c8ffac3`), the
-infrastructure suite, that suite also in a Linux container with Python 3.12, as CI runs it, and the frontend
-suite with Node 22. CI measures the same thing on every pull request and fails a suite under 70%
-([`.github/workflows/test.yml`](../.github/workflows/test.yml)).
+Windows laptop with Python 3.14: the four service suites (their code is still that of `c8ffac3`) and the
+frontend suite (Node 22) at commit `aa899f8`, which merges the latest change of the React page (`7119f73`)
+with the deployment work; the infrastructure suite at `dee35fa`, and that suite also in a Linux container
+with Python 3.12, as CI runs it. CI measures the same thing on every pull request and fails a suite under 70%
+([`.github/workflows/test.yml`](../.github/workflows/test.yml)); its run 111, on GitHub's Linux runners with
+Python 3.14, reported the same counts and percentages for the four service suites and the frontend.
 
 ## How it was measured
 
@@ -30,7 +31,7 @@ model, a cloud project or any other host.
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication | 74 | **96.18%** of 471 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
-| [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (57), `scripts/deploy_gke.sh` against stand-ins (86), the two workflows read as data (8) | 178 | **100%** of 87 (the Pulumi program) | 70% |
+| [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (57), `scripts/deploy_gke.sh` and the helpers it shares with the local script against stand-ins (91), the two workflows read as data (8) | 183 | **100%** of 87 (the Pulumi program) | 70% |
 | [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 28 | not measured (the course's threshold is for the API and backend) | none |
 
 Beyond the suites, against running software:
@@ -46,10 +47,11 @@ Beyond the suites, against running software:
 | `scripts/deploy_gke.sh check` | the project, read-only | nothing stands in the way ([output](ms5_evidence/gke_check_readonly.txt)) |
 | `scripts/deploy_gke.sh plan` | the project, read-only: `check`, then `pulumi preview` with the project's credentials against an empty state on the laptop | 22 to create, no error; the images and Kubernetes objects it would add ([output](ms5_evidence/gke_plan_readonly.txt)) |
 
-The five outputs from the local cluster were recorded at commit `bdde33f`, before the page's latest change.
-The same five checks passed again at `aa899f8`, with the page rebuilt: 28 of 28, 6 browser tests, 258 of 258
-requests answered during scaling, 10 of 10 and 6 of 6. The browser tests and the retrieval check on docker
-compose (jobs `e2e` and `e2e-retrieval`) run in CI and were not run again for this page.
+The five outputs from the local cluster were recorded at commit `bdde33f`, before the page's latest change
+and before the scripts learned to wait for the Services (below). The same five checks passed again with the
+code of `dee35fa` and the page rebuilt: 28 of 28, 6 browser tests, 374 of 374 requests answered during
+scaling, 10 of 10 and 6 of 6. The browser tests and the retrieval check on docker compose (jobs `e2e` and
+`e2e-retrieval`) run in CI and were not run again for this page.
 
 **Do the infrastructure tests notice a broken rule?** They were checked by breaking 41 rules one at a time
 (Vertex AI access granted by default, two `agent-api` replicas, `FOMO_LLM=vertex` in the GKE overlay, a route
@@ -69,6 +71,19 @@ that stops before the cloud load balancer has let go of it. Each is fixed in a c
 that set up exactly that situation; `git log` has the reasons. One of the new tests was itself checked by
 taking its fix out again, and it failed as it should. The lesson for reading the numbers on this page: 100%
 of 87 statements says the Pulumi program is run by its tests, not that the deployment is right.
+
+**And what the first run on GitHub found.** Run 111 of the workflow, the first after the push of 2026-12-12,
+passed ten of its eleven jobs and failed `kubernetes` at one of the 28 checks of `scripts/k8s_local.sh test`:
+the first question had no retrieved chunks. `kubectl rollout status` returns when the pods are ready, and the
+cluster sends a Service's traffic to a new pod a moment later. On the runner the question was asked in that
+moment, and `agent-api`'s connection to `rag-api` was refused. No run on the laptop had shown it. Measured
+afterwards in a Linux container with the runner's versions of kind and Kubernetes, four times out of four:
+the Service answered 0.6 to 1.1 s after the rollout was reported, and a question asked at once had a
+retrieval error. The scripts now wait until the app answers through its Services before they check anything
+(`cb712aa`; the same wait in the GKE verification, `dee35fa`). The first version of that fix passed on Linux
+and failed on Windows, where Git Bash hands `curl -o /dev/null` a path that a Windows program cannot open;
+one test now runs the helper with the real curl. Each of the two faults was invisible on one of the two
+systems, which is the reason the job runs on GitHub and not only on a laptop.
 
 ## What the tests do not run
 
@@ -129,7 +144,7 @@ Not part of any coverage number, and with no test that runs it:
 | `scripts/deploy_cloudrun.sh`, `scripts/deploy_rag.sh`, `scripts/run_pipeline.sh`, `scripts/setup_monitoring.sh`, `scripts/bucket_sync.sh` | deployment, pipeline and data scripts of Milestones 2 to 4 that act on the cloud project | not run by any test; two tests read `setup_monitoring.sh` and `deploy_cloudrun.sh` as text. They were run by hand in their milestones |
 | `scripts/corpus_*.sh`, `scripts/snapshot.sh` | data collection helpers | not run by tests (one test checks how `run_all.sh` calls `snapshot.sh`) |
 | `scripts/k8s_local.sh`, `scripts/e2e_local.sh` | checks that need Docker | each is a CI job of its own; no unit test |
-| `scripts/deploy_gke.sh` | the GKE deployment | 86 tests against stand-ins. Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` and `plan`, which change nothing, were run against the project |
+| `scripts/deploy_gke.sh` | the GKE deployment | 91 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` and `plan`, which change nothing, were run against the project |
 | `.github/workflows/deploy.yml` | continuous deployment | linted, and its rules are checked by 8 tests that read both workflows as data; never run |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
