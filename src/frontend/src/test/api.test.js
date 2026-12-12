@@ -65,8 +65,13 @@ describe("API base URL", () => {
     return fetch.mock.calls[0][0];
   }
 
-  it("is the page's own address with VITE_API_URL=/ (the Kubernetes Ingress)", async () => {
+  it("is the page's own address with VITE_API_URL=/", async () => {
     expect(await urlCalledWith("/")).toBe("/ask");
+  });
+
+  it("is /api on the page's own address in the Kubernetes build (nginx forwards /api/ask)", async () => {
+    expect(await urlCalledWith("/api")).toBe("/api/ask");
+    expect(await urlCalledWith("/api/")).toBe("/api/ask");
   });
 
   it("drops a trailing slash", async () => {
