@@ -21,7 +21,10 @@ async function ask(question) {
   await userEvent.click(screen.getByRole("button", { name: "Ask" }));
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe("App", () => {
   it("starts with an empty state that says what will appear", () => {
@@ -59,6 +62,15 @@ describe("App", () => {
     render(<App />);
     await ask("anything");
     expect(await screen.findByText(/Cannot reach the agent API/)).toBeInTheDocument();
+    expect(screen.getByText(/http:\/\/localhost:8000\/health/)).toBeInTheDocument();
+  });
+
+  it("points the error at the page's own address when VITE_API_URL is / (Kubernetes)", async () => {
+    vi.stubEnv("VITE_API_URL", "/");
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new Error("Failed to fetch"))));
+    render(<App />);
+    await ask("anything");
+    expect(await screen.findByText(new RegExp(`\\(${window.location.origin}/health\\)`))).toBeInTheDocument();
   });
 
   it("shows an error when the API answers with an HTTP error", async () => {

@@ -22,6 +22,12 @@ const DOMAINS = [
   { id: "python-packaging", name: "Python packaging", repo_count: 6 },
 ];
 
+// The API's health check, for the error message. VITE_API_URL=/ (Kubernetes) means this page's own address.
+function healthUrl() {
+  const base = (import.meta.env.VITE_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+  return new URL(`${base}/health`, window.location.href).href;
+}
+
 export default function App() {
   const [domain, setDomain] = useState("rust-database"); // selected domain
   const [question, setQuestion] = useState("");          // text in the question box
@@ -43,7 +49,7 @@ export default function App() {
     } catch (e) {
       // 429: the API is up but limits how many questions it takes; its message says how long to wait
       if (e.rateLimited) setError(e.message);
-      else setError(`Cannot reach the agent API: ${e.message}. Make sure it is running (http://localhost:8000/health)`);
+      else setError(`Cannot reach the agent API: ${e.message}. Make sure it is running (${healthUrl()})`);
     } finally {
       setLoading(false);
     }
