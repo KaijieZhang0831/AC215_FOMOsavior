@@ -125,3 +125,64 @@ jobs:
       - name: Container logs
         if: failure()
         run: docker compose logs --no-color --tail 80
+
+  # The deployment code itself: the Pulumi program built against mocks, the Kubernetes manifests as Kustomize
+  # renders them, and scripts/deploy_gke.sh run against stand-ins of gcloud, kubectl, pulumi and curl.
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Shell syntax of every script
+        run: for script in scripts/*.sh; do bash -n "$script"; done
+      - name: Infrastructure tests with coverage (fails under 70%)
+        working-directory: infra
+        run: uv run --locked pytest -q tests --cov=fomo_infra --cov-report=term --cov-fail-under=70
+
+  # Integration tests on Kubernetes: the manifests that go to GKE (k8s/base), applied to a throw-away cluster
+  # inside the runner with synthetic data and the fake LLM, and exercised through the one public entry:
+  # browser -> frontend (nginx) -> agent-api -> rag-api. No cloud project and no credentials are involved.
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+        with:
+          install_only: true          # the kind binary; scripts/k8s_local.sh creates the cluster itself
+      - name: Start the app on a kind cluster (k8s/overlays/local)
+        run: bash scripts/k8s_local.sh up
+      - name: API and cluster checks (what answers, what is not reachable, network policies)
+        run: bash scripts/k8s_local.sh test
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - name: Browser tests against the cluster (Playwright, the suite of the e2e job)
+        working-directory: src/frontend
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+          E2E_API_URL: http://127.0.0.1:8080/api
+        run: |
+          bash ../../scripts/k8s_local.sh retriever fake
+          npm ci && npx playwright install --with-deps chromium
+          npx playwright test
+          bash ../../scripts/k8s_local.sh retriever http
+      - name: Scaling (frontend 1 -> 3 -> 1 replicas while requests keep running)
+        run: bash scripts/k8s_local.sh scale-demo
+      - name: Failure drills (deleted pod, rollout under load, missing image, retrieval down)
+        run: bash scripts/k8s_local.sh failures
+      - name: Request limits (429 over the limit of POST /api/ask)
+        run: bash scripts/k8s_local.sh limits
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-kubernetes
+          path: src/frontend/playwright-report
+      - name: Cluster state and logs
+        if: always()
+        run: |
+          bash scripts/k8s_local.sh status || true
+          bash scripts/k8s_local.sh logs || true
