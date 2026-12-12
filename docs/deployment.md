@@ -12,12 +12,13 @@ the team's Google Cloud project `ac215-508704`. What the Kubernetes objects are 
 > | Manifests, scripts, Pulumi program, CI and CD workflows | written; on `main` |
 > | Local Kubernetes (kind) | **verified**: every check, scaling, failure drills, browser tests ([evidence](ms5_evidence/)) |
 > | CI on GitHub | **passes**: run 112 (commit `a702b42`), all eleven jobs, among them the app on a kind cluster inside the runner. Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
-> | GKE | **not deployed.** No cluster exists; creating one costs money and waits for the team's go-ahead. `scripts/deploy_gke.sh check` and `plan` run clean against the project ([section 2](#2-prerequisites)) |
-> | Deploy workflow | written, checked with actionlint, **switched off** (repository variable not set): on GitHub its job is skipped after each `tests` run |
-> | A real model on Kubernetes | **never called.** New clusters answer with the offline fake LLM |
+> | GKE | **deployed and verified on 2026-12-12** (code of commit `c1bb58f`): Autopilot cluster `fomo` in `us-east1`, Kubernetes 1.36.6, created by one run of `scripts/deploy_gke.sh deploy` in 12 minutes. Three Deployments ready, the real data and the whole vector index loaded, 9 of 9 checks, scaling 2 -> 4 -> 2 with 753 of 753 requests answered ([evidence](ms5_evidence/)) |
+> | Deploy workflow | written, checked with actionlint, **switched off** (repository variable not set): on GitHub its job is skipped after each `tests` run. What it needs exists since the deployment ([section 8](#8-ci-and-continuous-deployment)) |
+> | A real model on Kubernetes | **never called.** The cluster answers with the offline fake LLM, and `agent-api`'s identity has no role on Vertex AI |
 >
-> Nothing on this page that describes GKE has been observed on GKE yet. It is what the code does, checked
-> offline; the first deployment will turn the "expected" below into evidence.
+> Where this page says "on GKE", it was seen on that cluster on 2026-12-12 unless it says otherwise. Not run
+> against it yet: `rollout`, `llm`, `restart` and `destroy`. The cluster costs money while it exists
+> ([section 11](#11-cost)); its tear-down is planned for the evening of December 16.
 
 ## Contents
 
@@ -142,7 +143,7 @@ flowchart LR
 | no arguments, `render` | no | usage; the manifests as they would be applied |
 | `check` | no | 2026-12-12 against the project, last at 05:08 UTC: nothing stands in the way ([output](ms5_evidence/gke_check_readonly.txt)) |
 | `plan` | no (Pulumi holds a lock in its state bucket while it previews, once that bucket exists) | before a first deployment the preview runs against a throw-away state on your machine |
-| `deploy` | yes, after confirmation | about 10 minutes for a new cluster, then up to 15 for the first index download |
+| `deploy` | yes, after confirmation | the first one, on 2026-12-12, took 12 minutes: 5 for the infrastructure, 4 for the three images, 3 until every pod had its data ([output](ms5_evidence/gke_deploy.txt)) |
 | `rollout` | yes: images and Kubernetes objects only | what the deploy workflow runs; needs the cluster |
 | `verify`, `status`, `url` | no | `verify` asks one question only while the fake LLM answers |
 | `llm`, `llm fake`, `llm vertex` | the model setting | [section 7](#7-which-model-answers) |
@@ -323,6 +324,20 @@ To switch it off again, set `GKE_DEPLOY_ENABLED` to anything else. Google accept
 from this repository and only for `refs/heads/main`; a pull request, a fork or another branch is refused
 before any role is looked at.
 
+**Where this stands since the deployment of 2026-12-12.** Step 1 is done. The two identifiers of step 2 exist
+(read back from Google, not only from the program):
+
+| Repository variable | Value |
+|---|---|
+| `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github` |
+| `GCP_DEPLOY_SERVICE_ACCOUNT` | `fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com` |
+| `GKE_DEPLOY_ENABLED` | not set: the workflow stays off until the team decides |
+
+The provider's condition is the repository and `refs/heads/main`, as declared; the deployer may write images,
+change workloads in the cluster and read the data bucket, and none of the four service accounts has a key.
+What is still unproven is the sign-in itself: no workflow run has used it, so the first run after the switch
+is the test, and it should be watched.
+
 Two things to know once it is on. A commit is rolled out only while it is still the newest of `main`: a
 `tests` run that finishes late, or is run again later, does not take the cluster back to its old commit.
 And after a `destroy` followed by a new `deploy`, `GCP_WORKLOAD_IDENTITY_PROVIDER` has a new value and must
@@ -367,10 +382,13 @@ sequenceDiagram
 **Local cluster (done, 2026-12-12 05:04 UTC).** 1 -> 3 -> 1 replicas; 300 of 300 requests answered with 200
 while the pods came and went. Full output: [`ms5_evidence/local_scale_demo.txt`](ms5_evidence/local_scale_demo.txt).
 
-**GKE (not done).** The same command against the cluster, once it exists. Its output and a screenshot of the
-workloads page belong here.
+**GKE (done, 2026-12-12 08:43 UTC).** 2 -> 4 -> 2 replicas on the Autopilot cluster. The two new pods were
+ready about 20 seconds after the command, one of them on a node Autopilot added for it; 753 of 753 requests
+through the load balancer were answered with 200 while the pods came and went. Full output:
+[`ms5_evidence/gke_scale_demo.txt`](ms5_evidence/gke_scale_demo.txt). A screenshot of the console's
+Workloads page during a run is still to be taken for the video.
 
-One thing differs on GKE and has not been observed yet. A pod that is told to stop still receives new
+One thing differs on GKE, and that run is what shows it holds. A pod that is told to stop still receives new
 connections for as long as the load balancer has not seen its node fail the health check: about 24 seconds
 for the kind of load balancer this Service gets before GKE 1.37 (3 checks, 8 seconds apart; the numbers are
 from GKE's open-source controllers, Google's documentation gives none). A frontend pod on GKE therefore keeps
@@ -389,19 +407,30 @@ GKE's load balancer. The levels are kept apart:
 | Integration | services together through their HTTP APIs (docker compose, fake LLM) | run in CI (`e2e`, `e2e-retrieval`) |
 | Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows, the deploy script against stand-ins | run: 183 tests |
 | System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)), and in CI on every pull request and every push to `main` (job `kubernetes`) |
-| GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **not run** |
+| GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **run on 2026-12-12** ([evidence](ms5_evidence/)): `deploy`, `verify`, `scale-demo`, and by hand the network policies, the pods' identities, the proxy's routes and the request limit. Not run there: `rollout`, `llm`, `restart`, `destroy`, the failure drills, the browser tests |
 | Real model | Gemini's answers, latency, refusals | **not run** on Kubernetes, by decision; one question by hand after the switch |
 | Benchmark and fine-tuning | scores, tuned model | **not run** in this milestone; the results of Milestones 3 and 4 stand |
 
-What the first GKE deployment can still surprise us with, in the order I would expect it: a setting of the
-Autopilot cluster that Google's API refuses although the preview accepted it (a preview checks the program,
-not the cloud's answer); the quota of external addresses, 8 per region in this project, of which the cluster
-needs one per node and one for the load balancer (`check` reports it; pods that stay `Pending` are the sign);
-Workload Identity with pods that mount no Kubernetes token (it is expected to work, because GKE's metadata
-server asks for the token itself; if `agent-api` reports a credentials error when it downloads its data, set
-`automountServiceAccountToken` back to `true` in `k8s/base`); the time the 716 MB index takes to download
-with one vCPU; the load balancer's first minutes, and whether 30 seconds are enough for a frontend pod to
-leave it ([section 9](#9-scaling)).
+What the first GKE deployment showed (2026-12-12), against what this page expected of it:
+
+- **Nothing was refused.** Pulumi created its 22 resources in 4 minutes 52 seconds (the cluster in 248
+  seconds); the whole `deploy`, from nothing to a verified app, took 12 minutes.
+- **The address quota was no problem.** Autopilot ran the four pods on two nodes, and 2 of the region's 8
+  external addresses were in use afterwards. The nodes do not appear in `gcloud compute instances list`.
+- **Workload Identity works with pods that mount no Kubernetes token.** `agent-api` and `rag-api` downloaded
+  their files with their own Google identities; the frontend has none
+  ([`gke_safety.txt`](ms5_evidence/gke_safety.txt)).
+- **The data arrived quickly.** All three Deployments were ready within three minutes of the manifests being
+  applied, the 716 MB index included: 139,307 of 139,307 chunks ([`gke_data.txt`](ms5_evidence/gke_data.txt)).
+- **30 seconds are enough for a frontend pod to leave the load balancer**: no request was dropped while two
+  pods left ([section 9](#9-scaling)).
+- **Not expected: more APIs than the three we enable.** Enabling the Kubernetes Engine API made Google enable
+  eight more as its dependencies, and add four of its own service agents to the project's roles
+  ([`gke_resources.txt`](ms5_evidence/gke_resources.txt)). None costs anything by itself; `destroy` leaves
+  APIs enabled.
+- **Not expected: a message in `rag-api`'s log.** The embedding library prints
+  `pthread_setaffinity_np failed` for its threads on Autopilot, at start and at the first query. Retrieval
+  works (the first query took 0.6 s). Setting the library's thread count would silence it (owner: retrieval).
 
 ## 11. Cost
 
@@ -422,14 +451,21 @@ visible only to its owner, in the console under Billing, Credits.
 | The load balancer's public IPv4 address | no charge for an address attached to a forwarding rule | 1 | $0 |
 | Traffic to the internet | the first GiB a month is free, then $0.12 per GiB (Premium tier, to North America and Europe) | a page of a few hundred kB and short JSON answers | $0 |
 | Logs | the first 50 GiB per project per month are free, then $0.50 per GiB; the cluster's logs count | megabytes | $0 |
-| The nodes' own public addresses | **not verified.** The GKE page says that under Autopilot "the underlying node size or quantity doesn't matter for billing", but no sentence says the nodes' addresses are free. Billed like a VM's they would be $0.005 per hour each | 4 to 6 nodes | $0, or up to $0.72 |
-| Images, builds, the state bucket | not read again for this estimate | three images of about 1.7 GB per deployed commit, three builds of a few minutes | cents |
-| **Total** | | | **$6.71 a day at list price; $4.31 if the credit covers the fee; up to $7.43 if node addresses are billed** |
+| The nodes' own public addresses | **not verified.** The GKE page says that under Autopilot "the underlying node size or quantity doesn't matter for billing", but no sentence says the nodes' addresses are free. Billed like a VM's they would be $0.005 per hour each | 2 nodes on 2026-12-12 (the estimate before the deployment assumed 4 to 6) | $0, or $0.24 |
+| Images, builds, the state bucket | not read again for this estimate | three images per deployed commit (0.5 GB compressed), three builds of about a minute each | cents |
+| **Total** | | | **$6.71 a day at list price; $4.31 if the credit covers the fee; $6.95 if the two nodes' addresses are billed** |
 
-From a deployment on December 12 to a tear-down on the evening of December 16 (four and a half to five days)
-that is **about $20 to $37**. The same cluster forgotten for a month is $130 to $220, which is the charge to
-guard against: put the tear-down date in the team's calendar. A budget alert tells you after the fact; it
-does not stop anything.
+**Checked against the running cluster (2026-12-12).** The pods request exactly what the table assumes: 2.5
+vCPU, 8.5 GiB of memory and 12 GiB of ephemeral storage ([`gke_workloads.txt`](ms5_evidence/gke_workloads.txt)).
+There is one forwarding rule. Nothing else that bills was created
+([`gke_resources.txt`](ms5_evidence/gke_resources.txt)). What Google actually charges is visible only to the
+billing account's owner; this page has the inputs, not the invoice.
+
+The cluster was created on December 12 at 08:27 UTC. Torn down on the evening of December 16 it will have
+existed for about 4.8 days: **about $21** (the credit covers the fee) **to $33** (list price, node addresses
+billed). The estimate before the deployment was $20 to $37. The same cluster forgotten for a month is $130 to
+$220, which is the charge to guard against: put the tear-down date in the team's calendar. A budget alert
+tells you after the fact; it does not stop anything.
 
 Two things that are easy to miss. A pod that cannot start (`ImagePullBackOff`, `CrashLoopBackOff`) is billed
 like one that runs, so a broken deployment is not a free one. And the project already pays for leftovers of

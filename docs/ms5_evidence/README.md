@@ -1,8 +1,28 @@
 # Milestone 5 evidence
 
 Outputs of commands that were actually run, kept as text. Each file starts with what was run, at which commit
-and when. Nothing here was run on GKE: no GKE cluster exists yet ([`../deployment.md`](../deployment.md)).
-When the cluster is deployed, its outputs and screenshots belong in this folder next to these.
+and when. The `gke_*` files of the first table are from the real cluster of 2026-12-12
+([`../deployment.md`](../deployment.md)); screenshots of the console for the video belong next to them and are
+not taken yet.
+
+## On GKE (2026-12-12, project `ac215-508704`, cluster `fomo`, code of commit `c1bb58f`)
+
+The app answered with the offline fake LLM throughout: no model was called, and what these files show about
+answers is that the path works, not how good a real model's answers are. The address in them is the cluster's
+load balancer; it is not announced as the showcase address (see the README's status).
+
+| File | Command | What it shows |
+|---|---|---|
+| [`gke_deploy.txt`](gke_deploy.txt) | `scripts/deploy_gke.sh deploy` | **the deployment itself**, 08:26 to 08:38 UTC: the check, Pulumi creating 22 resources (4 min 52 s), three images built, the manifests applied, every rollout finished, 9 of 9 checks. The builds' own logs are left out |
+| [`gke_cluster.txt`](gke_cluster.txt) | `gcloud container clusters describe`, `kubectl version`, `kubectl get nodes` | Autopilot cluster `fomo`, `us-east1`, Kubernetes 1.36.6, Workload Identity on, two nodes |
+| [`gke_workloads.txt`](gke_workloads.txt) | `kubectl get deployments,pods,services,networkpolicies,endpointslices,events`, `kubectl rollout status` | three Deployments ready (frontend 2, agent-api 1, rag-api 1), no restart; only the frontend is a LoadBalancer; what each pod requests; the events of the first start |
+| [`gke_data.txt`](gke_data.txt) | pod logs, `/api/health`, `rag-api`'s `/health`, the database read-only | the data both pods downloaded with their own identities: data version `fa1124059b1db141` (daily metrics up to 2026-10-28) and the vector index of 2026-11-21, 139,307 chunks |
+| [`gke_safety.txt`](gke_safety.txt) | `kubectl exec`, `gcloud ... get-iam-policy`, `pulumi stack output` | `FOMO_LLM=fake` in the cluster's setting, in the pod and in `/api/health`; the request limits in force; no key and no Kubernetes token in any pod; each pod's Google identity; no role on Vertex AI for any account of the deployment; both network policies enforced |
+| [`gke_verify.txt`](gke_verify.txt) | `scripts/deploy_gke.sh verify`, then `curl` | 9 of 9 again; what the proxy forwards and refuses; one fake-LLM question with its data window and five retrieved chunks; the request limit through the load balancer (10 accepted, the 11th gets 429, a made-up `X-Forwarded-For` does not help) |
+| [`gke_scale_demo.txt`](gke_scale_demo.txt) | `scripts/deploy_gke.sh scale-demo` | **scaling on GKE**: frontend 2 -> 4 -> 2, the pods before, during and after, and 753 of 753 requests answered meanwhile |
+| [`gke_resources.txt`](gke_resources.txt) | two read-only listings of the project, before and after | everything the deployment added to the project, and what it left as it was: the Cloud Run services and the data in the bucket |
+
+## Before the deployment, and on a local cluster
 
 | File | Command | What it shows |
 |---|---|---|

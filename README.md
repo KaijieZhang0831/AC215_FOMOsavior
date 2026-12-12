@@ -20,8 +20,9 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
 - Try the app on your machine with one command and no credentials: [Run it](#run-it-one-command)
 - What Milestone 4 added and where it is: [Milestone 4](#milestone-4-what-was-added-and-where-it-is)
 - The two addresses below are the Cloud Run deployment of Milestones 3 and 4. It runs the code of November 21,
-  without the request limits added since, and it is **not** the Milestone 5 address: that one will be the
-  Kubernetes deployment's, once it exists ([status](#milestone-5-kubernetes-cicd-and-one-command-deployment)).
+  without the request limits added since, and it is **not** the Milestone 5 address: that one is the
+  Kubernetes deployment's, which runs since 2026-12-12 and is not announced yet
+  ([status](#milestone-5-kubernetes-cicd-and-one-command-deployment)).
 - Web app (Cloud Run, public): https://fomo-frontend-ob5msenqia-ue.a.run.app
 - API (Cloud Run, public): https://fomo-agent-api-ob5msenqia-ue.a.run.app, interactive docs at
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
@@ -47,21 +48,24 @@ hand. Milestone 5 puts the same three images on Kubernetes, makes the deployment
 rehearsal, and extends the pipeline from "test" to "test, then deploy". This section covers the
 infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md).
 
-> **Status on 2026-12-12.** Everything below is written and tested offline, the workflow passes on GitHub, and
-> the Kubernetes deployment is verified on a local cluster, on a laptop and in the CI job that creates one.
-> **It is not running on GKE yet**: creating the cluster costs money and is the
-> team's decision, and no real model has been called on Kubernetes. There is no Milestone 5 public address
-> yet. Where a line says "local", read it as that and no more.
+> **Status on 2026-12-12: the app runs on GKE.** One run of `scripts/deploy_gke.sh deploy` created an
+> Autopilot cluster in the team's project and deployed the app in 12 minutes; it is verified there (9 of 9
+> checks, the real data and the whole vector index, scaling 2 -> 4 -> 2 with every request answered) and the
+> workflow passes on GitHub. **It answers with the offline fake LLM**: no real model has been called on
+> Kubernetes, so its answers say nothing about Gemini's. Its address is in the
+> [evidence](docs/ms5_evidence/) and is **not announced as the showcase address** until the review of the
+> indexed content is confirmed and the team has decided about the model. The cluster costs money while it
+> exists and is to be torn down after the showcase. Where a line says "local", read it as that and no more.
 
 | What | Where | Verified |
 |---|---|---|
-| Kubernetes manifests: three Deployments, the frontend as the only public entry and as the proxy for the API, network policies, probes that wait for the data | [`k8s/`](k8s/) ([README](k8s/README.md)) | on a local cluster (kind, Kubernetes 1.36 and 1.37); rendered and dry-run for GKE |
-| The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; `pulumi preview` with the network closed, and once with the project's credentials against an empty state (22 to create, no error). Never applied |
-| One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 91 tests against stand-ins of gcloud, kubectl and pulumi; `check` and `plan` run read-only against the project: nothing stands in the way |
+| Kubernetes manifests: three Deployments, the frontend as the only public entry and as the proxy for the API, network policies, probes that wait for the data | [`k8s/`](k8s/) ([README](k8s/README.md)) | on a local cluster (kind, Kubernetes 1.35 to 1.37), and on GKE since 2026-12-12 ([workloads](docs/ms5_evidence/gke_workloads.txt), [identities and network policies](docs/ms5_evidence/gke_safety.txt)) |
+| The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; `pulumi preview` with the network closed, and once with the project's credentials against an empty state (22 to create, no error). Applied on 2026-12-12: 22 created in 4 min 52 s, nothing that existed was replaced ([what it added](docs/ms5_evidence/gke_resources.txt)) |
+| One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 91 tests against stand-ins of gcloud, kubectl and pulumi; `check`, `plan`, `deploy`, `verify` and `scale-demo` run against the project on 2026-12-12 ([the deployment's output](docs/ms5_evidence/gke_deploy.txt)). `rollout` and `destroy` have not been run for real |
 | The same deployment on your machine | [`scripts/k8s_local.sh`](scripts/k8s_local.sh) | run: [evidence](docs/ms5_evidence/) |
 | CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | on GitHub: run 112 (commit `a702b42`, 2026-12-12) passed all eleven jobs, the two new ones included. Run 111, the first, had failed one check of `kubernetes` ([what it found](docs/testing.md#results)) |
 | Continuous deployment after the tests pass on `main`, switched off until the team enables it | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | checked with actionlint, and its rules by tests that read the workflow as data. On GitHub its job has been skipped after every `tests` run so far, as it must be while the switch is off; a rollout has never run |
-| Scaling: frontend replicas up and down with requests running | `scripts/k8s_local.sh scale-demo`, `scripts/deploy_gke.sh scale-demo` | local: 1 -> 3 -> 1, every request answered ([output](docs/ms5_evidence/local_scale_demo.txt)). GKE: not yet |
+| Scaling: frontend replicas up and down with requests running | `scripts/k8s_local.sh scale-demo`, `scripts/deploy_gke.sh scale-demo` | local: 1 -> 3 -> 1, every request answered ([output](docs/ms5_evidence/local_scale_demo.txt)). GKE: 2 -> 4 -> 2, 753 of 753 requests answered ([output](docs/ms5_evidence/gke_scale_demo.txt)) |
 | Coverage and what is not tested | [`docs/testing.md`](docs/testing.md) | measured on this branch |
 
 **The model is off unless someone switches it on.** A new cluster answers with the offline fake LLM. The
@@ -94,11 +98,11 @@ team chose to add, after the Milestone 4 review asked why deploying took several
 
 | # | Requirement | Owner | Implementation | Evidence | Status | Remaining |
 |---|---|---|---|---|---|---|
-| 1 | Deploy the application to a Kubernetes cluster | Zun (first manifests: Monica) | [`k8s/`](k8s/), [`infra/`](infra/), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | local cluster: [`docs/ms5_evidence/`](docs/ms5_evidence/) | IMPLEMENTED AND VERIFIED LOCALLY; on GKE: IMPLEMENTED, NOT CLOUD VERIFIED | team go-ahead, `deploy`, then record the result |
-| 2 | Demonstrate scaling by hand; commands and screenshots or logs | Zun | `scale-demo` in both scripts; commands in [`docs/deployment.md`](docs/deployment.md#9-scaling) | [`local_scale_demo.txt`](docs/ms5_evidence/local_scale_demo.txt) | IMPLEMENTED AND VERIFIED LOCALLY | the same on GKE, with a screenshot |
+| 1 | Deploy the application to a Kubernetes cluster | Zun (first manifests: Monica) | [`k8s/`](k8s/), [`infra/`](infra/), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | GKE: [`gke_deploy.txt`](docs/ms5_evidence/gke_deploy.txt), [`gke_workloads.txt`](docs/ms5_evidence/gke_workloads.txt), [`gke_verify.txt`](docs/ms5_evidence/gke_verify.txt); local cluster: [`docs/ms5_evidence/`](docs/ms5_evidence/) | IMPLEMENTED; VERIFIED LOCALLY AND ON GKE (2026-12-12, with the fake LLM) | tear-down after the showcase (`destroy`) |
+| 2 | Demonstrate scaling by hand; commands and screenshots or logs | Zun | `scale-demo` in both scripts; commands in [`docs/deployment.md`](docs/deployment.md#9-scaling) | [`gke_scale_demo.txt`](docs/ms5_evidence/gke_scale_demo.txt), [`local_scale_demo.txt`](docs/ms5_evidence/local_scale_demo.txt) | IMPLEMENTED; VERIFIED LOCALLY AND ON GKE (logs) | a screenshot of the console's Workloads page for the video |
 | 3 | Unit tests across every container | all; workflow: Zun | jobs `test` (corpus, rag, agent, training), `frontend`, `infra` | [`docs/testing.md`](docs/testing.md); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
 | 4 | Integration tests across the exposed API on every pull request | Zun, Ivy | jobs `e2e`, `e2e-retrieval` (docker compose) and `kubernetes` (kind) | [`local_test.txt`](docs/ms5_evidence/local_test.txt), [`local_playwright.txt`](docs/ms5_evidence/local_playwright.txt); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none (the first run on GitHub found a fault in the checks' timing: [`docs/testing.md`](docs/testing.md#results)) |
-| 5 | Deploy to the cluster when changes are merged into `main` | Zun | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | actionlint; the script it runs is tested; on GitHub its job is skipped while the switch is off (after runs 111 and 112) | IMPLEMENTED, NOT CLOUD VERIFIED (switched off) | a cluster, three repository variables, one observed rollout |
+| 5 | Deploy to the cluster when changes are merged into `main` | Zun | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | actionlint; the script it runs is tested; on GitHub its job is skipped while the switch is off (after runs 111 and 112) | IMPLEMENTED, NOT CLOUD VERIFIED (switched off) | the cluster and the identity it signs in with exist since 2026-12-12; still needed: three repository variables ([values](docs/deployment.md#8-ci-and-continuous-deployment)) and one observed rollout |
 | 6 | At least 70% line coverage of the API and backend | all; gate: Zun | `--cov-fail-under=70` in job `test` | [`docs/testing.md`](docs/testing.md); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
 | 7 | Document what functions and modules lack testing | Zun, with each service's owner | [`docs/testing.md`](docs/testing.md) | the list itself | IMPLEMENTED AND VERIFIED LOCALLY | owners to confirm their parts |
 | 8 | ML workflow: data preprocessing in the pipeline | Jacky | `build_data` step, [`src/training/training/pipeline.py`](src/training/training/pipeline.py) | [Milestone 3 runs](#milestone-3-runs-evidence-and-results) | TEAMMATE DEPENDENCY: built in Milestone 3, not run again | see 11 |
@@ -106,8 +110,8 @@ team chose to add, after the Milestone 4 review asked why deploying took several
 | 10 | ML workflow: evaluation | Jacky | `evaluate` step; `agent evaluate` with the circuit breaker and the caps of December 11 | reports in [`benchmark/evaluation/`](benchmark/evaluation/) | TEAMMATE DEPENDENCY: historical runs; no new evaluation with a real model | as 9 |
 | 11 | Automated retraining and deployment, triggered by new data or code | Jacky | not on `main` as of this commit: the pipeline is started by hand (`scripts/run_pipeline.sh`) | none | NOT IMPLEMENTED | a trigger, and a way to show it without running a tuning job |
 | 12 | Only models that meet the thresholds are deployed; metrics and thresholds documented | Jacky, Ivy | [`src/training/training/gate.py`](src/training/training/gate.py), [`promotion_gate.md`](benchmark/evaluation/promotion_gate.md) | its tests; the Milestone 3 result (the tuned model did not beat the base model, so the base model serves) | PARTIALLY IMPLEMENTED: the gate exists and decides; it is not wired to a deployment step | connect the gate's decision to the model setting of the deployment |
-| 13 | The app is hosted on GCP or AWS and reachable at a public URL | Zun, Ivy | the frontend Service's address on GKE | none yet | BLOCKED until the cluster exists | `deploy`; decide on a domain (the address is HTTP only without one) |
-| 14 | QR code to the application | Ivy | follows 13 | none | TEAMMATE DEPENDENCY | after the address is verified, not before |
+| 13 | The app is hosted on GCP or AWS and reachable at a public URL | Zun, Ivy | the frontend Service's address on GKE | [`gke_verify.txt`](docs/ms5_evidence/gke_verify.txt) | IMPLEMENTED: reachable over HTTP since 2026-12-12, answering with the fake LLM. NOT ANNOUNCED | confirmation that the indexed content was reviewed (Monica); the decision about the model (Nick, team); a domain if HTTPS is wanted |
+| 14 | QR code to the application | Ivy | follows 13 | none | TEAMMATE DEPENDENCY | the address is verified; the code waits for the announcement decision of 13 |
 | 15 | README: prerequisites, setup, deployment, usage, known issues | all | this file, [`docs/deployment.md`](docs/deployment.md), [`k8s/README.md`](k8s/README.md) | | PARTIALLY IMPLEMENTED: the infrastructure part is written | the other owners' parts; the address |
 | 16 | Six-minute video | team | | | TEAMMATE DEPENDENCY | |
 | 17 | Blog post, 600 to 800 words | team | | | TEAMMATE DEPENDENCY | |

@@ -1,0 +1,68 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+
+# Data and index the pods loaded, read 2026-12-12 08:41:37 UTC
+
+$ kubectl logs deployment/agent-api   (the lines of the data download)
+{"severity": "INFO", "message": "fetched fomo.duckdb (7876608 bytes) for data version fa1124059b1db141", "logger": "agent.fetch_data", "event": "fetch_data", "file": "fomo.duckdb", "bytes": 7876608, "data_version": "fa1124059b1db141"}
+{"severity": "INFO", "message": "fetched docs.jsonl.gz (86298718 bytes) for data version fa1124059b1db141", "logger": "agent.fetch_data", "event": "fetch_data", "file": "docs.jsonl.gz", "bytes": 86298718, "data_version": "fa1124059b1db141"}
+{"severity": "INFO", "message": "fetched hot.json (365103 bytes) for data version fa1124059b1db141", "logger": "agent.fetch_data", "event": "fetch_data", "file": "hot.json", "bytes": 365103, "data_version": "fa1124059b1db141"}
+{"severity": "INFO", "message": "request limits for /ask: per client 10/min, all clients 30/min, all clients 200/day", "logger": "agent.api"}
+
+$ kubectl logs deployment/rag-api   (the line of the index download)
+{"severity": "INFO", "message": "fetched index gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz (715906405 bytes) into /app/vector_db", "logger": "rag.fetch_index", "event": "fetch_index", "uri": "gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz", "bytes": 715906405, "sha256": "61226e4b235f199dd8529aaf44ca0f0f8c184bf39ca4582f0129485acab37e79"}
+
+$ curl http://35.237.93.38/api/health
+{"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true}
+
+$ kubectl exec deployment/rag-api -- python -c '... GET http://127.0.0.1:8001/health'
+{"status":"ok","collection":"fomo_docs","chunks":139307,"embedding":"all-MiniLM-L6-v2","index_path":"/app/vector_db","index":"gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz"}
+
+$ kubectl exec deployment/agent-api -- ls -l /app/data
+total 92332
+-rw-r--r-- 1 root root 86298718 Dec 12 08:37 docs.jsonl.gz
+-rw-r--r-- 1 root root  7876608 Dec 12 08:37 fomo.duckdb
+-rw-r--r-- 1 root root   365103 Dec 12 08:37 hot.json
+
+$ kubectl exec deployment/agent-api -- python -c '... tables and date range of /app/data/fomo.duckdb, read-only'
+data_breaks: 2 rows
+deps_dependents: 0 rows  date: None .. None
+export_meta: 1 rows
+gharchive_daily: 0 rows  date: None .. None
+hn_stories: 404 rows
+ingestion_log: 0 rows
+packages: 0 rows
+pypi_daily_downloads: 0 rows  date: None .. None
+repo_activity_daily: 28140 rows  date: 2025-10-28 .. 2026-10-28
+repo_aliases: 1759 rows
+repo_daily_metrics: 38937 rows  date: 2025-10-28 .. 2026-10-28
+repo_events: 39999 rows  created_at: 2025-10-28 04:59:20 .. 2026-10-28 04:06:14
+repo_meta: 1759 rows  created_at: None .. None
+repo_snapshots: 15385 rows
+repo_stars_daily: 11642 rows  date: 2026-10-21 .. 2026-10-28
+repo_trend: 1826 rows
+repo_trends: 1826 rows
+repos: 1759 rows  created_at: None .. None
+
+$ gcloud storage cat gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz.manifest.json
+{
+  "archive": "gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz",
+  "archive_bytes": 715906405,
+  "archive_sha256": "61226e4b235f199dd8529aaf44ca0f0f8c184bf39ca4582f0129485acab37e79",
+  "created_at": "2026-11-21T20:10:24Z",
+  "corpus": "gs://fomosavior-dvc-508704/serving/fa1124059b1db141/docs.jsonl.gz",
+  "corpus_sha256": "6f80105981578c74211c6dae2cd64e083d96bbe5bd91cd5684a491a116e7067f",
+  "latest_releases": 10,
+  "documents": {
+    "hn_story": 404,
+    "readme": 1757,
+    "release_note": 13390
+  },
+  "chunks": 139307,
+  "chunk_size": 1200,
+  "overlap": 150,
+  "collection": "fomo_docs",
+  "embedding": "all-MiniLM-L6-v2",
+  "code_version": "cf402ba",
+  "build_seconds": 2940
+}

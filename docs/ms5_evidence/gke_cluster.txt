@@ -1,0 +1,43 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+
+# GKE cluster of project ac215-508704, read 2026-12-12 08:45:28 UTC
+
+$ gcloud container clusters describe fomo --region us-east1   (selected fields)
+autopilot:
+  enabled: true
+createTime: '2026-12-12T08:27:32+00:00'
+currentMasterVersion: 1.36.6-gke.1146000
+currentNodeCount: 2
+currentNodeVersion: 1.36.6-gke.1146000
+location: us-east1
+locations:
+- us-east1-b
+- us-east1-c
+- us-east1-d
+name: fomo
+network: default
+networkConfig:
+  datapathProvider: ADVANCED_DATAPATH
+nodeConfig:
+  serviceAccount: fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com
+releaseChannel:
+  channel: REGULAR
+status: RUNNING
+subnetwork: default
+workloadIdentityConfig:
+  workloadPool: ac215-508704.svc.id.goog
+
+$ kubectl version
+Client Version: v1.36.1
+Kustomize Version: v5.8.1
+Server Version: v1.36.6-gke.1146000
+
+$ kc get nodes
+NAME                                  STATUS   ROLES    AGE     VERSION
+gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   Ready    <none>   8m55s   v1.36.6-gke.1146000
+gk3-fomo-nap-xtuhvp76-dc128885-nrwv   Ready    <none>   2m34s   v1.36.6-gke.1146000
+
+$ kubectl get nodes   (machine type and zone of each node)
+gk3-fomo-nap-xtuhvp76-005ce52d-hxjl  ek-standard-8  us-east1-b
+gk3-fomo-nap-xtuhvp76-dc128885-nrwv  ek-standard-8  us-east1-d

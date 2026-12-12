@@ -1,0 +1,228 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+# $ scripts/deploy_gke.sh deploy      (the project id was given as the confirmation it asks for)
+
+# scripts/deploy_gke.sh deploy : started 2026-12-12 08:26:08 UTC, commit c1bb58f, clean tree: yes
+== tools
+ok    gcloud
+ok    kubectl
+ok    git
+ok    curl
+ok    gke-gcloud-auth-plugin
+ok    pulumi
+ok    uv
+ok    Application Default Credentials are present (Pulumi signs in with them)
+== this checkout
+ok    images will be tagged c1bb58f
+ok    k8s/overlays/gke names the same project as infra/Pulumi.gke.yaml
+== account
+ok    gcloud is logged in
+== project
+ok    project ac215-508704 is ACTIVE
+ok    billing is enabled (credits and budget are not visible to this script: confirm them with the billing account's owner)
+== APIs
+ok    the APIs the deployment builds on are enabled
+note  container.googleapis.com is not enabled yet: `deploy` enables it (infra/)
+note  cloudresourcemanager.googleapis.com is not enabled yet: `deploy` enables it (infra/)
+note  sts.googleapis.com is not enabled yet: `deploy` enables it (infra/)
+== images and data the pods need
+ok    image repository us-east1-docker.pkg.dev/ac215-508704/fomo
+ok    data version fa1124059b1db141 is published: fomo.duckdb and docs.jsonl.gz under gs://fomosavior-dvc-508704/serving/fa1124059b1db141
+ok    vector index vector_db_20261121T201024Z.tar.gz: 139307 chunks, 715906405 bytes, as its manifest says
+== capacity
+ok    CPU quota in us-east1: 200 free (the cluster needs about 4 to 8)
+note  external addresses in us-east1: 8 free; one per node and one for the load balancer are needed, about 5 to 7. If pods stay Pending, look for IN_USE_ADDRESSES in the events and ask for more (console: IAM & Admin > Quotas)
+== what exists already
+note  there is no cluster fomo yet: `deploy` creates it (about 10 minutes; it costs money while it exists)
+note  there is no Pulumi state bucket yet: `deploy` creates gs://ac215-508704-pulumi-state
+ok    agent-api's identity gets no access to Vertex AI (vertexAccess: false): the cluster cannot call a model
+note  Cloud Run services of Milestone 4 that anyone can still call: fomo-agent-api fomo-frontend fomo-rag-api (docs/deployment.md, "The old Cloud Run services")
+
+check: nothing stands in the way. Nothing was created or changed.
+
+About to deploy to project ac215-508704 (us-east1): the Autopilot cluster fomo and its identities (infra/),
+three images tagged c1bb58f, and the manifests of k8s/overlays/gke.
+The cluster and its load balancer cost money for as long as they exist (docs/deployment.md has the estimate);
+`scripts/deploy_gke.sh destroy` removes them. A new cluster answers with the offline fake LLM.
+2026-12-12 08:26:37 infrastructure (pulumi up)
+2026-12-12 08:26:38 creating the Pulumi state bucket gs://ac215-508704-pulumi-state (private, versioned)
+Created stack 'gke'
+Previewing update (gke):
+@ previewing update....
+
+@ previewing update....
+ +  pulumi:pulumi:Stack fomosavior-gke-gke create
+@ previewing update......
+ +  gcp:projects:Service api-container create
+ +  gcp:projects:Service api-iamcredentials create
+ +  gcp:projects:Service api-cloudresourcemanager create
+ +  gcp:projects:Service api-sts create
+ +  gcp:serviceaccount:Account rag create
+ +  gcp:serviceaccount:Account agent create
+ +  gcp:serviceaccount:Account nodes create
+ +  gcp:serviceaccount:Account deployer create
+ +  gcp:storage:BucketIAMMember rag-bucket create
+ +  gcp:storage:BucketIAMMember deployer-bucket create
+ +  gcp:storage:BucketIAMMember agent-bucket create
+ +  gcp:artifactregistry:RepositoryIamMember nodes-images create
+ +  gcp:projects:IAMMember nodes-role create
+ +  gcp:iam:WorkloadIdentityPool github-pool create
+ +  gcp:artifactregistry:RepositoryIamMember deployer-images create
+ +  gcp:projects:IAMMember deployer-kubernetes create
+ +  gcp:container:Cluster cluster create
+ +  gcp:serviceaccount:IAMMember deployer-github create
+ +  gcp:iam:WorkloadIdentityPoolProvider github-provider create
+ +  gcp:serviceaccount:IAMMember agent-workload-identity create
+ +  gcp:serviceaccount:IAMMember rag-workload-identity create
+ +  pulumi:pulumi:Stack fomosavior-gke-gke create
+Outputs:
+    agentServiceAccount     : "fomo-gke-agent@ac215-508704.iam.gserviceaccount.com"
+    cluster                 : "fomo"
+    deployServiceAccount    : "fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com"
+    getCredentials          : "gcloud container clusters get-credentials fomo --region us-east1 --project ac215-508704"
+    namespace               : "fomo"
+    nodeServiceAccount      : "fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com"
+    project                 : "ac215-508704"
+    ragServiceAccount       : "fomo-gke-rag@ac215-508704.iam.gserviceaccount.com"
+    region                  : "us-east1"
+    vertexAccess            : false
+    workloadIdentityProvider: [unknown]
+
+Resources:
+    + 22 to create
+
+Updating (gke):
+@ updating....
+
+@ updating....
+ +  pulumi:pulumi:Stack fomosavior-gke-gke creating (0s)
+@ updating......
+ +  gcp:projects:Service api-cloudresourcemanager creating (0s)
+ +  gcp:projects:Service api-container creating (0s)
+ +  gcp:projects:Service api-iamcredentials creating (0s)
+ +  gcp:projects:Service api-sts creating (0s)
+ +  gcp:serviceaccount:Account nodes creating (0s)
+ +  gcp:serviceaccount:Account rag creating (0s)
+ +  gcp:serviceaccount:Account agent creating (0s)
+ +  gcp:serviceaccount:Account deployer creating (0s)
+@ updating.......
+ +  gcp:projects:Service api-iamcredentials created (3s)
+@ updating.............
+ +  gcp:serviceaccount:Account nodes created (13s)
+ +  gcp:artifactregistry:RepositoryIamMember nodes-images creating (0s)
+ +  gcp:serviceaccount:Account deployer created (14s)
+ +  gcp:serviceaccount:Account rag created (14s)
+ +  gcp:storage:BucketIAMMember deployer-bucket creating (0s)
+ +  gcp:artifactregistry:RepositoryIamMember deployer-images creating (0s)
+@ updating....
+ +  gcp:storage:BucketIAMMember rag-bucket creating (0s)
+@ updating......
+ +  gcp:serviceaccount:Account agent created (18s)
+ +  gcp:storage:BucketIAMMember agent-bucket creating (0s)
+@ updating.......
+ +  gcp:projects:Service api-cloudresourcemanager created (22s)
+ +  gcp:projects:Service api-sts created (22s)
+ +  gcp:projects:Service api-container created (22s)
+@ updating....
+ +  gcp:iam:WorkloadIdentityPool github-pool creating (0s)
+ +  gcp:projects:IAMMember deployer-kubernetes creating (0s)
+ +  gcp:projects:IAMMember nodes-role creating (0s)
+@ updating....
+ +  gcp:artifactregistry:RepositoryIamMember nodes-images created (9s)
+ +  gcp:artifactregistry:RepositoryIamMember deployer-images created (9s)
+@ updating......
+ +  gcp:storage:BucketIAMMember deployer-bucket created (12s)
+ +  gcp:storage:BucketIAMMember rag-bucket created (11s)
+ +  gcp:storage:BucketIAMMember agent-bucket created (8s)
+@ updating........
+ +  gcp:projects:IAMMember deployer-kubernetes created (8s)
+ +  gcp:projects:IAMMember nodes-role created (8s)
+ +  gcp:container:Cluster cluster creating (0s)
+@ updating.....
+ +  gcp:iam:WorkloadIdentityPool github-pool created (11s)
+@ updating....
+ +  gcp:serviceaccount:IAMMember deployer-github creating (0s)
+ +  gcp:iam:WorkloadIdentityPoolProvider github-provider creating (0s)
+@ updating.......
+ +  gcp:serviceaccount:IAMMember deployer-github created (4s)
+@ updating..........
+ +  gcp:iam:WorkloadIdentityPoolProvider github-provider created (11s)
+@ updating..............................................................................................................................................................................................................................................
+ +  gcp:container:Cluster cluster created (248s)
+ +  gcp:serviceaccount:IAMMember agent-workload-identity creating (0s)
+ +  gcp:serviceaccount:IAMMember rag-workload-identity creating (0s)
+@ updating........
+ +  gcp:serviceaccount:IAMMember rag-workload-identity created (4s)
+ +  gcp:serviceaccount:IAMMember agent-workload-identity created (4s)
+@ updating....
+ +  pulumi:pulumi:Stack fomosavior-gke-gke created (290s)
+Outputs:
+    agentServiceAccount     : "fomo-gke-agent@ac215-508704.iam.gserviceaccount.com"
+    cluster                 : "fomo"
+    deployServiceAccount    : "fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com"
+    getCredentials          : "gcloud container clusters get-credentials fomo --region us-east1 --project ac215-508704"
+    namespace               : "fomo"
+    nodeServiceAccount      : "fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com"
+    project                 : "ac215-508704"
+    ragServiceAccount       : "fomo-gke-rag@ac215-508704.iam.gserviceaccount.com"
+    region                  : "us-east1"
+    vertexAccess            : false
+    workloadIdentityProvider: "projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github"
+
+Resources:
+    + 22 created
+
+Duration: 4m52s
+
+2026-12-12 08:31:51 building us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f (cloudbuild)
+   ... (176 lines of the build's own log are left out) ...
+ID                                    CREATE_TIME                DURATION  SOURCE                                                                                      IMAGES                                                   STATUS
+c0ef762c-9fc0-4335-abe9-44f49c23b66f  2026-12-12T08:31:53+00:00  49S       gs://ac215-508704_cloudbuild/source/1797064312.631864-1c731ca491e24497addaee246437afe8.tgz  us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f  SUCCESS
+2026-12-12 08:32:48 building us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f (cloudbuild)
+   ... (271 lines of the build's own log are left out) ...
+ID                                    CREATE_TIME                DURATION  SOURCE                                                                                      IMAGES                                                 STATUS
+34e2fb1a-b7cb-45d9-8786-cc63a37eac0b  2026-12-12T08:32:50+00:00  1M28S     gs://ac215-508704_cloudbuild/source/1797064369.506958-5d462724c22045728cc8a31160643ad1.tgz  us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f  SUCCESS
+2026-12-12 08:34:24 building us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f (cloudbuild)
+   ... (162 lines of the build's own log are left out) ...
+ID                                    CREATE_TIME                DURATION  SOURCE                                                                                      IMAGES                                                          STATUS
+a228c1a0-52bb-4872-9950-a649c78b32d7  2026-12-12T08:34:26+00:00  54S       gs://ac215-508704_cloudbuild/source/1797064465.519458-3f01d468b53d40939d2bad41a3d90c8c.tgz  us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f  SUCCESS
+namespace/fomo created
+configmap/agent-llm created
+2026-12-12 08:35:28 which model answers: FOMO_LLM=fake (set for the new cluster; only `scripts/deploy_gke.sh llm` changes it)
+2026-12-12 08:35:28 applying k8s/overlays/gke with images c1bb58f
+namespace/fomo configured
+serviceaccount/agent-api created
+serviceaccount/frontend created
+serviceaccount/rag-api created
+configmap/agent-api-8hgh787594 created
+configmap/frontend-nginx-ccd62c5ftb created
+configmap/rag-api-mdd7t6hcgc created
+service/agent-api created
+service/frontend created
+service/rag-api created
+deployment.apps/agent-api created
+deployment.apps/frontend created
+deployment.apps/rag-api created
+networkpolicy.networking.k8s.io/agent-api-from-frontend created
+networkpolicy.networking.k8s.io/rag-api-from-agent created
+Waiting for deployment "frontend" rollout to finish: 0 of 2 updated replicas are available...
+Waiting for deployment "frontend" rollout to finish: 1 of 2 updated replicas are available...
+deployment "frontend" successfully rolled out
+Waiting for deployment "rag-api" rollout to finish: 0 of 1 updated replicas are available...
+deployment "rag-api" successfully rolled out
+deployment "agent-api" successfully rolled out
+2026-12-12 08:38:07 waiting for the load balancer's address
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=fake)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  one question goes through the whole app and is answered by the fake LLM (no model call)
+
+app: http://35.237.93.38     status: http://35.237.93.38/api/health
+
+deployment: all checks passed
+# scripts/deploy_gke.sh deploy : finished 2026-12-12 08:38:14 UTC, exit status 0

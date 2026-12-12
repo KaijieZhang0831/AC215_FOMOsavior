@@ -1,0 +1,125 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+
+# Workloads in namespace fomo of cluster fomo, read 2026-12-12 08:45:31 UTC
+
+$ k get deployments -o wide
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE     CONTAINERS   IMAGES                                                           SELECTOR
+agent-api   1/1     1            1           10m     agent-api    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f          app=agent-api
+frontend    2/2     2            2           10m     frontend     us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f   app=frontend
+rag-api     1/1     1            1           9m59s   rag-api      us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f            app=rag-api
+
+$ k get pods -o wide
+NAME                         READY   STATUS    RESTARTS   AGE     IP           NODE                                  NOMINATED NODE   READINESS GATES
+agent-api-84c8458766-vxjvl   1/1     Running   0          10m     10.95.0.17   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+frontend-7f68764c96-5g6q7    1/1     Running   0          10m     10.95.0.16   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+frontend-7f68764c96-hnwgb    1/1     Running   0          2m13s   10.95.1.4    gk3-fomo-nap-xtuhvp76-dc128885-nrwv   <none>           <none>
+rag-api-7b5c97bb4c-nks7f     1/1     Running   0          10m     10.95.0.11   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+
+$ k get services -o wide
+NAME        TYPE           CLUSTER-IP       EXTERNAL-IP    PORT(S)        AGE   SELECTOR
+agent-api   ClusterIP      34.118.232.183   <none>         8000/TCP       10m   app=agent-api
+frontend    LoadBalancer   34.118.239.135   35.237.93.38   80:31598/TCP   10m   app=frontend
+rag-api     ClusterIP      34.118.231.235   <none>         8001/TCP       10m   app=rag-api
+
+$ k get networkpolicies
+NAME                      POD-SELECTOR    AGE
+agent-api-from-frontend   app=agent-api   10m
+rag-api-from-agent        app=rag-api     10m
+
+$ k get endpointslices
+NAME              ADDRESSTYPE   PORTS   ENDPOINTS              AGE
+agent-api-2sg2p   IPv4          8000    10.95.0.17             10m
+frontend-csqlk    IPv4          80      10.95.0.16,10.95.1.4   10m
+rag-api-sfq7l     IPv4          8001    10.95.0.11             10m
+
+$ k rollout status deployment/frontend --timeout 60s
+deployment "frontend" successfully rolled out
+
+$ k rollout status deployment/rag-api --timeout 60s
+deployment "rag-api" successfully rolled out
+
+$ k rollout status deployment/agent-api --timeout 60s
+deployment "agent-api" successfully rolled out
+
+$ kubectl get pods   (resource requests of each container)
+agent-api-84c8458766-vxjvl  cpu=1  memory=4Gi  ephemeral-storage=4Gi
+frontend-7f68764c96-5g6q7  cpu=250m  memory=256Mi  ephemeral-storage=1Gi
+frontend-7f68764c96-hnwgb  cpu=250m  memory=256Mi  ephemeral-storage=1Gi
+rag-api-7b5c97bb4c-nks7f  cpu=1  memory=4Gi  ephemeral-storage=6Gi
+
+$ kubectl get events --sort-by=.lastTimestamp
+LAST SEEN   TYPE      REASON                           OBJECT                            MESSAGE
+10m         Normal    ADD                              service/agent-api                 fomo/agent-api
+10m         Normal    ADD                              service/rag-api                   fomo/rag-api
+10m         Normal    ScalingReplicaSet                deployment/frontend               Scaled up replica set frontend-7f68764c96 from 0 to 2
+10m         Normal    ADD                              service/frontend                  fomo/frontend
+10m         Normal    ScalingReplicaSet                deployment/agent-api              Scaled up replica set agent-api-84c8458766 from 0 to 1
+10m         Normal    ScalingReplicaSet                deployment/rag-api                Scaled up replica set rag-api-7b5c97bb4c from 0 to 1
+10m         Normal    DNSRecordProvisioningSucceeded   service/frontend                  DNS records updated
+10m         Normal    DNSRecordProvisioningSucceeded   service/rag-api                   DNS records updated
+10m         Normal    SuccessfulCreate                 replicaset/agent-api-84c8458766   Created pod: agent-api-84c8458766-vxjvl
+10m         Normal    DNSRecordProvisioningSucceeded   service/agent-api                 DNS records updated
+10m         Normal    SuccessfulCreate                 replicaset/frontend-7f68764c96    Created pod: frontend-7f68764c96-5g6q7
+10m         Normal    SuccessfulCreate                 replicaset/rag-api-7b5c97bb4c     Created pod: rag-api-7b5c97bb4c-nks7f
+10m         Normal    SuccessfulCreate                 replicaset/frontend-7f68764c96    Created pod: frontend-7f68764c96-d77dt
+9m59s       Normal    TriggeredScaleUp                 pod/frontend-7f68764c96-d77dt     Pod triggered scale-up: [{https://www.googleapis.com/compute/v1/projects/ac215-508704/zones/us-east1-b/instanceGroups/nap-xtuhvp76-temporary-mig-l00xuq84-async-0 0->1 (max: 1000)}]
+9m59s       Normal    TriggeredScaleUp                 pod/agent-api-84c8458766-vxjvl    Pod triggered scale-up: [{https://www.googleapis.com/compute/v1/projects/ac215-508704/zones/us-east1-b/instanceGroups/nap-xtuhvp76-temporary-mig-l00xuq84-async-0 0->1 (max: 1000)}]
+9m29s       Warning   SyncLoadBalancerFailed           service/frontend                  Error syncing load balancer: failed to ensure load balancer: cannot EnsureLoadBalancer() with no hosts
+9m29s       Warning   UnAvailableLoadBalancer          service/frontend                  There are no available nodes for LoadBalancer
+9m          Warning   FailedScheduling                 pod/agent-api-84c8458766-vxjvl    no nodes available to schedule pods
+9m          Warning   FailedScheduling                 pod/frontend-7f68764c96-5g6q7     no nodes available to schedule pods
+9m          Warning   FailedScheduling                 pod/frontend-7f68764c96-d77dt     no nodes available to schedule pods
+9m          Warning   FailedScheduling                 pod/rag-api-7b5c97bb4c-nks7f      no nodes available to schedule pods
+8m49s       Warning   FailedScheduling                 pod/agent-api-84c8458766-vxjvl    0/1 nodes are available: 1 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.
+8m49s       Warning   FailedScheduling                 pod/frontend-7f68764c96-5g6q7     0/1 nodes are available: 1 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.
+8m49s       Warning   FailedScheduling                 pod/frontend-7f68764c96-d77dt     0/1 nodes are available: 1 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.
+8m49s       Warning   FailedScheduling                 pod/rag-api-7b5c97bb4c-nks7f      0/1 nodes are available: 1 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.
+8m44s       Normal    Scheduled                        pod/frontend-7f68764c96-d77dt     Successfully assigned fomo/frontend-7f68764c96-d77dt to gk3-fomo-nap-xtuhvp76-005ce52d-hxjl
+8m44s       Normal    Scheduled                        pod/rag-api-7b5c97bb4c-nks7f      Successfully assigned fomo/rag-api-7b5c97bb4c-nks7f to gk3-fomo-nap-xtuhvp76-005ce52d-hxjl
+8m44s       Normal    Scheduled                        pod/agent-api-84c8458766-vxjvl    Successfully assigned fomo/agent-api-84c8458766-vxjvl to gk3-fomo-nap-xtuhvp76-005ce52d-hxjl
+8m44s       Normal    Scheduled                        pod/frontend-7f68764c96-5g6q7     Successfully assigned fomo/frontend-7f68764c96-5g6q7 to gk3-fomo-nap-xtuhvp76-005ce52d-hxjl
+8m36s       Normal    Pulling                          pod/rag-api-7b5c97bb4c-nks7f      Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f"
+8m36s       Normal    Pulling                          pod/frontend-7f68764c96-5g6q7     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f"
+8m36s       Normal    Pulling                          pod/frontend-7f68764c96-d77dt     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f"
+8m36s       Normal    Pulling                          pod/agent-api-84c8458766-vxjvl    Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f"
+8m29s       Normal    Created                          pod/agent-api-84c8458766-vxjvl    Container created
+8m29s       Normal    Pulled                           pod/agent-api-84c8458766-vxjvl    Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f" in 7.421s (7.828s including waiting). Image size: 108474983 bytes.
+8m28s       Normal    Started                          pod/agent-api-84c8458766-vxjvl    Container started
+8m26s       Normal    Created                          pod/frontend-7f68764c96-5g6q7     Container created
+8m26s       Normal    Pulled                           pod/frontend-7f68764c96-d77dt     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f" in 2.568s (10.243s including waiting). Image size: 21024999 bytes.
+8m26s       Normal    Created                          pod/frontend-7f68764c96-d77dt     Container created
+8m26s       Normal    Pulled                           pod/frontend-7f68764c96-5g6q7     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f" in 294ms (10.515s including waiting). Image size: 21024999 bytes.
+8m26s       Normal    Started                          pod/frontend-7f68764c96-d77dt     Container started
+8m26s       Warning   Unhealthy                        pod/frontend-7f68764c96-d77dt     Readiness probe failed: Get "http://10.95.0.13:80/healthz": dial tcp 10.95.0.13:80: connect: connection refused
+8m25s       Warning   Unhealthy                        pod/frontend-7f68764c96-5g6q7     Readiness probe failed: Get "http://10.95.0.16:80/healthz": dial tcp 10.95.0.16:80: connect: connection refused
+8m25s       Normal    Started                          pod/frontend-7f68764c96-5g6q7     Container started
+8m13s       Normal    Created                          pod/rag-api-7b5c97bb4c-nks7f      Container created
+8m13s       Normal    Pulled                           pod/rag-api-7b5c97bb4c-nks7f      Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f" in 22.432s (23.234s including waiting). Image size: 345212248 bytes.
+8m12s       Normal    Started                          pod/rag-api-7b5c97bb4c-nks7f      Container started
+8m9s        Normal    UPDATE                           service/frontend                  fomo/frontend
+8m9s        Normal    EnsuringLoadBalancer             service/frontend                  Ensuring load balancer
+8m8s        Warning   Unhealthy                        pod/agent-api-84c8458766-vxjvl    Startup probe failed: Traceback (most recent call last):...
+8m4s        Normal    EnsuredLoadBalancer              service/frontend                  Ensured load balancer
+7m33s       Warning   Unhealthy                        pod/rag-api-7b5c97bb4c-nks7f      Startup probe failed: Traceback (most recent call last):...
+2m16s       Normal    ScalingReplicaSet                deployment/frontend               Scaled up replica set frontend-7f68764c96 from 2 to 4
+2m15s       Normal    Scheduled                        pod/frontend-7f68764c96-5hdxm     Successfully assigned fomo/frontend-7f68764c96-5hdxm to gk3-fomo-nap-xtuhvp76-005ce52d-hxjl
+2m15s       Normal    SuccessfulCreate                 replicaset/frontend-7f68764c96    Created pod: frontend-7f68764c96-hnwgb
+2m15s       Normal    Scheduled                        pod/frontend-7f68764c96-hnwgb     Successfully assigned fomo/frontend-7f68764c96-hnwgb to gk3-fomo-nap-xtuhvp76-dc128885-nrwv
+2m15s       Normal    SuccessfulCreate                 replicaset/frontend-7f68764c96    Created pod: frontend-7f68764c96-5hdxm
+2m14s       Normal    Created                          pod/frontend-7f68764c96-5hdxm     Container created
+2m14s       Warning   Unhealthy                        pod/frontend-7f68764c96-5hdxm     Readiness probe failed: Get "http://10.95.0.22:80/healthz": dial tcp 10.95.0.22:80: connect: connection refused
+2m14s       Normal    Pulled                           pod/frontend-7f68764c96-5hdxm     Container image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f" already present on machine and can be accessed by the pod
+2m14s       Normal    Started                          pod/frontend-7f68764c96-5hdxm     Container started
+2m3s        Normal    Pulling                          pod/frontend-7f68764c96-hnwgb     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f"
+2m1s        Normal    Pulled                           pod/frontend-7f68764c96-hnwgb     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f" in 2.005s (2.005s including waiting). Image size: 21024999 bytes.
+2m          Normal    Started                          pod/frontend-7f68764c96-hnwgb     Container started
+2m          Normal    Created                          pod/frontend-7f68764c96-hnwgb     Container created
+2m          Warning   Unhealthy                        pod/frontend-7f68764c96-hnwgb     Liveness probe failed: Get "http://10.95.1.4:80/healthz": dial tcp 10.95.1.4:80: connect: connection refused
+2m          Warning   Unhealthy                        pod/frontend-7f68764c96-hnwgb     Readiness probe failed: Get "http://10.95.1.4:80/healthz": dial tcp 10.95.1.4:80: connect: connection refused
+93s         Normal    Killing                          pod/frontend-7f68764c96-d77dt     Stopping container frontend
+93s         Normal    SuccessfulDelete                 replicaset/frontend-7f68764c96    Deleted pod: frontend-7f68764c96-5hdxm
+93s         Normal    ScalingReplicaSet                deployment/frontend               Scaled down replica set frontend-7f68764c96 from 4 to 2
+93s         Normal    SuccessfulDelete                 replicaset/frontend-7f68764c96    Deleted pod: frontend-7f68764c96-d77dt
+93s         Normal    Killing                          pod/frontend-7f68764c96-5hdxm     Stopping container frontend
+87s         Normal    UpdatedLoadBalancer              service/frontend                  Updated load balancer with new hosts

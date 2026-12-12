@@ -1,0 +1,40 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+# $ scripts/deploy_gke.sh scale-demo
+
+# scripts/deploy_gke.sh scale-demo : started 2026-12-12 08:43:07 UTC, commit c1bb58f, clean tree: yes
+== 2026-12-12T08:43:13Z before: the frontend Deployment and its pods
+NAME       READY   UP-TO-DATE   AVAILABLE   AGE
+frontend   2/2     2            2           7m42s
+NAME                        READY   STATUS    RESTARTS   AGE     IP           NODE                                  NOMINATED NODE   READINESS GATES
+frontend-7f68764c96-5g6q7   1/1     Running   0          7m41s   10.95.0.16   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+frontend-7f68764c96-d77dt   1/1     Running   0          7m41s   10.95.0.13   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+== 2026-12-12T08:43:13Z load: GET http://35.237.93.38/healthz, one request after another (answered by nginx: no API call, no model call)
+== 2026-12-12T08:43:18Z scale up: kubectl scale deployment/frontend --replicas 4
+deployment.apps/frontend scaled
+Waiting for deployment "frontend" rollout to finish: 2 out of 4 new replicas have been updated...
+Waiting for deployment "frontend" rollout to finish: 2 of 4 updated replicas are available...
+Waiting for deployment "frontend" rollout to finish: 3 of 4 updated replicas are available...
+deployment "frontend" successfully rolled out
+NAME                        READY   STATUS    RESTARTS   AGE    IP           NODE                                  NOMINATED NODE   READINESS GATES
+frontend-7f68764c96-5g6q7   1/1     Running   0          8m9s   10.95.0.16   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+frontend-7f68764c96-5hdxm   1/1     Running   0          21s    10.95.0.22   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+frontend-7f68764c96-d77dt   1/1     Running   0          8m9s   10.95.0.13   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+frontend-7f68764c96-hnwgb   1/1     Running   0          22s    10.95.1.4    gk3-fomo-nap-xtuhvp76-dc128885-nrwv   <none>           <none>
+ready replicas: 4
+== 2026-12-12T08:44:01Z scale down: kubectl scale deployment/frontend --replicas 2
+deployment.apps/frontend scaled
+deployment "frontend" successfully rolled out
+== 2026-12-12T08:44:54Z after: back to 2
+NAME       READY   UP-TO-DATE   AVAILABLE   AGE
+frontend   2/2     2            2           9m23s
+NAME                        READY   STATUS    RESTARTS   AGE     IP           NODE                                  NOMINATED NODE   READINESS GATES
+frontend-7f68764c96-5g6q7   1/1     Running   0          9m23s   10.95.0.16   gk3-fomo-nap-xtuhvp76-005ce52d-hxjl   <none>           <none>
+frontend-7f68764c96-hnwgb   1/1     Running   0          96s     10.95.1.4    gk3-fomo-nap-xtuhvp76-dc128885-nrwv   <none>           <none>
+== replies of GET /healthz during the demonstration, by status
+   status 200: 753 replies
+PASS  every one of the 753 requests was answered with 200
+PASS  the Deployment is back at 2 ready replicas
+
+scaling demonstration: all checks passed
+# scripts/deploy_gke.sh scale-demo : finished 2026-12-12 08:44:55 UTC, exit status 0

@@ -1,0 +1,98 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+
+# Which model answers, and what the pods may do. Read 2026-12-12 08:45:36 UTC
+
+## the model switch
+$ k get configmap agent-llm -o jsonpath={.data}
+{"FOMO_LLM":"fake"}
+$ kubectl exec deployment/agent-api -- printenv FOMO_LLM FOMO_RETRIEVER FOMO_RATE_PER_CLIENT FOMO_RATE_GLOBAL FOMO_DAILY_CAP FOMO_FORWARDED_HOPS
+FOMO_LLM=fake
+FOMO_RETRIEVER=hybrid
+FOMO_RATE_PER_CLIENT=10
+FOMO_RATE_GLOBAL=30
+FOMO_DAILY_CAP=200
+FOMO_FORWARDED_HOPS=1
+
+$ curl http://35.237.93.38/api/health
+{"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true}
+
+## no key and no token in the pods
+$ kubectl exec deployment/agent-api -- sh -c 'env | grep -c -E "^(GOOGLE_APPLICATION_CREDENTIALS|GEMINI_API_KEY|OPENAI_API_KEY)=."'   (number of such variables)
+0
+
+$ kubectl exec deployment/agent-api -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token
+no Kubernetes token is mounted
+$ kubectl exec deployment/rag-api -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token
+no Kubernetes token is mounted
+$ kubectl exec deployment/frontend -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token
+no Kubernetes token is mounted
+
+## Workload Identity: the Google identity each pod gets from the metadata server (the e-mail only, no token is asked for)
+$ kubectl exec deployment/agent-api -- python -c '... GET metadata.google.internal/.../service-accounts/default/email'
+fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+$ kubectl exec deployment/rag-api -- python -c '... GET metadata.google.internal/.../service-accounts/default/email'
+fomo-gke-rag@ac215-508704.iam.gserviceaccount.com
+$ kubectl exec deployment/frontend -- wget -q -O - --header 'Metadata-Flavor: Google' http://metadata.google.internal/.../service-accounts/default/email
+ac215-508704.svc.id.goog
+
+## IAM: what the four service accounts of this deployment may do
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-agent@ on the project)
+(none)
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-rag@ on the project)
+(none)
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-nodes@ on the project)
+roles/container.defaultNodeServiceAccount
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-deployer@ on the project)
+roles/container.developer
+
+$ gcloud projects get-iam-policy ac215-508704   (is fomo-gke-agent a member of roles/aiplatform.user or of any other Vertex AI role?)
+no: no service account of this deployment has a Vertex AI role
+
+$ gcloud storage buckets get-iam-policy gs://fomosavior-dvc-508704   (the roles of this deployment's accounts on the data bucket)
+roles/storage.objectViewer  serviceAccount:fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+roles/storage.objectViewer  serviceAccount:fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+roles/storage.objectViewer  serviceAccount:fomo-gke-rag@ac215-508704.iam.gserviceaccount.com
+
+$ gcloud artifacts repositories get-iam-policy fomo --location us-east1   (the same for the image repository)
+roles/artifactregistry.reader  serviceAccount:fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com
+roles/artifactregistry.writer  serviceAccount:fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+
+$ pulumi stack output   (the stack's record of the switch)
+Current stack outputs (11):
+    OUTPUT                    VALUE
+    agentServiceAccount       fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+    cluster                   fomo
+    deployServiceAccount      fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+    getCredentials            gcloud container clusters get-credentials fomo --region us-east1 --project ac215-508704
+    namespace                 fomo
+    nodeServiceAccount        fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com
+    project                   ac215-508704
+    ragServiceAccount         fomo-gke-rag@ac215-508704.iam.gserviceaccount.com
+    region                    us-east1
+    vertexAccess              false
+    workloadIdentityProvider  projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github
+
+## network policies: who reaches whom inside the cluster
+$ kubectl exec deployment/frontend -- wget -q -T 5 -O - http://agent-api:8000/health        (allowed)
+{"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/
+  exit status: 0
+$ kubectl exec deployment/agent-api -- python -c '... GET http://rag-api:8001/health'        (allowed)
+200
+$ kubectl exec deployment/frontend -- wget -q -T 5 -O - http://rag-api:8001/health          (must fail: only agent-api may reach rag-api)
+wget: download timed out
+command terminated with exit code 1
+  exit status: 1
+$ kubectl exec deployment/rag-api -- python -c '... GET http://agent-api:8000/health'        (must fail: only the frontend may reach agent-api)
+command terminated with exit code 1
+
+## what is reachable from outside the cluster
+$ k get services -o custom-columns=NAME:.metadata.name,TYPE:.spec.type,EXTERNAL:.status.loadBalancer.ingress[0].ip,PORTS:.spec.ports[*].port,TRAFFIC:.spec.externalTrafficPolicy
+NAME        TYPE           EXTERNAL       PORTS   TRAFFIC
+agent-api   ClusterIP      <none>         8000    <none>
+frontend    LoadBalancer   35.237.93.38   80      Local
+rag-api     ClusterIP      <none>         8001    <none>
+
+$ gcloud compute forwarding-rules list
+NAME                              REGION    IP_ADDRESS    IP_PROTOCOL  PORT_RANGE  LOAD_BALANCING_SCHEME
+a0021285b63674562addf1f410620156  us-east1  35.237.93.38  TCP          80-80       EXTERNAL

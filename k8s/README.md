@@ -6,11 +6,12 @@ machine; [`scripts/deploy_gke.sh`](../scripts/deploy_gke.sh) runs it on GKE Auto
 Cloud project, where the cluster and its identities are declared in [`infra/`](../infra/) (Pulumi).
 Commands, prerequisites, cost and clean-up for GKE: [`docs/deployment.md`](../docs/deployment.md).
 
-> **Status (2026-12-12).** Verified on a local cluster (kind, Kubernetes 1.36 and 1.37): every check of
+> **Status (2026-12-12).** Verified on a local cluster (kind, Kubernetes 1.35 to 1.37): every check of
 > `scripts/k8s_local.sh test`, the scaling demonstration, the failure drills and the browser tests of
-> `src/frontend/e2e`. The GKE overlay renders, passes a server-side dry run against that local API server and
-> the tests in `infra/tests`, but **has not been applied to a GKE cluster yet**: no cluster exists. This note
-> changes with the first deployment.
+> `src/frontend/e2e`. **Applied to GKE on 2026-12-12** (Autopilot, Kubernetes 1.36.6, code of commit
+> `c1bb58f`): three Deployments ready with the real data and the whole vector index, the two network policies
+> enforced, scaling 2 -> 4 -> 2 with every request answered. It answers with the offline fake LLM. Outputs:
+> [`docs/ms5_evidence/`](../docs/ms5_evidence/).
 
 ## What runs
 

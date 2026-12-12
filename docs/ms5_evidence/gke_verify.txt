@@ -1,0 +1,66 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+# $ scripts/deploy_gke.sh verify      (run again on its own, after the deployment)
+
+# scripts/deploy_gke.sh verify : started 2026-12-12 08:42:39 UTC, commit c1bb58f, clean tree: yes
+2026-12-12 08:42:43 waiting for the load balancer's address
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=fake)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  one question goes through the whole app and is answered by the fake LLM (no model call)
+
+app: http://35.237.93.38     status: http://35.237.93.38/api/health
+
+deployment: all checks passed
+# scripts/deploy_gke.sh verify : finished 2026-12-12 08:42:49 UTC, exit status 0
+
+
+# The public entry: what nginx forwards and what it refuses. Read 2026-12-12 08:42:36 UTC, http://35.237.93.38
+
+GET  /healthz                                              -> HTTP 200
+GET  /                                                     -> HTTP 200
+GET  /api/health                                           -> HTTP 200
+GET  /api/docs            (no route)                       -> HTTP 404
+GET  /api/openapi.json    (no route)                       -> HTTP 404
+GET  /api/retrieve        (rag-api has no way in)          -> HTTP 404
+GET  /api/ask             (only POST is forwarded)         -> HTTP 403
+POST /api/health          (only GET is forwarded)          -> HTTP 403
+POST /ask without /api    (does not reach the API)         -> HTTP 405
+POST /api/ask, 20 kB body  (refused by nginx)              -> HTTP 413
+
+$ curl -s -X POST http://35.237.93.38/api/ask -d '{"question":"Which repositories have the most stars?"}'   (fake LLM; fields of the reply, without the retrieved text)
+behavior: answer
+answer begins: [fake LLM] The query returned 5 rows. First: repo_name=morlu
+model: fake
+data_window: {"start": "2026-03-09", "end": "2026-10-28"}
+sql present: True
+retrieved chunks: 5 | retrieval_error: None
+top-level keys: ['answer', 'behavior', 'data_window', 'definition', 'error', 'question', 'session_id', 'sources', 'sql', 'table', 'trace']
+trace keys: ['answer_error', 'latency_ms', 'llm_calls', 'model', 'retrieval_error', 'retrieved_ids', 'sql_attempts', 'steps_ms']
+
+
+# The request limit of POST /api/ask through the load balancer. Read 2026-12-12 08:45:07 UTC, http://35.237.93.38
+# agent-api answers with the offline fake LLM (checked first), so these questions call no model.
+
+per client: 10 a minute. Asking 12 questions, one after another:
+  question 1 -> HTTP 200
+  question 2 -> HTTP 200
+  question 3 -> HTTP 200
+  question 4 -> HTTP 200
+  question 5 -> HTTP 200
+  question 6 -> HTTP 200
+  question 7 -> HTTP 200
+  question 8 -> HTTP 200
+  question 9 -> HTTP 200
+  question 10 -> HTTP 200
+  question 11 -> HTTP 429
+accepted before the refusal: 10
+the refusal: {"detail":{"error":"rate_limited","limit":"client","retry_after_s":49,"message":"You are asking faster than this demo allows. Please try again in 49 seconds."}}
+its header: retry-after: 49
+the same question with a made-up X-Forwarded-For -> HTTP 429
+GET /api/health meanwhile -> HTTP 200

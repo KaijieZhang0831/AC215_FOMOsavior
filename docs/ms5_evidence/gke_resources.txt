@@ -1,0 +1,78 @@
+# First deployment to GKE: project ac215-508704, cluster fomo (us-east1), code of commit c1bb58f.
+# Real output, 2026-12-12 UTC. The app answers with the offline fake LLM: no model was called.
+
+# What the deployment added to the project: two read-only listings of the project, at 08:25 UTC (before) and
+# at 08:46 UTC (after), compared line by line. Nothing that existed before was removed or replaced.
+
+service accounts (infra/, Pulumi):
+    fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+    fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+    fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com
+    fomo-gke-rag@ac215-508704.iam.gserviceaccount.com
+
+APIs enabled by the Pulumi program:
+    cloudresourcemanager.googleapis.com
+    container.googleapis.com
+    sts.googleapis.com
+
+APIs Google enabled with the Kubernetes Engine API, as its dependencies (none is used by anything of ours):
+    autoscaling.googleapis.com
+    backupdr.googleapis.com
+    containerfilesystem.googleapis.com
+    dns.googleapis.com
+    file.googleapis.com
+    gkebackup.googleapis.com
+    networkconnectivity.googleapis.com
+    servicenetworking.googleapis.com
+
+buckets (the Pulumi state):
+    ac215-508704-pulumi-state
+
+GKE clusters (name, location, status, version):
+    fomo  us-east1  RUNNING  1.36.6-gke.1146000
+
+workload identity pools (the cluster's own, and the one GitHub Actions would sign in through):
+    ac215-508704.svc.id.goog  ACTIVE
+    fomo-github-90233811  ACTIVE
+
+load balancer of the frontend Service: forwarding rule (name, region, protocol, ports, description)
+    a0021285b63674562addf1f410620156  us-east1  TCP  80-80  {"kubernetes.io/service-name":"fomo/frontend"}
+
+  its target pool:
+    a0021285b63674562addf1f410620156  us-east1
+
+  its health check:
+    a0021285b63674562addf1f410620156
+
+firewall rules GKE made in the network `default` (name, network, direction, source ranges):
+    gke-fomo-66fbf77e-all  default  INGRESS  10.95.0.0/17
+    gke-fomo-66fbf77e-vms  default  INGRESS  10.128.0.0/9
+    k8s-a0021285b63674562addf1f410620156-http-hc  default  INGRESS  130.211.0.0/22,35.191.0.0/16,209.85.152.0/22,209.85.204.0/22
+    k8s-fw-a0021285b63674562addf1f410620156  default  INGRESS  0.0.0.0/0
+    k8s-fw-a0021285b63674562addf1f410620156-deny  default  INGRESS  0.0.0.0/0
+
+image names added to the repository fomo (the three images of this commit were pushed; agent and rag existed as names):
+    frontend-k8s
+
+roles on the project (role, member). Two are this deployment's accounts; the four `service-...` members are
+Google's own service agents, which Google adds when an API is enabled:
+    roles/container.defaultNodeServiceAccount  serviceAccount:fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com
+    roles/container.defaultNodeServiceAgent  serviceAccount:service-122036269617@gcp-sa-gkenode.iam.gserviceaccount.com
+    roles/container.developer  serviceAccount:fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+    roles/container.serviceAgent  serviceAccount:service-122036269617@container-engine-robot.iam.gserviceaccount.com
+    roles/file.serviceAgent  serviceAccount:service-122036269617@cloud-filer.iam.gserviceaccount.com
+    roles/networkconnectivity.serviceAgent  serviceAccount:service-122036269617@gcp-sa-networkconnectivity.iam.gserviceaccount.com
+
+removed from any of these lists:
+    (nothing)
+
+Cloud Run services, before and after (name, serving revision, address): unchanged
+    fomo-agent-api  fomo-agent-api-00003-2nh  https://fomo-agent-api-ob5msenqia-ue.a.run.app
+    fomo-frontend  fomo-frontend-00001-84c  https://fomo-frontend-ob5msenqia-ue.a.run.app
+    fomo-rag-api  fomo-rag-api-00004-qrt  https://fomo-rag-api-ob5msenqia-ue.a.run.app
+
+the data the pods read (8 objects of the data version, 2 of the vector index): the same generation numbers before and after, so no object was written
+
+On the data bucket three members were added (read-only: roles/storage.objectViewer for fomo-gke-agent,
+fomo-gke-rag and fomo-gke-deployer) and none was removed or changed. On the image repository two were added
+(reader for fomo-gke-nodes, writer for fomo-gke-deployer) and none was removed or changed.

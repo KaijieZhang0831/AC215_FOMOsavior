@@ -46,6 +46,10 @@ Beyond the suites, against running software:
 | `pulumi preview` of [`infra/`](../infra/) | the real provider, with the network closed | 22 to create, no error ([output](ms5_evidence/pulumi_preview_offline.txt)) |
 | `scripts/deploy_gke.sh check` | the project, read-only | nothing stands in the way ([output](ms5_evidence/gke_check_readonly.txt)) |
 | `scripts/deploy_gke.sh plan` | the project, read-only: `check`, then `pulumi preview` with the project's credentials against an empty state on the laptop | 22 to create, no error; the images and Kubernetes objects it would add ([output](ms5_evidence/gke_plan_readonly.txt)) |
+| `scripts/deploy_gke.sh deploy` | **the project, for real** (2026-12-12, commit `c1bb58f`) | 22 resources created, three images built, three Deployments ready, 9 of 9 checks of the deployment, 139,307 of 139,307 chunks served ([output](ms5_evidence/gke_deploy.txt)) |
+| `scripts/deploy_gke.sh verify`, then by hand: the proxy's routes, one question, the request limit | the GKE cluster, through its load balancer, with the fake LLM | 9 of 9 again; every route answers as the proxy is written; 10 questions accepted in a minute and the 11th refused with 429 ([output](ms5_evidence/gke_verify.txt)) |
+| by hand: who reaches whom, which identity each pod has, what its accounts may do | the GKE cluster and the project's IAM | the two network policies hold; `agent-api` and `rag-api` have their own Google identities and no role on Vertex AI; no pod holds a key or a token ([output](ms5_evidence/gke_safety.txt)) |
+| `scripts/deploy_gke.sh scale-demo` | the GKE cluster | 753 of 753 requests answered during 2 -> 4 -> 2 ([output](ms5_evidence/gke_scale_demo.txt)) |
 
 The five outputs from the local cluster were recorded at commit `bdde33f`, before the page's latest change
 and before the scripts learned to wait for the Services (below). The same five checks passed again with the
@@ -146,7 +150,7 @@ Not part of any coverage number, and with no test that runs it:
 | `scripts/deploy_cloudrun.sh`, `scripts/deploy_rag.sh`, `scripts/run_pipeline.sh`, `scripts/setup_monitoring.sh`, `scripts/bucket_sync.sh` | deployment, pipeline and data scripts of Milestones 2 to 4 that act on the cloud project | not run by any test; two tests read `setup_monitoring.sh` and `deploy_cloudrun.sh` as text. They were run by hand in their milestones |
 | `scripts/corpus_*.sh`, `scripts/snapshot.sh` | data collection helpers | not run by tests (one test checks how `run_all.sh` calls `snapshot.sh`) |
 | `scripts/k8s_local.sh`, `scripts/e2e_local.sh` | checks that need Docker | each is a CI job of its own; no unit test |
-| `scripts/deploy_gke.sh` | the GKE deployment | 91 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Never run against a cluster: `deploy`, `rollout`, `verify`, `llm`, `scale-demo` and `destroy` have only been run with stand-in tools. `check` and `plan`, which change nothing, were run against the project |
+| `scripts/deploy_gke.sh` | the GKE deployment | 91 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Run against the project for real on 2026-12-12: `check`, `plan`, `deploy`, `verify` and `scale-demo`, each once or twice ([evidence](ms5_evidence/)). Only ever run with stand-in tools: `rollout`, `llm`, `restart` and `destroy` |
 | `.github/workflows/deploy.yml` | continuous deployment | linted, and its rules are checked by 8 tests that read both workflows as data. On GitHub its one job has only been skipped (the switch is off), so no step of it has ever run |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
@@ -156,9 +160,12 @@ Not part of any coverage number, and with no test that runs it:
 
 - **Real services.** Cloud Storage, Vertex AI, Secret Manager, GitHub and W&B are replaced by stand-ins in
   every test. That the real ones accept our requests is shown only by the runs of earlier milestones and, for
-  the new deployment, will be shown by the first deployment to GKE.
+  the new deployment, by the deployment to GKE of 2026-12-12: Cloud Storage, Artifact Registry, Cloud Build
+  and GKE itself. Vertex AI was not part of it.
 - **The model's answers.** Every test uses the offline fake LLM or an injected function. Answer quality is the
   subject of the benchmark evaluations of Milestones 3 and 4 (`benchmark/evaluation/`), which were not run
   again.
-- **GKE.** The manifests are verified on a local cluster. Autopilot's scheduling, Workload Identity, the
-  downloads from the bucket and the cloud load balancer are untested until a cluster exists.
+- **GKE, beyond one deployment.** Autopilot's scheduling, Workload Identity, the downloads from the bucket and
+  the cloud load balancer were seen to work once, on 2026-12-12, by hand. No automated test runs against the
+  cluster; a second deployment over the first (`rollout`), the model switch and the tear-down are untested
+  there.
