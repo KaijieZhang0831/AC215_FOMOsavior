@@ -1,0 +1,336 @@
+# Continuous deployment to the GKE cluster fomo (project ac215-508704, us-east1). Real output of
+# 2026-12-12, times in UTC. The cluster answers with the offline fake LLM: no model was called.
+#
+# The second automatic rollout: the push of commit bf2cd05 at 10:02:37 (the fix for what the first one
+# showed: the sign-in file made the runner's checkout look changed), tests run 116, deploy run 7.
+
+## workflow tests, run 116: every job and step
+
+run 48960964142 #116 attempt 1 | workflow: tests | event: push | branch: main | commit: bf2cd0534676d56cbc39882e9bf854ab97b9a722 | status: completed | conclusion: success | created: 2026-12-12T10:02:41Z | started: 2026-12-12T10:02:41Z | updated: 2026-12-12T10:08:49Z
+job 150589816289 | frontend | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:03:05Z | 22 s | runner: ['ubuntu-latest']
+    step  1: success      0 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      2 s  Run actions/setup-node@v4
+    step  4: success      9 s  Run npm ci
+    step  5: success      1 s  Lint (ESLint)
+    step  6: success      3 s  Unit and integration tests (Vitest)
+    step  7: success      1 s  Build
+    step 13: success      0 s  Post Run actions/setup-node@v4
+    step 14: success      1 s  Post Run actions/checkout@v4
+    step 15: success      0 s  Complete job
+job 150589816517 | test (rag) | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:02:58Z | 15 s | runner: ['ubuntu-latest']
+    step  1: success      1 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      2 s  Run astral-sh/setup-uv@v6
+    step  4: success      7 s  Run tests with coverage (fails under 70%, the Milestone 5 requirement)
+    step  5: success      0 s  Coverage summary
+    step  6: success      0 s  Upload coverage report
+    step 11: success      1 s  Post Run astral-sh/setup-uv@v6
+    step 12: success      0 s  Post Run actions/checkout@v4
+    step 13: success      0 s  Complete job
+job 150589816525 | e2e | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:04:38Z | 115 s | runner: ['ubuntu-latest']
+    step  1: success      3 s  Set up job
+    step  2: success      6 s  Run actions/checkout@v4
+    step  3: success     46 s  Start the demo stack (no credentials)
+    step  4: success      7 s  Run actions/setup-node@v4
+    step  5: success     41 s  Install Playwright
+    step  6: success      3 s  System tests (Playwright, browser -> frontend -> agent-api)
+    step  7: skipped      0 s  Upload Playwright report
+    step  8: success      5 s  Service logs and shutdown
+    step 15: success      0 s  Post Run actions/setup-node@v4
+    step 16: success      0 s  Post Run actions/checkout@v4
+    step 17: success      0 s  Complete job
+job 150589816530 | lint | completed | success | started 2026-12-12T10:02:44Z | completed 2026-12-12T10:02:54Z | 10 s | runner: ['ubuntu-latest']
+    step  1: success      2 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      3 s  Run astral-sh/setup-uv@v6
+    step  4: success      0 s  Lint Python (ruff, rules in ruff.toml)
+    step  7: success      0 s  Post Run astral-sh/setup-uv@v6
+    step  8: success      1 s  Post Run actions/checkout@v4
+    step  9: success      0 s  Complete job
+job 150589816550 | infra | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:03:35Z | 52 s | runner: ['ubuntu-latest']
+    step  1: success      1 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      2 s  Run astral-sh/setup-uv@v6
+    step  4: success      0 s  Shell syntax of every script
+    step  5: success     46 s  Infrastructure tests with coverage (fails under 70%)
+    step  9: success      0 s  Post Run astral-sh/setup-uv@v6
+    step 10: success      0 s  Post Run actions/checkout@v4
+    step 11: success      0 s  Complete job
+job 150589816559 | compose | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:04:32Z | 109 s | runner: ['ubuntu-latest']
+    step  1: success      0 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      0 s  Validate the stack definition (no credentials needed)
+    step  4: success    103 s  Build the images
+    step  8: success      1 s  Post Run actions/checkout@v4
+    step  9: success      0 s  Complete job
+job 150589816579 | e2e-retrieval | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:04:13Z | 90 s | runner: ['ubuntu-latest']
+    step  1: success      3 s  Set up job
+    step  2: success      4 s  Run actions/checkout@v4
+    step  3: success     81 s  End-to-end, frontend -> agent-api -> rag-api (fake LLM, sample index, no credentials)
+    step  4: skipped      0 s  Container logs
+    step  8: success      0 s  Post Run actions/checkout@v4
+    step  9: success      0 s  Complete job
+job 150589816590 | test (training) | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:05:15Z | 152 s | runner: ['ubuntu-latest']
+    step  1: success      1 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      4 s  Run astral-sh/setup-uv@v6
+    step  4: success    141 s  Run tests with coverage (fails under 70%, the Milestone 5 requirement)
+    step  5: success      0 s  Coverage summary
+    step  6: success      1 s  Upload coverage report
+    step 11: success      0 s  Post Run astral-sh/setup-uv@v6
+    step 12: success      0 s  Post Run actions/checkout@v4
+    step 13: success      0 s  Complete job
+job 150589816617 | kubernetes | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:08:49Z | 366 s | runner: ['ubuntu-latest']
+    step  1: success      2 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      1 s  Run helm/kind-action@v1
+    step  4: success    181 s  Start the app on a kind cluster (k8s/overlays/local)
+    step  5: success     10 s  API and cluster checks (what answers, what is not reachable, network policies)
+    step  6: success      2 s  Run actions/setup-node@v4
+    step  7: success     72 s  Browser tests against the cluster (Playwright, the suite of the e2e job)
+    step  8: success     21 s  Scaling (frontend 1 -> 3 -> 1 replicas while requests keep running)
+    step  9: success     63 s  Failure drills (deleted pod, rollout under load, missing image, retrieval down)
+    step 10: success      7 s  Request limits (429 over the limit of POST /api/ask)
+    step 11: skipped      0 s  Upload Playwright report
+    step 12: success      1 s  Cluster state and logs
+    step 22: success      0 s  Post Run actions/setup-node@v4
+    step 23: success      0 s  Post Run helm/kind-action@v1
+    step 24: success      0 s  Post Run actions/checkout@v4
+    step 25: success      0 s  Complete job
+job 150589816618 | test (agent) | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:04:56Z | 133 s | runner: ['ubuntu-latest']
+    step  1: success      2 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      2 s  Run astral-sh/setup-uv@v6
+    step  4: success    122 s  Run tests with coverage (fails under 70%, the Milestone 5 requirement)
+    step  5: success      1 s  Coverage summary
+    step  6: success      1 s  Upload coverage report
+    step 11: success      0 s  Post Run astral-sh/setup-uv@v6
+    step 12: success      0 s  Post Run actions/checkout@v4
+    step 13: success      0 s  Complete job
+job 150589816625 | test (corpus) | completed | success | started 2026-12-12T10:02:43Z | completed 2026-12-12T10:03:08Z | 25 s | runner: ['ubuntu-latest']
+    step  1: success      1 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      2 s  Run astral-sh/setup-uv@v6
+    step  4: success     15 s  Run tests with coverage (fails under 70%, the Milestone 5 requirement)
+    step  5: success      0 s  Coverage summary
+    step  6: success      1 s  Upload coverage report
+    step 11: success      0 s  Post Run astral-sh/setup-uv@v6
+    step 12: success      1 s  Post Run actions/checkout@v4
+    step 13: success      0 s  Complete job
+
+## workflow deploy, run 7: every step
+
+run 48961519119 #7 attempt 1 | workflow: deploy | event: workflow_run | branch: main | commit: bf2cd0534676d56cbc39882e9bf854ab97b9a722 | status: completed | conclusion: success | created: 2026-12-12T10:08:51Z | started: 2026-12-12T10:08:51Z | updated: 2026-12-12T10:13:03Z
+job 150591595131 | rollout | completed | success | started 2026-12-12T10:08:54Z | completed 2026-12-12T10:13:02Z | 248 s | runner: ['ubuntu-latest']
+    step  1: success      1 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: skipped      0 s  Did the tests pass for this commit? (asked when the run was started by hand)
+    step  4: success      2 s  Is this still the newest commit of main?
+    step  5: success      0 s  Sign in to Google Cloud (Workload Identity Federation, no key)
+    step  6: success     46 s  Run google-github-actions/setup-gcloud@v2
+    step  7: success      2 s  Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+    step  8: success    188 s  Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+    step  9: success      2 s  What is running
+    step 17: success      0 s  Post Sign in to Google Cloud (Workload Identity Federation, no key)
+    step 18: success      1 s  Post Run actions/checkout@v4
+    step 19: success      0 s  Complete job
+
+## the deploy job's log
+
+Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261111.635
+Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Build Date: 2026-11-11T01:49:01Z
+Worker ID: {385b69f4-71fc-45e0-a57b-6f4d9d614796}
+Region: northcentralus
+Cloud: Azure
+##[endgroup]
+##[group]Operating System
+Ubuntu
+26.04.1
+LTS
+##[endgroup]
+##[group]Runner Image
+Image: ubuntu-26.04
+Version: 20261129.15.1
+Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Actions: read
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+   ...
+
+##[group]Run git fetch --quiet --depth 1 origin main
+git fetch --quiet --depth 1 origin main
+head="$(git rev-parse FETCH_HEAD)"
+if [ "$head" = "$COMMIT" ]; then
+  echo "rollout=true" >> "$GITHUB_OUTPUT"
+else
+  echo "rollout=false" >> "$GITHUB_OUTPUT"
+  echo "main is at \`${head::7}\`, this run is for \`${COMMIT::7}\`: nothing was rolled out." >> "$GITHUB_STEP_SUMMARY"
+fi
+shell: /usr/bin/bash -e {0}
+env:
+  COMMIT: bf2cd0534676d56cbc39882e9bf854ab97b9a722
+  FOMO_LLM: fake
+##[endgroup]
+##[group]Run google-github-actions/auth@v2
+with:
+  workload_identity_provider: projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github
+  service_account: fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+  create_credentials_file: true
+  export_environment_variables: true
+  universe: googleapis.com
+  cleanup_credentials: true
+  access_token_lifetime: 3600s
+  access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+  id_token_include_email: false
+env:
+  COMMIT: bf2cd0534676d56cbc39882e9bf854ab97b9a722
+  FOMO_LLM: fake
+##[endgroup]
+Created credentials file at "<checkout>/gha-creds-6328be11cee0f349.json"
+##[group]Run google-github-actions/setup-gcloud@v2
+with:
+  install_components: gke-gcloud-auth-plugin
+  version: latest
+  skip_install: false
+  skip_tool_cache: false
+env:
+  COMMIT: bf2cd0534676d56cbc39882e9bf854ab97b9a722
+  FOMO_LLM: fake
+  CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: <checkout>/gha-creds-6328be11cee0f349.json
+  GOOGLE_APPLICATION_CREDENTIALS: <checkout>/gha-creds-6328be11cee0f349.json
+  GOOGLE_GHA_CREDS_PATH: <checkout>/gha-creds-6328be11cee0f349.json
+  CLOUDSDK_CORE_PROJECT: ac215-508704
+  CLOUDSDK_PROJECT: ac215-508704
+  GCLOUD_PROJECT: ac215-508704
+  GCP_PROJECT: ac215-508704
+  GOOGLE_CLOUD_PROJECT: ac215-508704
+##[endgroup]
+[command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C <runner temp> -f <runner temp>
+Successfully authenticated
+##[group]Run project="$(sed -n 's/^  gcp:project: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+project="$(sed -n 's/^  gcp:project: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+region="$(sed -n 's/^  gcp:region: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+test -n "$project" && test -n "$region"
+gcloud config set project "$project"
+gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
+shell: /usr/bin/bash -e {0}
+env:
+  COMMIT: bf2cd0534676d56cbc39882e9bf854ab97b9a722
+  FOMO_LLM: fake
+  CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: <checkout>/gha-creds-6328be11cee0f349.json
+  GOOGLE_APPLICATION_CREDENTIALS: <checkout>/gha-creds-6328be11cee0f349.json
+  GOOGLE_GHA_CREDS_PATH: <checkout>/gha-creds-6328be11cee0f349.json
+  CLOUDSDK_CORE_PROJECT: ac215-508704
+  CLOUDSDK_PROJECT: ac215-508704
+  GCLOUD_PROJECT: ac215-508704
+  GCP_PROJECT: ac215-508704
+  GOOGLE_CLOUD_PROJECT: ac215-508704
+  CLOUDSDK_METRICS_ENVIRONMENT: github-actions-setup-gcloud
+  CLOUDSDK_METRICS_ENVIRONMENT_VERSION: 2.2.1
+##[endgroup]
+WARNING: Property [project] is overridden by environment setting [CLOUDSDK_CORE_PROJECT=ac215-508704]
+Updated property [core/project].
+Adding credentials for: us-east1-docker.pkg.dev
+Docker configuration file updated.
+##[group]Run bash scripts/deploy_gke.sh rollout
+bash scripts/deploy_gke.sh rollout
+shell: /usr/bin/bash -e {0}
+env: (as in the step before)
+##[endgroup]
+== tools
+ok    gcloud
+ok    kubectl
+ok    git
+ok    curl
+ok    gke-gcloud-auth-plugin
+ok    docker (BUILD=docker)
+== this checkout
+ok    images will be tagged bf2cd05
+ok    k8s/overlays/gke names the same project as infra/Pulumi.gke.yaml
+== account
+ok    gcloud is logged in
+== images and data the pods need
+ok    image repository us-east1-docker.pkg.dev/ac215-508704/fomo
+ok    data version fa1124059b1db141 is published: fomo.duckdb and docs.jsonl.gz under gs://fomosavior-dvc-508704/serving/fa1124059b1db141
+ok    vector index vector_db_20261121T201024Z.tar.gz: 139307 chunks, 715906405 bytes, as its manifest says
+
+check: nothing stands in the way. Nothing was created or changed.
+2026-12-12 10:09:56 building us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bf2cd05 (docker)
+   ... (296 lines of docker's own build and push output are left out) ...
+bf2cd05: digest: sha256:598a4aa0328c3121cf703d2c77e2cdddfd90ef8cd5073997e81037b7d6a814c0 size: 856
+2026-12-12 10:10:19 building us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bf2cd05 (docker)
+   ... (308 lines of docker's own build and push output are left out) ...
+bf2cd05: digest: sha256:c18479003a85f1173ae9a730e1e1135ef725df80429ce9c557976784cbb09003 size: 856
+2026-12-12 10:10:59 building us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05 (docker)
+   ... (211 lines of docker's own build and push output are left out) ...
+bf2cd05: digest: sha256:aa3b264ac952da6968ce077885e2948501ff64c8f7c912dc0a56150156f1754f size: 856
+namespace/fomo configured
+2026-12-12 10:11:27 which model answers: FOMO_LLM=fake (the cluster's setting, left as it is)
+2026-12-12 10:11:27 applying k8s/overlays/gke with images bf2cd05
+namespace/fomo configured
+serviceaccount/agent-api unchanged
+serviceaccount/frontend unchanged
+serviceaccount/rag-api unchanged
+configmap/agent-api-8hgh787594 unchanged
+configmap/frontend-nginx-ccd62c5ftb unchanged
+configmap/rag-api-mdd7t6hcgc unchanged
+service/agent-api unchanged
+service/frontend unchanged
+service/rag-api unchanged
+deployment.apps/agent-api configured
+deployment.apps/frontend configured
+deployment.apps/rag-api configured
+networkpolicy.networking.k8s.io/agent-api-from-frontend unchanged
+networkpolicy.networking.k8s.io/rag-api-from-agent unchanged
+Waiting for deployment "frontend" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "frontend" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "frontend" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "frontend" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "frontend" rollout to finish: 1 old replicas are pending termination...
+deployment "frontend" successfully rolled out
+Waiting for deployment "rag-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "rag-api" rollout to finish: 1 old replicas are pending termination...
+deployment "rag-api" successfully rolled out
+Waiting for deployment "agent-api" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "agent-api" rollout to finish: 1 old replicas are pending termination...
+deployment "agent-api" successfully rolled out
+2026-12-12 10:12:51 waiting for the load balancer's address
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=fake)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  agent-api reaches rag-api through its Service
+PASS  one question goes through the whole app and is answered by the fake LLM (no model call)
+PASS  its retrieval went through rag-api: chunks in the trace, no retrieval error
+
+app: http://35.237.93.38     status: http://35.237.93.38/api/health
+
+deployment: all checks passed
+##[group]Run {
+{
+  echo "### Deployment of \`${COMMIT::7}\`"
+  echo '```'
+  bash scripts/deploy_gke.sh status || echo "(the cluster's state could not be read)"
+  echo '```'
+} >> "$GITHUB_STEP_SUMMARY"
+shell: /usr/bin/bash -e {0}
+env: (as in the step before)
+##[endgroup]
+   ...
+
+Removed exported credentials at "<checkout>/gha-creds-6328be11cee0f349.json".
+##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, google-github-actions/auth@v2, google-github-actions/setup-gcloud@v2. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

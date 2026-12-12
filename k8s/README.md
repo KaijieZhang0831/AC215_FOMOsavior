@@ -10,7 +10,9 @@ Commands, prerequisites, cost and clean-up for GKE: [`docs/deployment.md`](../do
 > `scripts/k8s_local.sh test`, the scaling demonstration, the failure drills and the browser tests of
 > `src/frontend/e2e`. **Applied to GKE on 2026-12-12** (Autopilot, Kubernetes 1.36.6, code of commit
 > `c1bb58f`): three Deployments ready with the real data and the whole vector index, the two network policies
-> enforced, scaling 2 -> 4 -> 2 with every request answered. It answers with the offline fake LLM. Outputs:
+> enforced, scaling 2 -> 4 -> 2 with every request answered. Since the same day a push to `main` rolls these
+> manifests out by itself, with the images of that commit (seen twice; every request from outside was
+> answered during the rolling updates). It answers with the offline fake LLM. Outputs:
 > [`docs/ms5_evidence/`](../docs/ms5_evidence/).
 
 ## What runs
@@ -150,7 +152,11 @@ The load never goes to `/api/ask`, so it makes no model call even when a real mo
   is no stop after a refused model call in the serving path yet: a refusal is not retried within a question,
   but the next question tries again (owner: agent; see `docs/deployment.md`, "Open safety items"). That stop
   is a condition for switching the real model on, not something to add afterwards.
-- **Scaling is manual.** There is no HorizontalPodAutoscaler.
+- **Scaling is manual.** There is no HorizontalPodAutoscaler. A rollout (by hand or by the deploy workflow)
+  applies the manifest again and so puts the frontend back to two replicas.
+- **Autopilot moves pods.** When it removes a node it no longer needs, the pods on it start again elsewhere
+  (seen twice on 2026-12-12 for a frontend pod, with the other one serving). `agent-api` and `rag-api` have
+  one pod each and no PodDisruptionBudget: moved, they are away for the minutes their data takes to load.
 - **`rag-api` has one replica**, each replica holds the whole index in memory (about 4 GiB on GKE), and it
   downloads the index again whenever its pod starts.
 - **The moment after a pod is ready.** A Service sends to a new pod a moment after the pod is reported ready

@@ -1,0 +1,269 @@
+# Continuous deployment to the GKE cluster fomo (project ac215-508704, us-east1). Real output of
+# 2026-12-12, times in UTC. The cluster answers with the offline fake LLM: no model was called.
+#
+# Two things the deploy workflow must refuse or check, tried for real after the first automatic rollout
+# (the cluster ran commit 54d2376 then).
+
+## 1. An old run does not take the cluster back. Run 4 of the deploy workflow belongs to commit 8449f0f, the head
+   of main before the push that had just been rolled out. It was run again at 09:50:51 (GitHub: Re-run all jobs).
+   Every step after the guard was skipped.
+
+run 48955203110 #4 attempt 2 | workflow: deploy | event: workflow_run | branch: main | commit: 8449f0f973d375456df11963dcdbe1c9cd50f682 | status: completed | conclusion: success | created: 2026-12-12T08:59:31Z | started: 2026-12-12T09:50:53Z | updated: 2026-12-12T09:51:04Z
+job 150586467724 | rollout | completed | success | started 2026-12-12T09:50:57Z | completed 2026-12-12T09:51:04Z | 7 s | runner: ['ubuntu-latest']
+    step  1: success      1 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: success      1 s  Is this still the newest commit of main?
+    step  4: skipped      0 s  Sign in to Google Cloud (Workload Identity Federation, no key)
+    step  5: skipped      0 s  Run google-github-actions/setup-gcloud@v2
+    step  6: skipped      0 s  Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+    step  7: skipped      0 s  Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+    step  8: skipped      0 s  What is running
+    step 16: success      0 s  Post Run actions/checkout@v4
+    step 17: success      0 s  Complete job
+
+##    the guard step in that job's log (after it, the job goes straight to its clean-up)
+
+##[group]Run git fetch --quiet --depth 1 origin main
+git fetch --quiet --depth 1 origin main
+head="$(git rev-parse FETCH_HEAD)"
+if [ "$head" = "$COMMIT" ]; then
+  echo "rollout=true" >> "$GITHUB_OUTPUT"
+else
+  echo "rollout=false" >> "$GITHUB_OUTPUT"
+  echo "main is at \`${head::7}\`, this run is for \`${COMMIT::7}\`: nothing was rolled out." >> "$GITHUB_STEP_SUMMARY"
+fi
+shell: /usr/bin/bash -e {0}
+env:
+  COMMIT: 8449f0f973d375456df11963dcdbe1c9cd50f682
+  FOMO_LLM: fake
+##[endgroup]
+Post job cleanup.
+
+##    the cluster afterwards: still the images of 54d2376
+
+$ kubectl get deployments -n fomo   (image, ready replicas), read 2026-12-12 09:51 UTC, after the re-run of run 4 ended at 09:51:04
+NAME        IMAGE                                                            READY   GENERATION
+agent-api   us-east1-docker.pkg.dev/ac215-508704/fomo/agent:54d2376          1       2
+frontend    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376   2       4
+rag-api     us-east1-docker.pkg.dev/ac215-508704/fomo/rag:54d2376            1       2
+
+$ gcloud artifacts docker images list ... --include-tags   (images tagged 8449f0f, the old run's commit), read 2026-12-12 10:04:38 UTC
+0   (no image was ever built for that commit: neither the re-run nor anything else rolled it out)
+
+## 2. Started by hand (workflow_dispatch on main, 09:52:02), run 6. The job first asked GitHub whether the tests had
+   passed for the head of main (they had: run 115), then rolled out. The images existed, so none was built,
+   and no object changed.
+
+run 48960009831 #6 attempt 1 | workflow: deploy | event: workflow_dispatch | branch: main | commit: 54d23768b406783ce37ab06894631bae8c69dae7 | status: completed | conclusion: success | created: 2026-12-12T09:52:02Z | started: 2026-12-12T09:52:02Z | updated: 2026-12-12T09:53:29Z
+job 150586789095 | rollout | completed | success | started 2026-12-12T09:52:06Z | completed 2026-12-12T09:53:29Z | 83 s | runner: ['ubuntu-latest']
+    step  1: success      3 s  Set up job
+    step  2: success      3 s  Run actions/checkout@v4
+    step  3: success      3 s  Did the tests pass for this commit? (asked when the run was started by hand)
+    step  4: success      1 s  Is this still the newest commit of main?
+    step  5: success      0 s  Sign in to Google Cloud (Workload Identity Federation, no key)
+    step  6: success     34 s  Run google-github-actions/setup-gcloud@v2
+    step  7: success      3 s  Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+    step  8: success     27 s  Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+    step  9: success      4 s  What is running
+    step 17: success      0 s  Post Sign in to Google Cloud (Workload Identity Federation, no key)
+    step 18: success      0 s  Post Run actions/checkout@v4
+    step 19: success      0 s  Complete job
+
+##    that job's log
+
+Current runner version: '2.338.2'
+##[group]Runner Image Provisioner
+Hosted Compute Agent
+Version: 20261111.635
+Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+Build Date: 2026-11-11T01:49:01Z
+Worker ID: {6d3d382b-52b7-4a02-9039-a6d63c0f1bce}
+Region: us-west-2
+Cloud: AWS
+##[endgroup]
+##[group]Operating System
+Ubuntu
+26.04.1
+LTS
+##[endgroup]
+##[group]Runner Image
+Image: ubuntu-26.04
+Version: 20261129.15.1
+Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261129.15/images/ubuntu/Ubuntu2604-Readme.md
+Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261129.15
+##[endgroup]
+##[group]GITHUB_TOKEN Permissions
+Actions: read
+Contents: read
+Metadata: read
+##[endgroup]
+Secret source: Actions
+   ...
+
+##[group]Run passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$COMMIT&branch=main&event=push&status=success&per_page=1" --jq .total_count)"
+passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$COMMIT&branch=main&event=push&status=success&per_page=1" --jq .total_count)"
+if [ "$passed" -ge 1 ]; then
+  echo "The tests passed for \`${COMMIT::7}\`." >> "$GITHUB_STEP_SUMMARY"
+else
+  echo "No passed run of the tests workflow for \`${COMMIT::7}\` (failed, still running, or never run): nothing was rolled out." | tee -a "$GITHUB_STEP_SUMMARY"
+  exit 1
+fi
+shell: /usr/bin/bash -e {0}
+env:
+  COMMIT: 54d23768b406783ce37ab06894631bae8c69dae7
+  FOMO_LLM: fake
+  GH_TOKEN: ***
+##[endgroup]
+##[group]Run git fetch --quiet --depth 1 origin main
+git fetch --quiet --depth 1 origin main
+head="$(git rev-parse FETCH_HEAD)"
+if [ "$head" = "$COMMIT" ]; then
+  echo "rollout=true" >> "$GITHUB_OUTPUT"
+else
+  echo "rollout=false" >> "$GITHUB_OUTPUT"
+  echo "main is at \`${head::7}\`, this run is for \`${COMMIT::7}\`: nothing was rolled out." >> "$GITHUB_STEP_SUMMARY"
+fi
+shell: /usr/bin/bash -e {0}
+env:
+  COMMIT: 54d23768b406783ce37ab06894631bae8c69dae7
+  FOMO_LLM: fake
+##[endgroup]
+##[group]Run google-github-actions/auth@v2
+with:
+  workload_identity_provider: projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github
+  service_account: fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+  create_credentials_file: true
+  export_environment_variables: true
+  universe: googleapis.com
+  cleanup_credentials: true
+  access_token_lifetime: 3600s
+  access_token_scopes: https://www.googleapis.com/auth/cloud-platform
+  id_token_include_email: false
+env:
+  COMMIT: 54d23768b406783ce37ab06894631bae8c69dae7
+  FOMO_LLM: fake
+##[endgroup]
+Created credentials file at "<checkout>/gha-creds-d3ddfc76f88f2908.json"
+##[group]Run google-github-actions/setup-gcloud@v2
+with:
+  install_components: gke-gcloud-auth-plugin
+  version: latest
+  skip_install: false
+  skip_tool_cache: false
+env:
+  COMMIT: 54d23768b406783ce37ab06894631bae8c69dae7
+  FOMO_LLM: fake
+  CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: <checkout>/gha-creds-d3ddfc76f88f2908.json
+  GOOGLE_APPLICATION_CREDENTIALS: <checkout>/gha-creds-d3ddfc76f88f2908.json
+  GOOGLE_GHA_CREDS_PATH: <checkout>/gha-creds-d3ddfc76f88f2908.json
+  CLOUDSDK_CORE_PROJECT: ac215-508704
+  CLOUDSDK_PROJECT: ac215-508704
+  GCLOUD_PROJECT: ac215-508704
+  GCP_PROJECT: ac215-508704
+  GOOGLE_CLOUD_PROJECT: ac215-508704
+##[endgroup]
+[command]/usr/bin/tar xz --warning=no-unknown-keyword --overwrite -C <runner temp> -f <runner temp>
+Successfully authenticated
+##[group]Run project="$(sed -n 's/^  gcp:project: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+project="$(sed -n 's/^  gcp:project: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+region="$(sed -n 's/^  gcp:region: *\([^ #]*\).*/\1/p' infra/Pulumi.gke.yaml)"
+test -n "$project" && test -n "$region"
+gcloud config set project "$project"
+gcloud auth configure-docker "$region-docker.pkg.dev" --quiet
+shell: /usr/bin/bash -e {0}
+env:
+  COMMIT: 54d23768b406783ce37ab06894631bae8c69dae7
+  FOMO_LLM: fake
+  CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: <checkout>/gha-creds-d3ddfc76f88f2908.json
+  GOOGLE_APPLICATION_CREDENTIALS: <checkout>/gha-creds-d3ddfc76f88f2908.json
+  GOOGLE_GHA_CREDS_PATH: <checkout>/gha-creds-d3ddfc76f88f2908.json
+  CLOUDSDK_CORE_PROJECT: ac215-508704
+  CLOUDSDK_PROJECT: ac215-508704
+  GCLOUD_PROJECT: ac215-508704
+  GCP_PROJECT: ac215-508704
+  GOOGLE_CLOUD_PROJECT: ac215-508704
+  CLOUDSDK_METRICS_ENVIRONMENT: github-actions-setup-gcloud
+  CLOUDSDK_METRICS_ENVIRONMENT_VERSION: 2.2.1
+##[endgroup]
+WARNING: Property [project] is overridden by environment setting [CLOUDSDK_CORE_PROJECT=ac215-508704]
+Updated property [core/project].
+Adding credentials for: us-east1-docker.pkg.dev
+Docker configuration file updated.
+##[group]Run bash scripts/deploy_gke.sh rollout
+bash scripts/deploy_gke.sh rollout
+shell: /usr/bin/bash -e {0}
+env: (as in the step before)
+##[endgroup]
+== tools
+ok    gcloud
+ok    kubectl
+ok    git
+ok    curl
+ok    gke-gcloud-auth-plugin
+ok    docker (BUILD=docker)
+== this checkout
+ok    images will be tagged 54d2376
+note  there are uncommitted changes: `deploy` refuses unless ALLOW_DIRTY=1, because the tag would not describe the images
+ok    k8s/overlays/gke names the same project as infra/Pulumi.gke.yaml
+== account
+ok    gcloud is logged in
+== images and data the pods need
+ok    image repository us-east1-docker.pkg.dev/ac215-508704/fomo
+ok    data version fa1124059b1db141 is published: fomo.duckdb and docs.jsonl.gz under gs://fomosavior-dvc-508704/serving/fa1124059b1db141
+ok    vector index vector_db_20261121T201024Z.tar.gz: 139307 chunks, 715906405 bytes, as its manifest says
+
+check: nothing stands in the way. Nothing was created or changed.
+2026-12-12 09:53:03 image agent:54d2376 is already in the repository: not built again
+2026-12-12 09:53:04 image rag:54d2376 is already in the repository: not built again
+2026-12-12 09:53:06 image frontend-k8s:54d2376 is already in the repository: not built again
+namespace/fomo configured
+2026-12-12 09:53:10 which model answers: FOMO_LLM=fake (the cluster's setting, left as it is)
+2026-12-12 09:53:10 applying k8s/overlays/gke with images 54d2376
+namespace/fomo configured
+serviceaccount/agent-api unchanged
+serviceaccount/frontend unchanged
+serviceaccount/rag-api unchanged
+configmap/agent-api-8hgh787594 unchanged
+configmap/frontend-nginx-ccd62c5ftb unchanged
+configmap/rag-api-mdd7t6hcgc unchanged
+service/agent-api unchanged
+service/frontend unchanged
+service/rag-api unchanged
+deployment.apps/agent-api unchanged
+deployment.apps/frontend unchanged
+deployment.apps/rag-api unchanged
+networkpolicy.networking.k8s.io/agent-api-from-frontend unchanged
+networkpolicy.networking.k8s.io/rag-api-from-agent unchanged
+deployment "frontend" successfully rolled out
+deployment "rag-api" successfully rolled out
+deployment "agent-api" successfully rolled out
+2026-12-12 09:53:15 waiting for the load balancer's address
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=fake)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  agent-api reaches rag-api through its Service
+PASS  one question goes through the whole app and is answered by the fake LLM (no model call)
+PASS  its retrieval went through rag-api: chunks in the trace, no retrieval error
+
+app: http://35.237.93.38     status: http://35.237.93.38/api/health
+
+deployment: all checks passed
+##[group]Run {
+{
+  echo "### Deployment of \`${COMMIT::7}\`"
+  echo '```'
+  bash scripts/deploy_gke.sh status || echo "(the cluster's state could not be read)"
+  echo '```'
+} >> "$GITHUB_STEP_SUMMARY"
+shell: /usr/bin/bash -e {0}
+env: (as in the step before)
+##[endgroup]
+   ...
+
+Removed exported credentials at "<checkout>/gha-creds-d3ddfc76f88f2908.json".
+##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, google-github-actions/auth@v2, google-github-actions/setup-gcloud@v2. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

@@ -3,7 +3,7 @@
 What is tested, how much of the code the tests run, and what they do not run. Measured on 2026-12-12 on a
 Windows laptop with Python 3.14: the four service suites (their code is still that of `c8ffac3`) and the
 frontend suite (Node 22) at commit `aa899f8`, which merges the latest change of the React page (`7119f73`)
-with the deployment work; the infrastructure suite at `dee35fa`, and that suite also in a Linux container
+with the deployment work; the infrastructure suite at `bf2cd05`, and that suite also in a Linux container
 with Python 3.12, as CI runs it. CI measures the same thing on every pull request and fails a suite under 70%
 ([`.github/workflows/test.yml`](../.github/workflows/test.yml)); its run 111, on GitHub's Linux runners with
 Python 3.14, reported the same counts and percentages for the four service suites and the frontend.
@@ -31,7 +31,7 @@ model, a cloud project or any other host.
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication | 74 | **96.18%** of 471 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
-| [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (57), `scripts/deploy_gke.sh` and the helpers it shares with the local script against stand-ins (91), the two workflows read as data (8) | 183 | **100%** of 87 (the Pulumi program) | 70% |
+| [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (57), `scripts/deploy_gke.sh` and the helpers it shares with the local script against stand-ins (96), the two workflows read as data and the deploy workflow's two gates run as a runner runs them (17) | 197 | **100%** of 87 (the Pulumi program) | 70% |
 | [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 28 | not measured (the course's threshold is for the API and backend) | none |
 
 Beyond the suites, against running software:
@@ -50,6 +50,11 @@ Beyond the suites, against running software:
 | `scripts/deploy_gke.sh verify`, then by hand: the proxy's routes, one question, the request limit | the GKE cluster, through its load balancer, with the fake LLM | 9 of 9 again; every route answers as the proxy is written; 10 questions accepted in a minute and the 11th refused with 429 ([output](ms5_evidence/gke_verify.txt)) |
 | by hand: who reaches whom, which identity each pod has, what its accounts may do | the GKE cluster and the project's IAM | the two network policies hold; `agent-api` and `rag-api` have their own Google identities and no role on Vertex AI; no pod holds a key or a token ([output](ms5_evidence/gke_safety.txt)) |
 | `scripts/deploy_gke.sh scale-demo` | the GKE cluster | 753 of 753 requests answered during 2 -> 4 -> 2 ([output](ms5_evidence/gke_scale_demo.txt)) |
+| The deploy workflow, started by a push: `tests` run 115 then `deploy` run 5 (commit `54d2376`); `tests` run 116 then `deploy` run 7 (commit `bf2cd05`) | **GitHub Actions and the GKE cluster, for real** (2026-12-12) | both rolled out: sign-in without a key, three images built and pushed, rolling update, 11 of 11 checks, 4 min 7 s and 4 min 8 s ([first](ms5_evidence/cd_first_run.txt), [second](ms5_evidence/cd_second_run.txt)) |
+| by hand, after each of the two: the images of the Deployments and of the pods against the repository; the address; the model setting; the data; the project's resources before and after | the GKE cluster and the project | the pods run the digests the jobs pushed (3 of 3, twice); the address and `FOMO_LLM=fake` unchanged; 139,307 of 139,307 chunks; nothing in the project changed but the images added ([output](ms5_evidence/cd_cluster.txt), [project](ms5_evidence/cd_exposure.txt)) |
+| a laptop outside the cluster asking `/healthz` and `/api/health` about every 1.4 s during both automatic rollouts | the load balancer's address | 355 of 355 and 469 of 469 answered with 200; 58 and 59 of them during the rolling updates themselves ([output](ms5_evidence/cd_cluster.txt)) |
+| The guards of the deploy workflow: run 4 (an older commit of `main`) run again; run 6 started by hand | GitHub Actions and the cluster | the old run rolled out nothing (every step after the guard skipped, 7 s); the run by hand found the passed `tests` run, built nothing and changed nothing, 11 of 11 checks ([output](ms5_evidence/cd_guards.txt)) |
+| by hand, on the version the workflow rolled out: the proxy's routes, the request limit, what answers from outside | the load balancer and the nodes' addresses | routes as written; 10 questions accepted in a minute and the 11th refused with 429; only port 80 of the load balancer answers ([output](ms5_evidence/cd_exposure.txt)) |
 
 The five outputs from the local cluster were recorded at commit `bdde33f`, before the page's latest change
 and before the scripts learned to wait for the Services (below). The same five checks passed again with the
@@ -90,6 +95,24 @@ one test now runs the helper with the real curl. Each of the two faults was invi
 systems, which is the reason the job runs on GitHub and not only on a laptop. Run 112, on the fixed scripts
 (commit `a702b42`), passed all eleven jobs; in `kubernetes`: 28 of 28 checks, 6 browser tests, 2,996 of 2,996
 requests answered during scaling, the failure drills 10 of 10 and the request limits 6 of 6.
+
+**And what continuous deployment found.** Reading the workflow against what it promises, before it was
+switched on, showed two gaps that no test had. Started by hand, the job rolled out the head of `main`
+whatever its tests had said, because only the automatic way in had a `tests` run in front of it; it now asks
+GitHub for a passed run of that commit first (`eff014f`). And the checks a rollout ends with never looked at
+the second hop of a question, from `agent-api` to `rag-api`: with that hop cut, every pod is ready, `rag-api`
+reports its whole index from inside its own pod, and the one fake-LLM question is still answered, because
+retrieval falls back to keyword search. `verify` now checks the hop and reads the question's trace
+(`54d2376`). Both were checked by taking the fix out again: 11 of 11 such changes made a test fail.
+
+Then the first automatic rollout (run 5) worked, and its log had one line that should not have been there:
+"there are uncommitted changes", on a fresh clone. The sign-in step puts a file into the checkout. The note
+was harmless there, and it pointed at a real fault: `deploy` refuses a checkout with uncommitted changes and
+`rollout` did not, although a tag that exists is never built again, so one image built from somebody's local
+changes would be what every later rollout of that commit runs. `rollout` now refuses too, no image is built
+for a tag that is not the commit checked out, and git ignores the sign-in file (`bf2cd05`; 6 of 6 changes
+that take a part of it out make a test fail); run 7 is that commit rolling itself out, without the line. As with run 111, the fault needed the real thing to show: no
+stand-in had a sign-in step that writes into the checkout.
 
 ## What the tests do not run
 
@@ -150,8 +173,8 @@ Not part of any coverage number, and with no test that runs it:
 | `scripts/deploy_cloudrun.sh`, `scripts/deploy_rag.sh`, `scripts/run_pipeline.sh`, `scripts/setup_monitoring.sh`, `scripts/bucket_sync.sh` | deployment, pipeline and data scripts of Milestones 2 to 4 that act on the cloud project | not run by any test; two tests read `setup_monitoring.sh` and `deploy_cloudrun.sh` as text. They were run by hand in their milestones |
 | `scripts/corpus_*.sh`, `scripts/snapshot.sh` | data collection helpers | not run by tests (one test checks how `run_all.sh` calls `snapshot.sh`) |
 | `scripts/k8s_local.sh`, `scripts/e2e_local.sh` | checks that need Docker | each is a CI job of its own; no unit test |
-| `scripts/deploy_gke.sh` | the GKE deployment | 91 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Run against the project for real on 2026-12-12: `check`, `plan`, `deploy`, `verify` and `scale-demo`, each once or twice ([evidence](ms5_evidence/)). Only ever run with stand-in tools: `rollout`, `llm`, `restart` and `destroy` |
-| `.github/workflows/deploy.yml` | continuous deployment | linted, and its rules are checked by 8 tests that read both workflows as data. On GitHub its one job has only been skipped (the switch is off), so no step of it has ever run |
+| `scripts/deploy_gke.sh` | the GKE deployment | 96 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Run against the project for real on 2026-12-12: `check`, `plan`, `deploy`, `verify` and `scale-demo` by hand, and `rollout` three times by the deploy workflow ([evidence](ms5_evidence/)). Only ever run with stand-in tools: `llm`, `restart`, `destroy`, and the undoing of a rollout that does not finish |
+| `.github/workflows/deploy.yml` | continuous deployment | linted; its rules are checked by 17 tests that read both workflows as data, and its two gates (is this the newest commit, did the tests pass) are run with bash against a throw-away repository and a stand-in for GitHub's CLI. On GitHub: two runs started by a push that rolled their commits out, one started by hand that found nothing to change, and one for an older commit that had to roll out nothing. Never seen there: a run refused because the tests had not passed, and a failing rollout |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
 | `src/frontend` | the React page | 28 Vitest tests and 6 browser tests; line coverage is not measured |
@@ -165,7 +188,7 @@ Not part of any coverage number, and with no test that runs it:
 - **The model's answers.** Every test uses the offline fake LLM or an injected function. Answer quality is the
   subject of the benchmark evaluations of Milestones 3 and 4 (`benchmark/evaluation/`), which were not run
   again.
-- **GKE, beyond one deployment.** Autopilot's scheduling, Workload Identity, the downloads from the bucket and
-  the cloud load balancer were seen to work once, on 2026-12-12, by hand. No automated test runs against the
-  cluster; a second deployment over the first (`rollout`), the model switch and the tear-down are untested
-  there.
+- **GKE, beyond one day.** Autopilot's scheduling, Workload Identity, the downloads from the bucket and
+  the cloud load balancer were seen to work on 2026-12-12: once by hand, then in three rollouts by the deploy
+  workflow, whose last step runs the same 11 checks against the cluster after every push. A rollout that
+  fails, the way back from it, the model switch and the tear-down are untested there.

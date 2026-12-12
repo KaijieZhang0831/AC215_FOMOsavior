@@ -11,13 +11,14 @@ the team's Google Cloud project `ac215-508704`. What the Kubernetes objects are 
 > |---|---|
 > | Manifests, scripts, Pulumi program, CI and CD workflows | written; on `main` |
 > | Local Kubernetes (kind) | **verified**: every check, scaling, failure drills, browser tests ([evidence](ms5_evidence/)) |
-> | CI on GitHub | **passes**: run 112 (commit `a702b42`), all eleven jobs, among them the app on a kind cluster inside the runner. Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
+> | CI on GitHub | **passes**: runs 112 to 116 (the last for commit `bf2cd05`), all eleven jobs each, among them the app on a kind cluster inside the runner. Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
 > | GKE | **deployed and verified on 2026-12-12** (code of commit `c1bb58f`): Autopilot cluster `fomo` in `us-east1`, Kubernetes 1.36.6, created by one run of `scripts/deploy_gke.sh deploy` in 12 minutes. Three Deployments ready, the real data and the whole vector index loaded, 9 of 9 checks, scaling 2 -> 4 -> 2 with 753 of 753 requests answered ([evidence](ms5_evidence/)) |
-> | Deploy workflow | written, checked with actionlint, **switched off** (repository variable not set): on GitHub its job is skipped after each `tests` run. What it needs exists since the deployment ([section 8](#8-ci-and-continuous-deployment)) |
+> | Continuous deployment | **on since 2026-12-12 09:38 UTC, and seen to work**: two pushes to `main` were rolled out to the cluster with no person in between (`deploy` runs 5 and 7: sign-in without a key, three images, rolling update, 11 of 11 checks, about ten minutes from push to verified app). The pods run the digests the jobs pushed, the address did not change, and every request from outside during the rollouts was answered ([section 8](#8-ci-and-continuous-deployment)) |
 > | A real model on Kubernetes | **never called.** The cluster answers with the offline fake LLM, and `agent-api`'s identity has no role on Vertex AI |
 >
-> Where this page says "on GKE", it was seen on that cluster on 2026-12-12 unless it says otherwise. Not run
-> against it yet: `rollout`, `llm`, `restart` and `destroy`. The cluster costs money while it exists
+> Where this page says "on GKE", it was seen on that cluster on 2026-12-12 unless it says otherwise. `rollout`
+> has run there through the deploy workflow only. Not run against it yet: `llm`, `restart`, `destroy`, and the
+> way back after a failed rollout. **Every push to `main` now changes the public app.** The cluster costs money while it exists
 > ([section 11](#11-cost)); its tear-down is planned for the evening of December 16.
 
 ## Contents
@@ -144,8 +145,8 @@ flowchart LR
 | `check` | no | 2026-12-12 against the project, last at 05:08 UTC: nothing stands in the way ([output](ms5_evidence/gke_check_readonly.txt)) |
 | `plan` | no (Pulumi holds a lock in its state bucket while it previews, once that bucket exists) | before a first deployment the preview runs against a throw-away state on your machine |
 | `deploy` | yes, after confirmation | the first one, on 2026-12-12, took 12 minutes: 5 for the infrastructure, 4 for the three images, 3 until every pod had its data ([output](ms5_evidence/gke_deploy.txt)) |
-| `rollout` | yes: images and Kubernetes objects only | what the deploy workflow runs; needs the cluster |
-| `verify`, `status`, `url` | no | `verify` asks one question only while the fake LLM answers |
+| `rollout` | yes: images and Kubernetes objects only | what the deploy workflow runs; needs the cluster. On 2026-12-12 the workflow ran it twice: about 3 minutes each, half of it building the images ([output](ms5_evidence/cd_first_run.txt)) |
+| `verify`, `status`, `url` | no | the checks a deployment ends with (11 while the fake LLM answers); `verify` asks one question only then, and none of a real model |
 | `llm`, `llm fake`, `llm vertex` | the model setting | [section 7](#7-which-model-answers) |
 | `scale N`, `scale-demo` | the frontend's replica count | [section 9](#9-scaling) |
 | `destroy` | yes, after confirmation | [section 12](#12-clean-up) |
@@ -162,7 +163,9 @@ Safety properties of the script, each with a test in
 - **Policy refusals end the run.** If Google answers any request with a suspension or a policy message
   (`CONSUMER_SUSPENDED`, "terms of use"), the script prints it and exits with status 3. It retries nothing
   and tries nothing else. Do not switch project, account, region or provider to get around such a reply.
-- **Uncommitted changes are refused**, because the image tag is the commit (`ALLOW_DIRTY=1` overrides).
+- **An image tag is the commit it was built from.** A tag that exists is never built again, so `deploy` and
+  `rollout` both refuse a checkout with uncommitted changes (`ALLOW_DIRTY=1` overrides), and no image is
+  built for a `TAG` that is not the commit checked out.
 - **gcloud never prompts** (`CLOUDSDK_CORE_DISABLE_PROMPTS=1`): it cannot offer to enable an API by itself.
 - **"Not there" is an answer; no answer is not.** Whether the cluster or the state bucket exists has three
   outcomes: yes, Google says no, and no answer at all (a login that ran out, no network). On the third the
@@ -173,7 +176,9 @@ Safety properties of the script, each with a test in
   inside; under one name, a commit deployed both ways would put that page on the cluster.
 
 Redeploying after a change is the same command. A rollback is `TAG=<earlier commit> scripts/deploy_gke.sh rollout`
-(the images of that commit are still in the repository), or `kubectl rollout undo deployment/<name> -n fomo`.
+(the images of that commit are still in the repository; if they are not, the command stops instead of building
+them from another commit), or `kubectl rollout undo deployment/<name> -n fomo`. With the deploy workflow on,
+the next push to `main` rolls out its own commit again: [section 8](#when-a-rollout-fails) has the order.
 
 ## 5. Infrastructure as code
 
@@ -286,8 +291,11 @@ flowchart LR
     end
     tests -->|"failed"| stop(["nothing is deployed"])
     tests -->|"passed, push to main"| gate{"GKE_DEPLOY_ENABLED<br/>is true?"}
-    gate -->|"no (today)"| skipped(["deploy job skipped"])
-    gate -->|"yes"| cd
+    hand["Run workflow, by hand<br/>(the head of main)"] --> gate
+    gate -->|"no"| skipped(["deploy job skipped"])
+    gate -->|"yes"| fresh{"tests passed for this commit,<br/>and it is still the newest of main?"}
+    fresh -->|"no"| kept(["nothing is rolled out"])
+    fresh -->|"yes"| cd
     subgraph cd["workflow: deploy (.github/workflows/deploy.yml)"]
         direction TB
         d1["sign in with GitHub's OIDC token<br/>(no key)"]
@@ -296,6 +304,7 @@ flowchart LR
         d1 --> d2 --> d3
     end
     d3 -->|"a rollout does not finish"| undo(["kubectl rollout undo, job fails"])
+    d3 -->|"a check fails"| red(["job fails, the new version<br/>keeps serving: a person decides"])
     d3 -->|"verified"| live(["new version serves"])
 ```
 
@@ -309,40 +318,109 @@ flowchart LR
 No job of either workflow can reach a model or a cloud project by accident: `tests` runs with
 `FOMO_LLM=fake` and a credentials path that does not exist, and has no credentials to begin with.
 
-**Switching the deploy workflow on** (it is off; merging it triggers nothing):
-
-1. `scripts/deploy_gke.sh deploy` once, by a person. It creates the cluster and, with it, the identity the
-   workflow signs in as.
-2. In the repository's settings, under Secrets and variables, Actions, Variables, add three variables (they
-   are identifiers, not secrets): `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT` with the
-   values `pulumi stack output workloadIdentityProvider` and `deployServiceAccount` print, and
-   `GKE_DEPLOY_ENABLED` = `true`.
-3. Optionally add required reviewers to the environment `gke` (Settings, Environments), so that a rollout
-   waits for a person.
-
-To switch it off again, set `GKE_DEPLOY_ENABLED` to anything else. Google accepts the workflow's token only
-from this repository and only for `refs/heads/main`; a pull request, a fork or another branch is refused
-before any role is looked at.
-
-**Where this stands since the deployment of 2026-12-12.** Step 1 is done. The two identifiers of step 2 exist
-(read back from Google, not only from the program):
+**The switch.** The deploy job runs only while the repository variable `GKE_DEPLOY_ENABLED` is `true`. It
+has been since 2026-12-12 09:38 UTC. Three variables, identifiers and not secrets (Settings, Secrets and
+variables, Actions, Variables; write access to the repository is enough to set them through GitHub's API):
 
 | Repository variable | Value |
 |---|---|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github` |
 | `GCP_DEPLOY_SERVICE_ACCOUNT` | `fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com` |
-| `GKE_DEPLOY_ENABLED` | not set: the workflow stays off until the team decides |
+| `GKE_DEPLOY_ENABLED` | `true` |
 
-The provider's condition is the repository and `refs/heads/main`, as declared; the deployer may write images,
-change workloads in the cluster and read the data bucket, and none of the four service accounts has a key.
-What is still unproven is the sign-in itself: no workflow run has used it, so the first run after the switch
-is the test, and it should be watched.
+The first two are what `pulumi stack output workloadIdentityProvider` and `deployServiceAccount` print; both
+were read back from Google before they were set. **To switch it off, set `GKE_DEPLOY_ENABLED` to `false`**:
+from then on every run is skipped and the cluster keeps what it runs. Do that before the showcase if anyone
+may push to `main` meanwhile, because a rollout replaces `agent-api`, which forgets the conversations in
+progress and starts its request counters again.
 
-Two things to know once it is on. A commit is rolled out only while it is still the newest of `main`: a
-`tests` run that finishes late, or is run again later, does not take the cluster back to its old commit.
-And after a `destroy` followed by a new `deploy`, `GCP_WORKLOAD_IDENTITY_PROVIDER` has a new value and must
-be set again: the pool is `fomo-github-<8 digits>` with new digits each time, because Google keeps a deleted
-pool's id for 30 days and refuses to create another pool with it meanwhile.
+**What a run does**, as run 5 did for commit `54d2376` in 4 minutes 7 seconds
+([`cd_first_run.txt`](ms5_evidence/cd_first_run.txt)):
+
+1. It checks out the commit of the `tests` run that passed, and goes on only if that commit is still the
+   newest of `main`. A `tests` run that finishes late, or is run again later, does not take the cluster back.
+2. It signs in to Google with the OIDC token GitHub gives this one job. No key is stored anywhere. Google
+   accepts the token only from this repository and only for `refs/heads/main`; a pull request, a fork or
+   another branch is refused before any role is looked at. The identity it gets, `fomo-gke-deployer`, may
+   push images, change Kubernetes objects and read the data bucket. It cannot create or delete a cluster,
+   change IAM, or call a model.
+3. It runs `scripts/deploy_gke.sh rollout`, the command a person would run: the read-only check, three images
+   built on the runner with docker and pushed with the commit as their tag (Cloud Build is not involved), the
+   manifests applied to the cluster and namespace that exist, a wait for the rolling update of every
+   Deployment, and the checks of `verify`. It never runs Pulumi and never touches the model setting.
+4. It writes what is running to the run's summary page.
+
+Started by hand (Actions, deploy, Run workflow), the same job rolls out the head of `main`, after it has
+asked GitHub whether the `tests` workflow passed for that commit. Without a passed run it stops before it
+signs in.
+
+**What was seen on 2026-12-12**, all of it with the fake LLM:
+
+| | Result |
+|---|---|
+| First automatic rollout: push of `54d2376` at 09:38:40 UTC, `tests` run 115 (11 of 11 jobs, 6 min 5 s), `deploy` run 5 | the sign-in worked at the first try; three images built and pushed in 97 s, the rolling update of the three Deployments in 79 s, 11 of 11 checks. 4 min 7 s for the job, 10 min 21 s from the push to the verified app ([`cd_first_run.txt`](ms5_evidence/cd_first_run.txt)) |
+| Second: push of `bf2cd05` at 10:02:37, `tests` run 116, `deploy` run 7 | the same in 4 min 8 s ([`cd_second_run.txt`](ms5_evidence/cd_second_run.txt)) |
+| Do the pods run what the job pushed? | yes, after both runs: for each of the three images, the digest docker printed in the job, the digest the repository holds for the tag, and the digest in the running pods are the same ([`cd_cluster.txt`](ms5_evidence/cd_cluster.txt)) |
+| Did the app stay reachable? | a laptop outside asked `/healthz` and `/api/health` about every 1.4 s: 355 of 355 and 469 of 469 answered with 200 around the two runs, 58 and 59 of them during the rolling updates themselves |
+| Did the address change? | no. The frontend Service was `unchanged` in every apply, and the address is the one of the first deployment |
+| The model setting, the data, the identities | `FOMO_LLM=fake` before and after; the new pods loaded the same data version and all 139,307 chunks; two listings of the project, before the switch and after the second rollout, differ in nothing but the images added to the repository ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) |
+| An old run cannot take the cluster back | run 4, which belongs to an older commit (`8449f0f`, the head of `main` before that push), was run again: the guard skipped every step after it, in 7 s, and no image exists for that commit ([`cd_guards.txt`](ms5_evidence/cd_guards.txt)) |
+| By hand | run 6: it asked for the tests' result and found run 115, built nothing because the images existed, changed no object, 11 of 11 checks, 83 s |
+
+The first run also showed a fault, and the second run is its fix. The sign-in step writes a file
+(`gha-creds-<random>.json`: where to get a token, not a key) into the checkout, so the script saw "uncommitted
+changes" on a fresh clone, and only noted them. `rollout` now refuses a checkout with uncommitted changes, as
+`deploy` always did, and git ignores that file ([`testing.md`](testing.md#results)).
+
+### When a rollout fails
+
+| Where the job stops | The cluster then | What to do |
+|---|---|---|
+| the guard, the sign-in, the check, a build or a push | unchanged: nothing was applied | read the job's log; fix and push, or run the job again |
+| `kubectl apply` refuses an object | the objects before it are applied, and their Deployments roll on by themselves; the pods of the old version serve until the new ones are ready | `scripts/deploy_gke.sh status`, then forward (a commit that fixes it) or back (below) |
+| a Deployment's rollout does not finish in time | the script undoes that Deployment (`kubectl rollout undo`); the others stay on the new image, so the three can be on different commits | the same; the job's log has the pods and their last lines |
+| a check of `verify` fails | the new version keeps serving. Nothing is undone, because a check can fail for a reason that is not the new version (its one question is refused with 429 when the request limit is used up) | read which check failed; forward or back |
+
+Back to the last good commit, by hand:
+
+```bash
+# 1. stop further automatic rollouts: set the repository variable GKE_DEPLOY_ENABLED to false
+# 2. the images of that commit are still in the repository, so this builds nothing and applies them
+git checkout <last good commit> && scripts/deploy_gke.sh rollout
+#    (from another checkout: TAG=<last good commit> scripts/deploy_gke.sh rollout applies that checkout's
+#     manifests with the earlier commit's images)
+# 3. fix main, set the variable back to true, push
+```
+
+`kubectl rollout undo deployment/<name> -n fomo` does it for one Deployment. This way back has run on the
+local cluster (`scripts/k8s_local.sh failures`) and against stand-ins, not on GKE.
+
+### Limits to know
+
+- **Every push to `main` is rolled out, a documentation commit too.** Three images are built for it and all
+  pods are replaced. Nothing looks at which files changed.
+- **No person in between, and the repository's plan offers none.** `main` is not a protected branch, and the
+  environment `gke` (GitHub created it at the first run) has no required reviewers: whoever can push to
+  `main` changes the public app about ten minutes later, provided the tests pass. The repository is private
+  on GitHub's free plan; asked for its rule sets, GitHub's API answered "Upgrade to GitHub Pro or make this
+  repository public to enable this feature". A pull request into `main` that is still open (number 29, the
+  first manifests, since replaced on `main`) would be rolled out the same way if somebody merged it.
+- **Actions minutes.** On that plan a private repository has a monthly allowance of minutes (2,000 when this
+  was written; to be checked on GitHub's pricing page, and only the account's owner sees what is left). A
+  push to `main` now uses about 30: 25 for the eleven test jobs, each rounded up to a whole minute, and 5 for
+  the rollout. When the allowance is used up, neither workflow starts.
+- **A rollout puts the frontend back to the two replicas of the manifest**, whatever `scale` had set.
+- **One rollout at a time; a newer one waits.** GitHub keeps one waiting run of the workflow: a third run that
+  arrives meanwhile replaces the one that waits. If that third run then rolls out nothing (an old `tests` run
+  started again, for example), the commit that waited is not rolled out until the next push or a run by hand.
+- **GitHub's list of deployments counts jobs, not rollouts.** The run for `8449f0f` that rolled out nothing
+  is in that list all the same. What runs is what `scripts/deploy_gke.sh status` shows.
+- **The three actions of the job target Node.js 20**, which GitHub now runs on Node.js 24 with a warning
+  (`actions/checkout@v4`, `google-github-actions/auth@v2` and `setup-gcloud@v2`). They work. Moving to
+  versions built for Node.js 24 has not been tried here.
+- **After a `destroy` and a new `deploy`, `GCP_WORKLOAD_IDENTITY_PROVIDER` has a new value** and must be set
+  again: the pool is `fomo-github-<8 digits>` with new digits each time, because Google keeps a deleted
+  pool's id for 30 days and refuses to create another pool with it meanwhile.
 
 ## 9. Scaling
 
@@ -405,9 +483,10 @@ GKE's load balancer. The levels are kept apart:
 |---|---|---|
 | Unit | functions and modules of each service | run; numbers in [`testing.md`](testing.md) |
 | Integration | services together through their HTTP APIs (docker compose, fake LLM) | run in CI (`e2e`, `e2e-retrieval`) |
-| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows, the deploy script against stand-ins | run: 183 tests |
+| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows (their two gates are also executed), the deploy script against stand-ins | run: 197 tests |
 | System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)), and in CI on every pull request and every push to `main` (job `kubernetes`) |
-| GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **run on 2026-12-12** ([evidence](ms5_evidence/)): `deploy`, `verify`, `scale-demo`, and by hand the network policies, the pods' identities, the proxy's routes and the request limit. Not run there: `rollout`, `llm`, `restart`, `destroy`, the failure drills, the browser tests |
+| GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **run on 2026-12-12** ([evidence](ms5_evidence/)): `deploy`, `verify`, `scale-demo`, and by hand the network policies, the pods' identities, the proxy's routes and the request limit. `rollout` ran there through the deploy workflow. Not run there: `llm`, `restart`, `destroy`, the failure drills, the browser tests |
+| Continuous deployment | the whole chain on GitHub and GKE: a push, the tests, the sign-in without a key, the images, the rolling update, the checks | **run on 2026-12-12** ([section 8](#8-ci-and-continuous-deployment)): two pushes rolled out with no person in between (runs 5 and 7), one run by hand (6), one old run that rolled out nothing (4, run again). Not run: a rollout that fails on GKE, and the way back there |
 | Real model | Gemini's answers, latency, refusals | **not run** on Kubernetes, by decision; one question by hand after the switch |
 | Benchmark and fine-tuning | scores, tuned model | **not run** in this milestone; the results of Milestones 3 and 4 stand |
 
@@ -431,6 +510,11 @@ What the first GKE deployment showed (2026-12-12), against what this page expect
 - **Not expected: a message in `rag-api`'s log.** The embedding library prints
   `pthread_setaffinity_np failed` for its threads on Autopilot, at start and at the first query. Retrieval
   works (the first query took 0.6 s). Setting the library's thread count would silence it (owner: retrieval).
+- **Seen later the same day: Autopilot moves pods.** Twice within an hour (09:19 and 09:31 UTC) it removed a
+  node it no longer needed, and the frontend pod on it was started again on another node; the other frontend
+  pod served meanwhile. `agent-api` and `rag-api` have one pod each: if their node is the one removed,
+  questions fail, or are answered without retrieval, for the minutes a new pod needs to load its data. That
+  has not happened so far. A PodDisruptionBudget for the two would prevent it and has not been added.
 
 ## 11. Cost
 
@@ -493,11 +577,14 @@ The local cluster: `scripts/k8s_local.sh down`.
 
 ## 13. The old Cloud Run services
 
-The three Cloud Run services of Milestones 3 and 4 are still there and still public (read on 2026-12-12
-03:01 UTC: `fomo-agent-api`, `fomo-frontend` and `fomo-rag-api` all allow `allUsers`; their revisions are
-those of November 21 and November 6). `fomo-agent-api` runs with `FOMO_LLM=vertex`, without the request
-limits that were merged on December 11. Whoever has the URL can make it call Gemini, whether or not we use
-it. They must not be the showcase address, and they are not redeployed by anything in this milestone.
+The three Cloud Run services of Milestones 3 and 4 are still there and still public (read again on 2026-12-12
+10:18 UTC, without sending them anything: `fomo-agent-api`, `fomo-frontend` and `fomo-rag-api` all allow
+`allUsers`; their revisions are those of November 21 and November 6;
+[`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)). `fomo-agent-api` runs with `FOMO_LLM=vertex` under an
+identity that has `roles/aiplatform.user`, without the request limits that were merged on December 11, on at
+most one instance that takes 20 requests at a time. Whoever has the URL can make it call Gemini, whether or
+not we use it. `fomo-rag-api` keeps one instance running all the time and answers retrieval requests from
+anyone. They must not be the showcase address, and they are not redeployed by anything in this milestone.
 
 Closing them is reversible and is the team's decision. Nothing below was run.
 
@@ -528,7 +615,26 @@ the Kubernetes layer; some are narrowed by it.
 | **Required before the real model is switched on** ([section 7](#7-which-model-answers), condition 2): no stop after a refused model call in the serving path. A 403 is not retried within one question (`RETRY_CODES` in [`llm.py`](../src/agent/agent/llm.py)), but the next question calls the model again; the circuit breaker ([`circuit.py`](../src/agent/agent/circuit.py)) wraps `agent evaluate` only | `src/agent/agent/workflow.py`, `api.py` | Nick | `scripts/deploy_gke.sh llm fake` stops all calls within seconds, but only when a person runs it; `llm vertex` names this condition before it asks for confirmation |
 | The request limits count questions per process and reset when the pod restarts; the daily cap therefore restarts with every rollout of `agent-api` | [`ratelimit.py`](../src/agent/agent/ratelimit.py) | Monica | one replica, and the limits are always on |
 | No sign-in. Anyone with the address can ask up to the limits | `src/agent/agent/api.py`, frontend | Nick, Ivy | only three API requests are reachable; a made-up `X-Forwarded-For` does not reset the per-client limit |
-| The vector index was built from scraped READMEs, release notes and HN stories and was never reviewed as a whole; the content filter works on retrieved passages at question time | `src/agent/agent/content_filter.py`, `src/rag` | Monica | none |
+| The vector index was built from scraped READMEs, release notes and HN stories and was never reviewed as a whole; the content filter works on retrieved passages at question time. **The page is public already.** With the fake LLM, a "What is ...?" question returns one retrieved passage to the visitor (about 400 characters, with its title and address); other questions return a table from the database and the passages' ids ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) | `src/agent/agent/content_filter.py`, `src/rag` | Monica | none beyond the request limits: at most 200 questions a day in all |
+| Every push to `main` is rolled out to the public app, with no review step in between ([section 8](#limits-to-know)) | `.github/workflows/deploy.yml`; the repository's settings | Zun; branch protection and reviewers: the repository's admin | the tests have to pass first; the workflow cannot change the model setting, IAM or the infrastructure; `GKE_DEPLOY_ENABLED=false` turns it off |
+| `fomo-web`, a firewall rule left from Milestone 2, allows ports 3000 and 8000 from anywhere to every VM of the network, the cluster's nodes included | the project's firewall | team | nothing listens on those ports on the nodes (a connection is refused; the pods' ports are not the nodes'), and only port 80 of the load balancer answers from outside ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) |
 | The OpenAI-compatible provider has no limit of its own beyond the request limits | `src/agent/agent/llm.py` | Nick | not selectable through the deploy script |
 | The old Cloud Run services | [section 13](#13-the-old-cloud-run-services) | team | none |
 | A kill switch, a persistent stop marker, API keys and a final payload check were written after Milestone 4 and never merged (they predate the December 4 changes to `main`) | not in this repository's history | Zun, Nick | the ConfigMap switch and the IAM setting above cover the "off" case only |
+
+**If the page has to be closed for a while** (before the showcase, or until the indexed content is reviewed),
+either of these is one command and one command back. Nothing below was run.
+
+```bash
+# first, so that a rollout does not undo it: set the repository variable GKE_DEPLOY_ENABLED to false
+
+# a. take the page offline and keep its address: with no frontend pod the load balancer has nobody to send to
+scripts/deploy_gke.sh scale 0          # back: scripts/deploy_gke.sh scale 2
+
+# b. or let only known networks in: GKE narrows the load balancer's firewall rule to these ranges
+kubectl patch service frontend -n fomo -p '{"spec":{"loadBalancerSourceRanges":["203.0.113.7/32"]}}'
+#    back: kubectl patch service frontend -n fomo --type json -p '[{"op":"remove","path":"/spec/loadBalancerSourceRanges"}]'
+```
+
+Visitors of a showcase come from networks nobody knows in advance, so (b) is for the days before it, not for
+the day itself.

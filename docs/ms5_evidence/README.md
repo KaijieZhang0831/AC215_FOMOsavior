@@ -1,7 +1,7 @@
 # Milestone 5 evidence
 
 Outputs of commands that were actually run, kept as text. Each file starts with what was run, at which commit
-and when. The `gke_*` files of the first table are from the real cluster of 2026-12-12
+and when. The `gke_*` and `cd_*` files of the first two tables are from the real cluster of 2026-12-12
 ([`../deployment.md`](../deployment.md)); screenshots of the console for the video belong next to them and are
 not taken yet.
 
@@ -21,6 +21,20 @@ load balancer; it is not announced as the showcase address (see the README's sta
 | [`gke_verify.txt`](gke_verify.txt) | `scripts/deploy_gke.sh verify`, then `curl` | 9 of 9 again; what the proxy forwards and refuses; one fake-LLM question with its data window and five retrieved chunks; the request limit through the load balancer (10 accepted, the 11th gets 429, a made-up `X-Forwarded-For` does not help) |
 | [`gke_scale_demo.txt`](gke_scale_demo.txt) | `scripts/deploy_gke.sh scale-demo` | **scaling on GKE**: frontend 2 -> 4 -> 2, the pods before, during and after, and 753 of 753 requests answered meanwhile |
 | [`gke_resources.txt`](gke_resources.txt) | two read-only listings of the project, before and after | everything the deployment added to the project, and what it left as it was: the Cloud Run services and the data in the bucket |
+
+## Continuous deployment (2026-12-12, GitHub Actions and the same cluster)
+
+Switched on at 09:38 UTC. These files are from the first two pushes that were rolled out with no person in
+between (commits `54d2376` and `bf2cd05`) and from what was tried around them. The fake LLM answered
+throughout. Job logs are shown without docker's own build output and without the runner's time stamps.
+
+| File | From | What it shows |
+|---|---|---|
+| [`cd_first_run.txt`](cd_first_run.txt) | GitHub's API: `tests` run 115, `deploy` run 5, the deploy job's log | **the first automatic rollout**: 11 of 11 test jobs, then the deploy job step by step: the guard, the sign-in with GitHub's OIDC token (no key), the check as the deploy identity, three images built and pushed with their digests, the apply (Services unchanged), the three rolling updates, 11 of 11 checks. 4 min 7 s |
+| [`cd_second_run.txt`](cd_second_run.txt) | the same for `tests` run 116 and `deploy` run 7 | the second one, for the commit that fixes what the first log showed (no "uncommitted changes" line any more). 4 min 8 s |
+| [`cd_cluster.txt`](cd_cluster.txt) | `kubectl`, `gcloud artifacts docker images describe`, a probe from outside | **does the cluster run what was pushed**: images by tag and by digest before, after run 5 and after run 7, each compared with the repository's digest; the rollout history; the unchanged address and model setting; the answers of `/healthz` and `/api/health` during both rollouts (355 of 355, 469 of 469); workloads, loaded data (139,307 chunks) and identities afterwards |
+| [`cd_guards.txt`](cd_guards.txt) | `deploy` run 4 run again, `deploy` run 6 started by hand | an old run rolls out nothing (every step after the guard skipped; no image exists for its commit); a run by hand asks for the tests' result first, then finds nothing to build and nothing to change |
+| [`cd_exposure.txt`](cd_exposure.txt) | connection attempts from outside, `gcloud compute firewall-rules list`, `curl`, two listings of the project, GitHub's API | what answers from the internet (port 80 of the load balancer only); the proxy's routes and the request limit on the rolled-out version; what a visitor gets back for a question (shape only); how the old Cloud Run services are exposed; what the two rollouts changed in the project (six images, nothing else); the repository's three variables and its environment |
 
 ## Before the deployment, and on a local cluster
 

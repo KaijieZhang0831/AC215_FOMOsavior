@@ -1,0 +1,606 @@
+# Continuous deployment to the GKE cluster fomo (project ac215-508704, us-east1). Real output of
+# 2026-12-12, times in UTC. The cluster answers with the offline fake LLM: no model was called.
+#
+# What the cluster ran before and after each automatic rollout, by tag and by digest, whether it stayed
+# reachable meanwhile, and its state after the second one.
+
+## before: the images of the first deployment by hand (commit c1bb58f)
+
+# The images the cluster runs, by tag and by digest. Read 2026-12-12 09:34:46 UTC
+
+$ k get deployments -o wide
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                                                           SELECTOR
+agent-api   1/1     1            1           59m   agent-api    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f          app=agent-api
+frontend    2/2     2            2           59m   frontend     us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f   app=frontend
+rag-api     1/1     1            1           59m   rag-api      us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f            app=rag-api
+
+$ kubectl get pods   (image, digest the kubelet pulled, restarts, start time)
+agent-api-84c8458766-vxjvl  Running  ready=true  restarts=0  started=2026-12-12T08:36:51Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f
+    us-east1-docker.pkg.dev/ac215-508704/fomo/agent@sha256:8d9f5d6e1c9736c813a6ad1d2b3d3621d7ad739041584cb7d6a9e898a5547c86
+frontend-7f68764c96-5g6q7  Running  ready=true  restarts=0  started=2026-12-12T08:36:51Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s@sha256:5ff4bb81e1771ea37ddfc4074c7093b75713db86038985fefdc2168174689dd4
+frontend-7f68764c96-b7nn7  Running  ready=true  restarts=0  started=2026-12-12T09:31:05Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s@sha256:5ff4bb81e1771ea37ddfc4074c7093b75713db86038985fefdc2168174689dd4
+rag-api-7b5c97bb4c-nks7f  Running  ready=true  restarts=0  started=2026-12-12T08:36:51Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f
+    us-east1-docker.pkg.dev/ac215-508704/fomo/rag@sha256:081de29615a5c30c8937c8b2e1393bfc2a6438eca61796c37eafe49b40f551fa
+
+$ k rollout history deployment/frontend
+deployment.apps/frontend
+REVISION  CHANGE-CAUSE
+1         <none>
+
+
+$ k rollout history deployment/rag-api
+deployment.apps/rag-api
+REVISION  CHANGE-CAUSE
+1         <none>
+
+
+$ k rollout history deployment/agent-api
+deployment.apps/agent-api
+REVISION  CHANGE-CAUSE
+1         <none>
+
+
+$ kubectl get replicasets   (one per rollout that is kept; the one with pods is what serves)
+NAME                   DESIRED   READY   REVISION   IMAGE                                                            CREATED
+agent-api-84c8458766   1         1       1          us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f          2026-12-12T08:35:31Z
+frontend-7f68764c96    2         2       1          us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f   2026-12-12T08:35:31Z
+rag-api-7b5c97bb4c     1         1       1          us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f            2026-12-12T08:35:32Z
+
+## tag against digest: the repository's digest for each tag the Deployments name, and the digest in the pods
+agent-api: agent:c1bb58f
+    repository: sha256:8d9f5d6e1c9736c813a6ad1d2b3d3621d7ad739041584cb7d6a9e898a5547c86
+    pod:        sha256:8d9f5d6e1c9736c813a6ad1d2b3d3621d7ad739041584cb7d6a9e898a5547c86   -> same
+rag-api: rag:c1bb58f
+    repository: sha256:081de29615a5c30c8937c8b2e1393bfc2a6438eca61796c37eafe49b40f551fa
+    pod:        sha256:081de29615a5c30c8937c8b2e1393bfc2a6438eca61796c37eafe49b40f551fa   -> same
+frontend: frontend-k8s:c1bb58f
+    repository: sha256:5ff4bb81e1771ea37ddfc4074c7093b75713db86038985fefdc2168174689dd4
+    pod:        sha256:5ff4bb81e1771ea37ddfc4074c7093b75713db86038985fefdc2168174689dd4   -> same
+digests compared: 3 the same, 0 different
+
+$ k get service frontend -o wide
+NAME       TYPE           CLUSTER-IP       EXTERNAL-IP    PORT(S)        AGE   SELECTOR
+frontend   LoadBalancer   34.118.239.135   35.237.93.38   80:31598/TCP   59m   app=frontend
+
+$ kubectl get configmap agent-llm -o jsonpath={.data}
+{"FOMO_LLM":"fake"}
+
+## after deploy run 5 (commit 54d2376)
+
+# The images the cluster runs, by tag and by digest. Read 2026-12-12 09:49:39 UTC
+
+$ k get deployments -o wide
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                                                           SELECTOR
+agent-api   1/1     1            1           74m   agent-api    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:54d2376          app=agent-api
+frontend    2/2     2            2           74m   frontend     us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376   app=frontend
+rag-api     1/1     1            1           74m   rag-api      us-east1-docker.pkg.dev/ac215-508704/fomo/rag:54d2376            app=rag-api
+
+$ kubectl get pods   (image, digest the kubelet pulled, restarts, start time)
+agent-api-7767454878-x45xj  Running  ready=true  restarts=0  started=2026-12-12T09:47:42Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:54d2376
+    us-east1-docker.pkg.dev/ac215-508704/fomo/agent@sha256:9048bb554ea7dd5433c761e43a28929f967d94bd4787e4122990e42d93ee43d1
+frontend-75985b59d4-48lw6  Running  ready=true  restarts=0  started=2026-12-12T09:47:42Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s@sha256:efb38bc42866518f3cc65d9fcbac7b7dc5fe1e09f7299ae086a150d57aebf128
+frontend-75985b59d4-gnhm9  Running  ready=true  restarts=0  started=2026-12-12T09:48:10Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s@sha256:efb38bc42866518f3cc65d9fcbac7b7dc5fe1e09f7299ae086a150d57aebf128
+rag-api-77857dc85f-zpqkq  Running  ready=true  restarts=0  started=2026-12-12T09:47:37Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/rag:54d2376
+    us-east1-docker.pkg.dev/ac215-508704/fomo/rag@sha256:86f79fb5d47b5822d6db4dadb1ab5c700f2628aab2f94dffb1d5953a1a0700e5
+
+$ k rollout history deployment/frontend
+deployment.apps/frontend
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+
+
+$ k rollout history deployment/rag-api
+deployment.apps/rag-api
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+
+
+$ k rollout history deployment/agent-api
+deployment.apps/agent-api
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+
+
+$ kubectl get replicasets   (one per rollout that is kept; the one with pods is what serves)
+NAME                   DESIRED   READY    REVISION   IMAGE                                                            CREATED
+agent-api-84c8458766   0         <none>   1          us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f          2026-12-12T08:35:31Z
+frontend-7f68764c96    0         <none>   1          us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f   2026-12-12T08:35:31Z
+rag-api-7b5c97bb4c     0         <none>   1          us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f            2026-12-12T08:35:32Z
+agent-api-7767454878   1         1        2          us-east1-docker.pkg.dev/ac215-508704/fomo/agent:54d2376          2026-12-12T09:47:32Z
+frontend-75985b59d4    2         2        2          us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376   2026-12-12T09:47:32Z
+rag-api-77857dc85f     1         1        2          us-east1-docker.pkg.dev/ac215-508704/fomo/rag:54d2376            2026-12-12T09:47:32Z
+
+## tag against digest: the repository's digest for each tag the Deployments name, and the digest in the pods
+agent-api: agent:54d2376
+    repository: sha256:9048bb554ea7dd5433c761e43a28929f967d94bd4787e4122990e42d93ee43d1
+    pod:        sha256:9048bb554ea7dd5433c761e43a28929f967d94bd4787e4122990e42d93ee43d1   -> same
+rag-api: rag:54d2376
+    repository: sha256:86f79fb5d47b5822d6db4dadb1ab5c700f2628aab2f94dffb1d5953a1a0700e5
+    pod:        sha256:86f79fb5d47b5822d6db4dadb1ab5c700f2628aab2f94dffb1d5953a1a0700e5   -> same
+frontend: frontend-k8s:54d2376
+    repository: sha256:efb38bc42866518f3cc65d9fcbac7b7dc5fe1e09f7299ae086a150d57aebf128
+    pod:        sha256:efb38bc42866518f3cc65d9fcbac7b7dc5fe1e09f7299ae086a150d57aebf128   -> same
+digests compared: 3 the same, 0 different
+
+$ k get service frontend -o wide
+NAME       TYPE           CLUSTER-IP       EXTERNAL-IP    PORT(S)        AGE   SELECTOR
+frontend   LoadBalancer   34.118.239.135   35.237.93.38   80:31598/TCP   74m   app=frontend
+
+$ kubectl get configmap agent-llm -o jsonpath={.data}
+{"FOMO_LLM":"fake"}
+
+## after deploy run 7 (commit bf2cd05)
+
+# The images the cluster runs, by tag and by digest. Read 2026-12-12 10:13:46 UTC
+
+$ k get deployments -o wide
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                                                           SELECTOR
+agent-api   1/1     1            1           98m   agent-api    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bf2cd05          app=agent-api
+frontend    2/2     2            2           98m   frontend     us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05   app=frontend
+rag-api     1/1     1            1           98m   rag-api      us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bf2cd05            app=rag-api
+
+$ kubectl get pods   (image, digest the kubelet pulled, restarts, start time)
+agent-api-cd6659f55-rl56p  Running  ready=true  restarts=0  started=2026-12-12T10:12:10Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bf2cd05
+    us-east1-docker.pkg.dev/ac215-508704/fomo/agent@sha256:598a4aa0328c3121cf703d2c77e2cdddfd90ef8cd5073997e81037b7d6a814c0
+frontend-894bbf699-ds9kg  Running  ready=true  restarts=0  started=2026-12-12T10:12:10Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s@sha256:aa3b264ac952da6968ce077885e2948501ff64c8f7c912dc0a56150156f1754f
+frontend-894bbf699-gbs58  Running  ready=true  restarts=0  started=2026-12-12T10:12:30Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05
+    us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s@sha256:aa3b264ac952da6968ce077885e2948501ff64c8f7c912dc0a56150156f1754f
+rag-api-f96545498-2lkk7  Running  ready=true  restarts=0  started=2026-12-12T10:11:36Z
+    us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bf2cd05
+    us-east1-docker.pkg.dev/ac215-508704/fomo/rag@sha256:c18479003a85f1173ae9a730e1e1135ef725df80429ce9c557976784cbb09003
+
+$ k rollout history deployment/frontend
+deployment.apps/frontend
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+3         <none>
+
+
+$ k rollout history deployment/rag-api
+deployment.apps/rag-api
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+3         <none>
+
+
+$ k rollout history deployment/agent-api
+deployment.apps/agent-api
+REVISION  CHANGE-CAUSE
+1         <none>
+2         <none>
+3         <none>
+
+
+$ kubectl get replicasets   (one per rollout that is kept; the one with pods is what serves)
+NAME                   DESIRED   READY    REVISION   IMAGE                                                            CREATED
+agent-api-84c8458766   0         <none>   1          us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f          2026-12-12T08:35:31Z
+frontend-7f68764c96    0         <none>   1          us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f   2026-12-12T08:35:31Z
+rag-api-7b5c97bb4c     0         <none>   1          us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f            2026-12-12T08:35:32Z
+agent-api-7767454878   0         <none>   2          us-east1-docker.pkg.dev/ac215-508704/fomo/agent:54d2376          2026-12-12T09:47:32Z
+frontend-75985b59d4    0         <none>   2          us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376   2026-12-12T09:47:32Z
+rag-api-77857dc85f     0         <none>   2          us-east1-docker.pkg.dev/ac215-508704/fomo/rag:54d2376            2026-12-12T09:47:32Z
+agent-api-cd6659f55    1         1        3          us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bf2cd05          2026-12-12T10:11:30Z
+frontend-894bbf699     2         2        3          us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05   2026-12-12T10:11:30Z
+rag-api-f96545498      1         1        3          us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bf2cd05            2026-12-12T10:11:30Z
+
+## tag against digest: the repository's digest for each tag the Deployments name, and the digest in the pods
+agent-api: agent:bf2cd05
+    repository: sha256:598a4aa0328c3121cf703d2c77e2cdddfd90ef8cd5073997e81037b7d6a814c0
+    pod:        sha256:598a4aa0328c3121cf703d2c77e2cdddfd90ef8cd5073997e81037b7d6a814c0   -> same
+rag-api: rag:bf2cd05
+    repository: sha256:c18479003a85f1173ae9a730e1e1135ef725df80429ce9c557976784cbb09003
+    pod:        sha256:c18479003a85f1173ae9a730e1e1135ef725df80429ce9c557976784cbb09003   -> same
+frontend: frontend-k8s:bf2cd05
+    repository: sha256:aa3b264ac952da6968ce077885e2948501ff64c8f7c912dc0a56150156f1754f
+    pod:        sha256:aa3b264ac952da6968ce077885e2948501ff64c8f7c912dc0a56150156f1754f   -> same
+digests compared: 3 the same, 0 different
+
+$ k get service frontend -o wide
+NAME       TYPE           CLUSTER-IP       EXTERNAL-IP    PORT(S)        AGE   SELECTOR
+frontend   LoadBalancer   34.118.239.135   35.237.93.38   80:31598/TCP   98m   app=frontend
+
+$ kubectl get configmap agent-llm -o jsonpath={.data}
+{"FOMO_LLM":"fake"}
+
+## reachable during the rollouts? A laptop outside the cluster asked two paths about once a second, through the load
+balancer. Neither path asks a model anything.
+
+rollout of run 5:
+samples: 355, one about every 1.4 s, from 09:41:38 to 09:49:39
+  GET /healthz     (nginx in a frontend pod):       355 x 200
+  GET /api/health  (frontend -> agent-api):         355 x 200
+during the rollout itself, 09:47:29 to 09:48:48 (manifests applied -> last Deployment rolled out): 58 samples
+  GET /healthz:    58 x 200
+  GET /api/health: 58 x 200
+
+rollout of run 7:
+samples: 469, one about every 1.4 s, from 10:02:44 to 10:13:32
+  GET /healthz     (nginx in a frontend pod):       469 x 200
+  GET /api/health  (frontend -> agent-api):         469 x 200
+during the rollout itself, 10:11:27 to 10:12:51 (manifests applied -> last Deployment rolled out): 59 samples
+  GET /healthz:    59 x 200
+  GET /api/health: 59 x 200
+
+## workloads after run 7
+
+# Workloads in namespace fomo of cluster fomo, read 2026-12-12 10:14:02 UTC
+
+$ k get deployments -o wide
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                                                           SELECTOR
+agent-api   1/1     1            1           98m   agent-api    us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bf2cd05          app=agent-api
+frontend    2/2     2            2           98m   frontend     us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05   app=frontend
+rag-api     1/1     1            1           98m   rag-api      us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bf2cd05            app=rag-api
+
+$ k get pods -o wide
+NAME                        READY   STATUS    RESTARTS   AGE     IP            NODE                                  NOMINATED NODE   READINESS GATES
+agent-api-cd6659f55-rl56p   1/1     Running   0          2m33s   10.95.0.3     gk3-fomo-nap-xtuhvp76-dc128885-6bm8   <none>           <none>
+frontend-894bbf699-ds9kg    1/1     Running   0          2m33s   10.95.0.2     gk3-fomo-nap-xtuhvp76-dc128885-6bm8   <none>           <none>
+frontend-894bbf699-gbs58    1/1     Running   0          93s     10.95.0.6     gk3-fomo-nap-xtuhvp76-dc128885-6bm8   <none>           <none>
+rag-api-f96545498-2lkk7     1/1     Running   0          2m33s   10.95.0.146   gk3-fomo-nap-xtuhvp76-0739872c-bbpc   <none>           <none>
+
+$ k get services -o wide
+NAME        TYPE           CLUSTER-IP       EXTERNAL-IP    PORT(S)        AGE   SELECTOR
+agent-api   ClusterIP      34.118.232.183   <none>         8000/TCP       98m   app=agent-api
+frontend    LoadBalancer   34.118.239.135   35.237.93.38   80:31598/TCP   98m   app=frontend
+rag-api     ClusterIP      34.118.231.235   <none>         8001/TCP       98m   app=rag-api
+
+$ k get networkpolicies
+NAME                      POD-SELECTOR    AGE
+agent-api-from-frontend   app=agent-api   98m
+rag-api-from-agent        app=rag-api     98m
+
+$ k get endpointslices
+NAME              ADDRESSTYPE   PORTS   ENDPOINTS             AGE
+agent-api-2sg2p   IPv4          8000    10.95.0.3             98m
+frontend-csqlk    IPv4          80      10.95.0.2,10.95.0.6   98m
+rag-api-sfq7l     IPv4          8001    10.95.0.146           98m
+
+$ k rollout status deployment/frontend --timeout 60s
+deployment "frontend" successfully rolled out
+
+$ k rollout status deployment/rag-api --timeout 60s
+deployment "rag-api" successfully rolled out
+
+$ k rollout status deployment/agent-api --timeout 60s
+deployment "agent-api" successfully rolled out
+
+$ kubectl get pods   (resource requests of each container)
+agent-api-cd6659f55-rl56p  cpu=1  memory=4Gi  ephemeral-storage=4Gi
+frontend-894bbf699-ds9kg  cpu=250m  memory=256Mi  ephemeral-storage=1Gi
+frontend-894bbf699-gbs58  cpu=250m  memory=256Mi  ephemeral-storage=1Gi
+rag-api-f96545498-2lkk7  cpu=1  memory=4Gi  ephemeral-storage=6Gi
+
+$ kubectl get events --sort-by=.lastTimestamp
+LAST SEEN   TYPE      REASON                 OBJECT                            MESSAGE
+54m         Normal    ScaleDown              pod/frontend-7f68764c96-hnwgb     deleting pod for node scale down
+54m         Normal    Scheduled              pod/frontend-7f68764c96-2j7pq     Successfully assigned fomo/frontend-7f68764c96-2j7pq to gk3-fomo-nap-xtuhvp76-0739872c-797h
+54m         Normal    Killing                pod/frontend-7f68764c96-hnwgb     Stopping container frontend
+54m         Normal    SuccessfulCreate       replicaset/frontend-7f68764c96    Created pod: frontend-7f68764c96-2j7pq
+54m         Normal    Pulling                pod/frontend-7f68764c96-2j7pq     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f"
+54m         Normal    Pulled                 pod/frontend-7f68764c96-2j7pq     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f" in 1.124s (1.124s including waiting). Image size: 21024999 bytes.
+54m         Normal    Created                pod/frontend-7f68764c96-2j7pq     Container created
+54m         Normal    Started                pod/frontend-7f68764c96-2j7pq     Container started
+54m         Warning   Unhealthy              pod/frontend-7f68764c96-2j7pq     Readiness probe failed: Get "http://10.95.0.132:80/healthz": dial tcp 10.95.0.132:80: connect: connection refused
+43m         Normal    Killing                pod/frontend-7f68764c96-2j7pq     Stopping container frontend
+43m         Normal    ScaleDown              pod/frontend-7f68764c96-2j7pq     deleting pod for node scale down
+43m         Normal    Pulling                pod/frontend-7f68764c96-b7nn7     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f"
+43m         Normal    Scheduled              pod/frontend-7f68764c96-b7nn7     Successfully assigned fomo/frontend-7f68764c96-b7nn7 to gk3-fomo-nap-xtuhvp76-005ce52d-zct6
+43m         Normal    SuccessfulCreate       replicaset/frontend-7f68764c96    Created pod: frontend-7f68764c96-b7nn7
+42m         Normal    Pulled                 pod/frontend-7f68764c96-b7nn7     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f" in 1.125s (1.125s including waiting). Image size: 21024999 bytes.
+42m         Normal    Created                pod/frontend-7f68764c96-b7nn7     Container created
+42m         Normal    Started                pod/frontend-7f68764c96-b7nn7     Container started
+26m         Normal    SuccessfulCreate       replicaset/agent-api-7767454878   Created pod: agent-api-7767454878-x45xj
+26m         Normal    SuccessfulCreate       replicaset/rag-api-77857dc85f     Created pod: rag-api-77857dc85f-zpqkq
+26m         Warning   FailedScheduling       pod/rag-api-77857dc85f-zpqkq      0/3 nodes are available: 1 Insufficient cpu, 1 node(s) were unschedulable, 2 Insufficient memory. no new claims to deallocate, preemption: 0/3 nodes are available: 1 Preemption is not helpful for scheduling, 2 No preemption victims found for incoming pod.
+26m         Warning   FailedScheduling       pod/agent-api-7767454878-x45xj    0/3 nodes are available: 1 Insufficient cpu, 1 node(s) were unschedulable, 2 Insufficient memory. no new claims to deallocate, preemption: 0/3 nodes are available: 1 Preemption is not helpful for scheduling, 2 No preemption victims found for incoming pod.
+26m         Warning   FailedScheduling       pod/frontend-75985b59d4-48lw6     0/3 nodes are available: 1 node(s) were unschedulable, 2 Insufficient memory. no new claims to deallocate, preemption: 0/3 nodes are available: 1 Preemption is not helpful for scheduling, 2 No preemption victims found for incoming pod.
+26m         Normal    ScalingReplicaSet      deployment/rag-api                Scaled up replica set rag-api-77857dc85f from 0 to 1
+26m         Normal    SuccessfulCreate       replicaset/frontend-75985b59d4    Created pod: frontend-75985b59d4-48lw6
+26m         Normal    ScalingReplicaSet      deployment/frontend               Scaled up replica set frontend-75985b59d4 from 0 to 1
+26m         Normal    ScalingReplicaSet      deployment/agent-api              Scaled up replica set agent-api-7767454878 from 0 to 1
+26m         Warning   FailedScheduling       pod/rag-api-77857dc85f-zpqkq      0/3 nodes are available: 1 Insufficient cpu, 1 Insufficient memory, 1 node(s) had untolerated taint(s), 1 node(s) were unschedulable. no new claims to deallocate, preemption: 0/3 nodes are available: 1 No preemption victims found for incoming pod, 2 Preemption is not helpful for scheduling.
+26m         Normal    Scheduled              pod/rag-api-77857dc85f-zpqkq      Successfully assigned fomo/rag-api-77857dc85f-zpqkq to gk3-fomo-nap-xtuhvp76-005ce52d-zct6
+26m         Warning   FailedScheduling       pod/agent-api-7767454878-x45xj    0/3 nodes are available: 1 node(s) were unschedulable, 2 Insufficient cpu, 2 Insufficient memory. no new claims to deallocate, preemption: 0/3 nodes are available: 1 Preemption is not helpful for scheduling, 2 No preemption victims found for incoming pod.
+26m         Warning   FailedScheduling       pod/frontend-75985b59d4-48lw6     0/3 nodes are available: 1 Insufficient cpu, 1 node(s) were unschedulable, 2 Insufficient memory. no new claims to deallocate, preemption: 0/3 nodes are available: 1 Preemption is not helpful for scheduling, 2 No preemption victims found for incoming pod.
+26m         Normal    Pulling                pod/rag-api-77857dc85f-zpqkq      Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/rag:54d2376"
+26m         Warning   FailedScheduling       pod/frontend-75985b59d4-48lw6     0/3 nodes are available: 1 Insufficient memory, 1 node(s) had untolerated taint(s), 1 node(s) were unschedulable. no new claims to deallocate, preemption: 0/3 nodes are available: 1 No preemption victims found for incoming pod, 2 Preemption is not helpful for scheduling.
+26m         Warning   FailedScheduling       pod/agent-api-7767454878-x45xj    0/3 nodes are available: 1 Insufficient cpu, 1 Insufficient memory, 1 node(s) had untolerated taint(s), 1 node(s) were unschedulable. no new claims to deallocate, preemption: 0/3 nodes are available: 1 No preemption victims found for incoming pod, 2 Preemption is not helpful for scheduling.
+26m         Normal    Scheduled              pod/frontend-75985b59d4-48lw6     Successfully assigned fomo/frontend-75985b59d4-48lw6 to gk3-fomo-nap-xtuhvp76-005ce52d-zct6
+26m         Normal    Scheduled              pod/agent-api-7767454878-x45xj    Successfully assigned fomo/agent-api-7767454878-x45xj to gk3-fomo-nap-xtuhvp76-005ce52d-zct6
+26m         Normal    Pulling                pod/frontend-75985b59d4-48lw6     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376"
+26m         Normal    Pulling                pod/agent-api-7767454878-x45xj    Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:54d2376"
+26m         Normal    Created                pod/rag-api-77857dc85f-zpqkq      Container created
+26m         Normal    Pulled                 pod/rag-api-77857dc85f-zpqkq      Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/rag:54d2376" in 19.465s (19.466s including waiting). Image size: 344200356 bytes.
+26m         Normal    Started                pod/rag-api-77857dc85f-zpqkq      Container started
+26m         Normal    Created                pod/frontend-75985b59d4-48lw6     Container created
+26m         Normal    Pulled                 pod/agent-api-7767454878-x45xj    Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:54d2376" in 20.169s (20.169s including waiting). Image size: 107467106 bytes.
+26m         Normal    Pulled                 pod/frontend-75985b59d4-48lw6     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376" in 5.434s (19.607s including waiting). Image size: 21024523 bytes.
+26m         Normal    Started                pod/frontend-75985b59d4-48lw6     Container started
+26m         Warning   Unhealthy              pod/frontend-75985b59d4-48lw6     Readiness probe failed: Get "http://10.95.1.137:80/healthz": dial tcp 10.95.1.137:80: connect: connection refused
+26m         Normal    Created                pod/agent-api-7767454878-x45xj    Container created
+26m         Normal    Started                pod/agent-api-7767454878-x45xj    Container started
+25m         Normal    ScalingReplicaSet      deployment/frontend               Scaled down replica set frontend-7f68764c96 from 2 to 1
+25m         Normal    ScalingReplicaSet      deployment/frontend               Scaled up replica set frontend-75985b59d4 from 1 to 2
+25m         Normal    Killing                pod/frontend-7f68764c96-b7nn7     Stopping container frontend
+25m         Normal    SuccessfulCreate       replicaset/frontend-75985b59d4    Created pod: frontend-75985b59d4-gnhm9
+25m         Normal    SuccessfulDelete       replicaset/frontend-7f68764c96    Deleted pod: frontend-7f68764c96-b7nn7
+25m         Warning   FailedScheduling       pod/frontend-75985b59d4-gnhm9     0/4 nodes are available: 1 node(s) had untolerated taint(s), 1 node(s) were unschedulable, 2 Insufficient memory. no new claims to deallocate, preemption: 0/4 nodes are available: 2 No preemption victims found for incoming pod, 2 Preemption is not helpful for scheduling.
+25m         Normal    Scheduled              pod/frontend-75985b59d4-gnhm9     Successfully assigned fomo/frontend-75985b59d4-gnhm9 to gk3-fomo-nap-xtuhvp76-0739872c-p7rf
+25m         Normal    TaintManagerEviction   pod/frontend-75985b59d4-gnhm9     Cancelling deletion of Pod fomo/frontend-75985b59d4-gnhm9
+25m         Normal    Pulling                pod/frontend-75985b59d4-gnhm9     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376"
+25m         Warning   Unhealthy              pod/agent-api-7767454878-x45xj    Startup probe failed: Traceback (most recent call last):...
+25m         Normal    Created                pod/frontend-75985b59d4-gnhm9     Container created
+25m         Normal    Pulled                 pod/frontend-75985b59d4-gnhm9     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376" in 1.781s (1.781s including waiting). Image size: 21024523 bytes.
+25m         Normal    ScalingReplicaSet      deployment/frontend               Scaled down replica set frontend-7f68764c96 from 1 to 0
+25m         Normal    Killing                pod/frontend-7f68764c96-5g6q7     Stopping container frontend
+25m         Warning   Unhealthy              pod/frontend-75985b59d4-gnhm9     Readiness probe failed: Get "http://10.95.0.130:80/healthz": dial tcp 10.95.0.130:80: connect: connection refused
+25m         Normal    Started                pod/frontend-75985b59d4-gnhm9     Container started
+25m         Normal    SuccessfulDelete       replicaset/frontend-7f68764c96    Deleted pod: frontend-7f68764c96-5g6q7
+25m         Normal    ScalingReplicaSet      deployment/agent-api              Scaled down replica set agent-api-84c8458766 from 1 to 0
+25m         Normal    SuccessfulDelete       replicaset/agent-api-84c8458766   Deleted pod: agent-api-84c8458766-vxjvl
+25m         Normal    Killing                pod/agent-api-84c8458766-vxjvl    Stopping container agent-api
+25m         Warning   Unhealthy              pod/rag-api-77857dc85f-zpqkq      Startup probe failed: Traceback (most recent call last):...
+25m         Warning   Unhealthy              pod/frontend-7f68764c96-b7nn7     Readiness probe failed: Get "http://10.95.1.132:80/healthz": dial tcp 10.95.1.132:80: connect: connection refused
+25m         Normal    ScalingReplicaSet      deployment/rag-api                Scaled down replica set rag-api-7b5c97bb4c from 1 to 0
+25m         Normal    SuccessfulDelete       replicaset/rag-api-7b5c97bb4c     Deleted pod: rag-api-7b5c97bb4c-nks7f
+25m         Normal    Killing                pod/rag-api-7b5c97bb4c-nks7f      Stopping container rag-api
+23m         Normal    ScaleDown              pod/frontend-75985b59d4-gnhm9     deleting pod for node scale down
+23m         Normal    Killing                pod/frontend-75985b59d4-gnhm9     Stopping container frontend
+23m         Normal    Pulling                pod/frontend-75985b59d4-4xwfl     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376"
+23m         Normal    Scheduled              pod/frontend-75985b59d4-4xwfl     Successfully assigned fomo/frontend-75985b59d4-4xwfl to gk3-fomo-nap-xtuhvp76-005ce52d-hxjl
+23m         Normal    SuccessfulCreate       replicaset/frontend-75985b59d4    Created pod: frontend-75985b59d4-4xwfl
+23m         Normal    Pulled                 pod/frontend-75985b59d4-4xwfl     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376" in 1.028s (1.028s including waiting). Image size: 21024523 bytes.
+23m         Warning   Unhealthy              pod/frontend-75985b59d4-4xwfl     Readiness probe failed: Get "http://10.95.0.23:80/healthz": dial tcp 10.95.0.23:80: connect: connection refused
+23m         Normal    Created                pod/frontend-75985b59d4-4xwfl     Container created
+23m         Normal    Started                pod/frontend-75985b59d4-4xwfl     Container started
+13m         Normal    Scheduled              pod/frontend-75985b59d4-z4rlm     Successfully assigned fomo/frontend-75985b59d4-z4rlm to gk3-fomo-nap-xtuhvp76-0739872c-bbpc
+13m         Normal    Killing                pod/frontend-75985b59d4-4xwfl     Stopping container frontend
+13m         Normal    SuccessfulCreate       replicaset/frontend-75985b59d4    Created pod: frontend-75985b59d4-z4rlm
+13m         Normal    ScaleDown              pod/frontend-75985b59d4-4xwfl     deleting pod for node scale down
+13m         Normal    Pulling                pod/frontend-75985b59d4-z4rlm     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376"
+13m         Normal    Created                pod/frontend-75985b59d4-z4rlm     Container created
+13m         Normal    Pulled                 pod/frontend-75985b59d4-z4rlm     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:54d2376" in 1.351s (1.351s including waiting). Image size: 21024523 bytes.
+13m         Warning   Unhealthy              pod/frontend-75985b59d4-z4rlm     Readiness probe failed: Get "http://10.95.0.132:80/healthz": dial tcp 10.95.0.132:80: connect: connection refused
+13m         Normal    Started                pod/frontend-75985b59d4-z4rlm     Container started
+2m36s       Warning   FailedScheduling       pod/agent-api-cd6659f55-rl56p     0/2 nodes are available: 1 Insufficient cpu, 2 Insufficient memory. no new claims to deallocate, preemption: 0/2 nodes are available: 2 No preemption victims found for incoming pod.
+2m36s       Warning   FailedScheduling       pod/rag-api-f96545498-2lkk7       0/2 nodes are available: 1 Insufficient cpu, 2 Insufficient memory. no new claims to deallocate, preemption: 0/2 nodes are available: 2 No preemption victims found for incoming pod.
+2m36s       Normal    ScalingReplicaSet      deployment/frontend               Scaled up replica set frontend-894bbf699 from 0 to 1
+2m36s       Normal    ScalingReplicaSet      deployment/agent-api              Scaled up replica set agent-api-cd6659f55 from 0 to 1
+2m36s       Normal    ScalingReplicaSet      deployment/rag-api                Scaled up replica set rag-api-f96545498 from 0 to 1
+2m36s       Normal    SuccessfulCreate       replicaset/agent-api-cd6659f55    Created pod: agent-api-cd6659f55-rl56p
+2m36s       Normal    SuccessfulCreate       replicaset/rag-api-f96545498      Created pod: rag-api-f96545498-2lkk7
+2m36s       Normal    SuccessfulCreate       replicaset/frontend-894bbf699     Created pod: frontend-894bbf699-ds9kg
+2m35s       Warning   FailedScheduling       pod/agent-api-cd6659f55-rl56p     0/2 nodes are available: 1 Insufficient memory, 1 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/2 nodes are available: 1 No preemption victims found for incoming pod, 1 Preemption is not helpful for scheduling.
+2m35s       Warning   FailedScheduling       pod/rag-api-f96545498-2lkk7       0/2 nodes are available: 1 Insufficient memory, 1 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/2 nodes are available: 1 No preemption victims found for incoming pod, 1 Preemption is not helpful for scheduling.
+2m35s       Warning   FailedScheduling       pod/frontend-894bbf699-ds9kg      0/2 nodes are available: 1 Insufficient memory, 1 node(s) had untolerated taint(s). no new claims to deallocate, preemption: 0/2 nodes are available: 1 No preemption victims found for incoming pod, 1 Preemption is not helpful for scheduling.
+2m30s       Normal    Scheduled              pod/rag-api-f96545498-2lkk7       Successfully assigned fomo/rag-api-f96545498-2lkk7 to gk3-fomo-nap-xtuhvp76-0739872c-bbpc
+2m30s       Warning   FailedScheduling       pod/frontend-894bbf699-ds9kg      0/2 nodes are available: 2 Insufficient memory. no new claims to deallocate, preemption: 0/2 nodes are available: 2 No preemption victims found for incoming pod.
+2m30s       Warning   FailedScheduling       pod/agent-api-cd6659f55-rl56p     0/2 nodes are available: 2 Insufficient memory. no new claims to deallocate, preemption: 0/2 nodes are available: 2 No preemption victims found for incoming pod.
+2m29s       Normal    Pulling                pod/rag-api-f96545498-2lkk7       Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bf2cd05"
+2m18s       Normal    Created                pod/rag-api-f96545498-2lkk7       Container created
+2m18s       Normal    Pulled                 pod/rag-api-f96545498-2lkk7       Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bf2cd05" in 10.7s (10.7s including waiting). Image size: 344201506 bytes.
+2m18s       Normal    Started                pod/rag-api-f96545498-2lkk7       Container started
+2m6s        Warning   FailedScheduling       pod/frontend-894bbf699-ds9kg      0/3 nodes are available: 1 node(s) had untolerated taint(s), 2 Insufficient memory. no new claims to deallocate, preemption: 0/3 nodes are available: 1 Preemption is not helpful for scheduling, 2 No preemption victims found for incoming pod.
+2m6s        Warning   FailedScheduling       pod/agent-api-cd6659f55-rl56p     0/3 nodes are available: 1 node(s) had untolerated taint(s), 2 Insufficient memory. no new claims to deallocate, preemption: 0/3 nodes are available: 1 Preemption is not helpful for scheduling, 2 No preemption victims found for incoming pod.
+116s        Normal    TaintManagerEviction   pod/frontend-894bbf699-ds9kg      Cancelling deletion of Pod fomo/frontend-894bbf699-ds9kg
+116s        Normal    Scheduled              pod/frontend-894bbf699-ds9kg      Successfully assigned fomo/frontend-894bbf699-ds9kg to gk3-fomo-nap-xtuhvp76-dc128885-6bm8
+116s        Normal    Scheduled              pod/agent-api-cd6659f55-rl56p     Successfully assigned fomo/agent-api-cd6659f55-rl56p to gk3-fomo-nap-xtuhvp76-dc128885-6bm8
+116s        Normal    TaintManagerEviction   pod/agent-api-cd6659f55-rl56p     Cancelling deletion of Pod fomo/agent-api-cd6659f55-rl56p
+106s        Normal    Pulling                pod/frontend-894bbf699-ds9kg      Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05"
+106s        Normal    Pulling                pod/agent-api-cd6659f55-rl56p     Pulling image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bf2cd05"
+102s        Normal    Created                pod/frontend-894bbf699-ds9kg      Container created
+102s        Warning   Unhealthy              pod/frontend-894bbf699-ds9kg      Readiness probe failed: Get "http://10.95.0.2:80/healthz": dial tcp 10.95.0.2:80: connect: connection refused
+102s        Normal    Pulled                 pod/frontend-894bbf699-ds9kg      Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05" in 3.709s (3.709s including waiting). Image size: 21024516 bytes.
+102s        Normal    Started                pod/frontend-894bbf699-ds9kg      Container started
+99s         Normal    Pulled                 pod/agent-api-cd6659f55-rl56p     Successfully pulled image "us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bf2cd05" in 6.451s (6.451s including waiting). Image size: 107468948 bytes.
+98s         Normal    Created                pod/agent-api-cd6659f55-rl56p     Container created
+98s         Normal    Started                pod/agent-api-cd6659f55-rl56p     Container started
+97s         Normal    UpdatedLoadBalancer    service/frontend                  Updated load balancer with new hosts
+96s         Normal    SuccessfulCreate       replicaset/frontend-894bbf699     Created pod: frontend-894bbf699-gbs58
+96s         Normal    Killing                pod/frontend-75985b59d4-z4rlm     Stopping container frontend
+96s         Normal    Scheduled              pod/frontend-894bbf699-gbs58      Successfully assigned fomo/frontend-894bbf699-gbs58 to gk3-fomo-nap-xtuhvp76-dc128885-6bm8
+96s         Normal    SuccessfulDelete       replicaset/frontend-75985b59d4    Deleted pod: frontend-75985b59d4-z4rlm
+96s         Normal    ScalingReplicaSet      deployment/frontend               Scaled up replica set frontend-894bbf699 from 1 to 2
+96s         Normal    ScalingReplicaSet      deployment/frontend               Scaled down replica set frontend-75985b59d4 from 2 to 1
+95s         Normal    Pulled                 pod/frontend-894bbf699-gbs58      Container image "us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bf2cd05" already present on machine and can be accessed by the pod
+95s         Normal    Started                pod/frontend-894bbf699-gbs58      Container started
+95s         Normal    Created                pod/frontend-894bbf699-gbs58      Container created
+95s         Warning   Unhealthy              pod/frontend-894bbf699-gbs58      Readiness probe failed: Get "http://10.95.0.6:80/healthz": dial tcp 10.95.0.6:80: connect: connection refused
+94s         Normal    Killing                pod/frontend-75985b59d4-48lw6     Stopping container frontend
+94s         Normal    SuccessfulDelete       replicaset/frontend-75985b59d4    Deleted pod: frontend-75985b59d4-48lw6
+94s         Warning   Unhealthy              pod/rag-api-f96545498-2lkk7       Startup probe failed: Traceback (most recent call last):...
+94s         Normal    ScalingReplicaSet      deployment/frontend               Scaled down replica set frontend-75985b59d4 from 1 to 0
+89s         Normal    SuccessfulDelete       replicaset/rag-api-77857dc85f     Deleted pod: rag-api-77857dc85f-zpqkq
+89s         Normal    Killing                pod/rag-api-77857dc85f-zpqkq      Stopping container rag-api
+89s         Normal    ScalingReplicaSet      deployment/rag-api                Scaled down replica set rag-api-77857dc85f from 1 to 0
+81s         Warning   Unhealthy              pod/agent-api-cd6659f55-rl56p     Startup probe failed: Traceback (most recent call last):...
+76s         Normal    ScalingReplicaSet      deployment/agent-api              Scaled down replica set agent-api-7767454878 from 1 to 0
+75s         Normal    SuccessfulDelete       replicaset/agent-api-7767454878   Deleted pod: agent-api-7767454878-x45xj
+75s         Normal    Killing                pod/agent-api-7767454878-x45xj    Stopping container agent-api
+
+## data and index the new pods loaded
+
+# Data and index the pods loaded, read 2026-12-12 10:14:07 UTC
+
+$ kubectl logs deployment/agent-api   (the lines of the data download)
+{"severity": "INFO", "message": "fetched fomo.duckdb (7876608 bytes) for data version fa1124059b1db141", "logger": "agent.fetch_data", "event": "fetch_data", "file": "fomo.duckdb", "bytes": 7876608, "data_version": "fa1124059b1db141"}
+{"severity": "INFO", "message": "fetched docs.jsonl.gz (86298718 bytes) for data version fa1124059b1db141", "logger": "agent.fetch_data", "event": "fetch_data", "file": "docs.jsonl.gz", "bytes": 86298718, "data_version": "fa1124059b1db141"}
+{"severity": "INFO", "message": "fetched hot.json (365103 bytes) for data version fa1124059b1db141", "logger": "agent.fetch_data", "event": "fetch_data", "file": "hot.json", "bytes": 365103, "data_version": "fa1124059b1db141"}
+{"severity": "INFO", "message": "request limits for /ask: per client 10/min, all clients 30/min, all clients 200/day", "logger": "agent.api"}
+
+$ kubectl logs deployment/rag-api   (the line of the index download)
+{"severity": "INFO", "message": "fetched index gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz (715906405 bytes) into /app/vector_db", "logger": "rag.fetch_index", "event": "fetch_index", "uri": "gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz", "bytes": 715906405, "sha256": "61226e4b235f199dd8529aaf44ca0f0f8c184bf39ca4582f0129485acab37e79"}
+
+$ curl http://35.237.93.38/api/health
+{"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true}
+
+$ kubectl exec deployment/rag-api -- python -c '... GET http://127.0.0.1:8001/health'
+{"status":"ok","collection":"fomo_docs","chunks":139307,"embedding":"all-MiniLM-L6-v2","index_path":"/app/vector_db","index":"gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz"}
+
+$ kubectl exec deployment/agent-api -- ls -l /app/data
+total 92332
+-rw-r--r-- 1 root root 86298718 Dec 12 10:12 docs.jsonl.gz
+-rw-r--r-- 1 root root  7876608 Dec 12 10:12 fomo.duckdb
+-rw-r--r-- 1 root root   365103 Dec 12 10:12 hot.json
+
+$ kubectl exec deployment/agent-api -- python -c '... tables and date range of /app/data/fomo.duckdb, read-only'
+data_breaks: 2 rows
+deps_dependents: 0 rows  date: None .. None
+export_meta: 1 rows
+gharchive_daily: 0 rows  date: None .. None
+hn_stories: 404 rows
+ingestion_log: 0 rows
+packages: 0 rows
+pypi_daily_downloads: 0 rows  date: None .. None
+repo_activity_daily: 28140 rows  date: 2025-10-28 .. 2026-10-28
+repo_aliases: 1759 rows
+repo_daily_metrics: 38937 rows  date: 2025-10-28 .. 2026-10-28
+repo_events: 39999 rows  created_at: 2025-10-28 04:59:20 .. 2026-10-28 04:06:14
+repo_meta: 1759 rows  created_at: None .. None
+repo_snapshots: 15385 rows
+repo_stars_daily: 11642 rows  date: 2026-10-21 .. 2026-10-28
+repo_trend: 1826 rows
+repo_trends: 1826 rows
+repos: 1759 rows  created_at: None .. None
+
+$ gcloud storage cat gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz.manifest.json
+{
+  "archive": "gs://fomosavior-dvc-508704/rag/vector_db_20261121T201024Z.tar.gz",
+  "archive_bytes": 715906405,
+  "archive_sha256": "61226e4b235f199dd8529aaf44ca0f0f8c184bf39ca4582f0129485acab37e79",
+  "created_at": "2026-11-21T20:10:24Z",
+  "corpus": "gs://fomosavior-dvc-508704/serving/fa1124059b1db141/docs.jsonl.gz",
+  "corpus_sha256": "6f80105981578c74211c6dae2cd64e083d96bbe5bd91cd5684a491a116e7067f",
+  "latest_releases": 10,
+  "documents": {
+    "hn_story": 404,
+    "readme": 1757,
+    "release_note": 13390
+  },
+  "chunks": 139307,
+  "chunk_size": 1200,
+  "overlap": 150,
+  "collection": "fomo_docs",
+  "embedding": "all-MiniLM-L6-v2",
+  "code_version": "cf402ba",
+  "build_seconds": 2940
+}
+
+## which model answers, and what the pods may do
+
+# Which model answers, and what the pods may do. Read 2026-12-12 10:14:54 UTC
+
+## the model switch
+$ k get configmap agent-llm -o jsonpath={.data}
+{"FOMO_LLM":"fake"}
+$ kubectl exec deployment/agent-api -- printenv FOMO_LLM FOMO_RETRIEVER FOMO_RATE_PER_CLIENT FOMO_RATE_GLOBAL FOMO_DAILY_CAP FOMO_FORWARDED_HOPS
+FOMO_LLM=fake
+FOMO_RETRIEVER=hybrid
+FOMO_RATE_PER_CLIENT=10
+FOMO_RATE_GLOBAL=30
+FOMO_DAILY_CAP=200
+FOMO_FORWARDED_HOPS=1
+
+$ curl http://35.237.93.38/api/health
+{"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true}
+
+## no key and no token in the pods
+$ kubectl exec deployment/agent-api -- sh -c 'env | grep -c -E "^(GOOGLE_APPLICATION_CREDENTIALS|GEMINI_API_KEY|OPENAI_API_KEY)=."'   (number of such variables)
+0
+
+$ kubectl exec deployment/agent-api -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token
+no Kubernetes token is mounted
+$ kubectl exec deployment/rag-api -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token
+no Kubernetes token is mounted
+$ kubectl exec deployment/frontend -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token
+no Kubernetes token is mounted
+
+## Workload Identity: the Google identity each pod gets from the metadata server (the e-mail only, no token is asked for)
+$ kubectl exec deployment/agent-api -- python -c '... GET metadata.google.internal/.../service-accounts/default/email'
+fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+$ kubectl exec deployment/rag-api -- python -c '... GET metadata.google.internal/.../service-accounts/default/email'
+fomo-gke-rag@ac215-508704.iam.gserviceaccount.com
+$ kubectl exec deployment/frontend -- wget -q -O - --header 'Metadata-Flavor: Google' http://metadata.google.internal/.../service-accounts/default/email
+ac215-508704.svc.id.goog
+
+## IAM: what the four service accounts of this deployment may do
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-agent@ on the project)
+(none)
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-rag@ on the project)
+(none)
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-nodes@ on the project)
+roles/container.defaultNodeServiceAccount
+$ gcloud projects get-iam-policy ac215-508704   (roles of fomo-gke-deployer@ on the project)
+roles/container.developer
+
+$ gcloud projects get-iam-policy ac215-508704   (is fomo-gke-agent a member of roles/aiplatform.user or of any other Vertex AI role?)
+no: no service account of this deployment has a Vertex AI role
+
+$ gcloud storage buckets get-iam-policy gs://fomosavior-dvc-508704   (the roles of this deployment's accounts on the data bucket)
+roles/storage.objectViewer  serviceAccount:fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+roles/storage.objectViewer  serviceAccount:fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+roles/storage.objectViewer  serviceAccount:fomo-gke-rag@ac215-508704.iam.gserviceaccount.com
+
+$ gcloud artifacts repositories get-iam-policy fomo --location us-east1   (the same for the image repository)
+roles/artifactregistry.reader  serviceAccount:fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com
+roles/artifactregistry.writer  serviceAccount:fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+
+$ pulumi stack output   (the stack's record of the switch)
+Current stack outputs (11):
+    OUTPUT                    VALUE
+    agentServiceAccount       fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+    cluster                   fomo
+    deployServiceAccount      fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com
+    getCredentials            gcloud container clusters get-credentials fomo --region us-east1 --project ac215-508704
+    namespace                 fomo
+    nodeServiceAccount        fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com
+    project                   ac215-508704
+    ragServiceAccount         fomo-gke-rag@ac215-508704.iam.gserviceaccount.com
+    region                    us-east1
+    vertexAccess              false
+    workloadIdentityProvider  projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github
+
+## network policies: who reaches whom inside the cluster
+$ kubectl exec deployment/frontend -- wget -q -T 5 -O - http://agent-api:8000/health        (allowed)
+{"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/
+  exit status: 0
+$ kubectl exec deployment/agent-api -- python -c '... GET http://rag-api:8001/health'        (allowed)
+200
+$ kubectl exec deployment/frontend -- wget -q -T 5 -O - http://rag-api:8001/health          (must fail: only agent-api may reach rag-api)
+wget: download timed out
+command terminated with exit code 1
+  exit status: 1
+$ kubectl exec deployment/rag-api -- python -c '... GET http://agent-api:8000/health'        (must fail: only the frontend may reach agent-api)
+command terminated with exit code 1
+
+## what is reachable from outside the cluster
+$ k get services -o custom-columns=NAME:.metadata.name,TYPE:.spec.type,EXTERNAL:.status.loadBalancer.ingress[0].ip,PORTS:.spec.ports[*].port,TRAFFIC:.spec.externalTrafficPolicy
+NAME        TYPE           EXTERNAL       PORTS   TRAFFIC
+agent-api   ClusterIP      <none>         8000    <none>
+frontend    LoadBalancer   35.237.93.38   80      Local
+rag-api     ClusterIP      <none>         8001    <none>
+
+$ gcloud compute forwarding-rules list
+NAME                              REGION    IP_ADDRESS    IP_PROTOCOL  PORT_RANGE  LOAD_BALANCING_SCHEME
+a0021285b63674562addf1f410620156  us-east1  35.237.93.38  TCP          80-80       EXTERNAL

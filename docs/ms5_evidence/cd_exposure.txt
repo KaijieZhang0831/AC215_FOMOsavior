@@ -1,0 +1,231 @@
+# Continuous deployment to the GKE cluster fomo (project ac215-508704, us-east1). Real output of
+# 2026-12-12, times in UTC. The cluster answers with the offline fake LLM: no model was called.
+#
+# What a person on the internet can reach, whether the request limit still holds on the version the
+# workflow rolled out, and what the two automatic rollouts changed in the project.
+
+## from outside: which ports answer (connection attempts from a laptop; /ask was never requested)
+
+# From outside the cluster (a laptop on the internet), 2026-12-12 09:39:49 UTC: what answers on the nodes' own public addresses
+# and on the load balancer's address, besides port 80. Connection attempts only; no request is sent to /ask.
+node 1, port 80: curl exit 28, HTTP 000
+node 1, port 8000: curl exit 7, HTTP 000
+node 1, port 8001: curl exit 28, HTTP 000
+node 1, port 3000: curl exit 7, HTTP 000
+node 1, port 31598: curl exit 28, HTTP 000
+node 1, port 30183: curl exit 28, HTTP 000
+node 1, port 10250: curl exit 28, HTTP 000
+node 2, port 80: curl exit 28, HTTP 000
+node 2, port 8000: curl exit 7, HTTP 000
+node 2, port 8001: curl exit 28, HTTP 000
+node 2, port 3000: curl exit 28, HTTP 000
+node 2, port 31598: curl exit 28, HTTP 000
+node 2, port 30183: curl exit 28, HTTP 000
+node 2, port 10250: curl exit 28, HTTP 000
+node 3, port 80: curl exit 28, HTTP 000
+node 3, port 8000: curl exit 7, HTTP 000
+node 3, port 8001: curl exit 28, HTTP 000
+node 3, port 3000: curl exit 7, HTTP 000
+node 3, port 31598: curl exit 28, HTTP 000
+node 3, port 30183: curl exit 28, HTTP 000
+node 3, port 10250: curl exit 28, HTTP 000
+load balancer address, port 8000: curl exit 28, HTTP 000
+load balancer address, port 8001: curl exit 28, HTTP 000
+load balancer address, port 443: curl exit 28, HTTP 000
+load balancer address, port 80 /healthz: HTTP 200
+
+## the firewall rules of the network, and the one forwarding rule
+
+$ gcloud compute firewall-rules list   (name, direction, source ranges, allowed, denied, target tags), read 2026-12-12 10:17:24 UTC
+default-allow-icmp                            INGRESS  0.0.0.0/0                                                     icmp
+default-allow-internal                        INGRESS  10.128.0.0/9                                                  tcp:0-65535,udp:0-65535,icmp
+default-allow-rdp                             INGRESS  0.0.0.0/0                                                     tcp:3389
+default-allow-ssh                             INGRESS  0.0.0.0/0                                                     tcp:22
+fomo-web                                      INGRESS  0.0.0.0/0                                                     tcp:3000,tcp:8000
+gke-fomo-66fbf77e-all                         INGRESS  10.95.0.0/17                                                  icmp,esp,ah,sctp,tcp,udp           gke-fomo-66fbf77e-node
+gke-fomo-66fbf77e-vms                         INGRESS  10.128.0.0/9                                                  udp:1-65535,icmp,tcp:1-65535       gke-fomo-66fbf77e-node
+k8s-a0021285b63674562addf1f410620156-http-hc  INGRESS  130.211.0.0/22,35.191.0.0/16,209.85.152.0/22,209.85.204.0/22  tcp:30183                          gke-fomo-66fbf77e-node
+k8s-fw-a0021285b63674562addf1f410620156       INGRESS  0.0.0.0/0                                                     tcp:80                             gke-fomo-66fbf77e-node
+k8s-fw-a0021285b63674562addf1f410620156-deny  INGRESS  0.0.0.0/0                                                                                   all  gke-fomo-66fbf77e-node
+
+$ gcloud compute forwarding-rules list
+NAME                              REGION    IP_ADDRESS    IP_PROTOCOL  PORT_RANGE  LOAD_BALANCING_SCHEME  DESCRIPTION
+a0021285b63674562addf1f410620156  us-east1  35.237.93.38  TCP          80-80       EXTERNAL               {"kubernetes.io/service-name":"fomo/frontend"}
+
+## the public entry after run 7: what nginx forwards and what it refuses
+
+# The public entry: what nginx forwards and what it refuses. Read 2026-12-12 10:16:10 UTC, http://35.237.93.38
+
+GET  /healthz                                              -> HTTP 200
+GET  /                                                     -> HTTP 200
+GET  /api/health                                           -> HTTP 200
+GET  /api/docs            (no route)                       -> HTTP 404
+GET  /api/openapi.json    (no route)                       -> HTTP 404
+GET  /api/retrieve        (rag-api has no way in)          -> HTTP 404
+GET  /api/ask             (only POST is forwarded)         -> HTTP 403
+POST /api/health          (only GET is forwarded)          -> HTTP 403
+POST /ask without /api    (does not reach the API)         -> HTTP 405
+POST /api/ask, 20 kB body  (refused by nginx)              -> HTTP 413
+
+$ curl -s -X POST http://35.237.93.38/api/ask -d '{"question":"Which repositories have the most stars?"}'   (fake LLM; fields of the reply, without the retrieved text)
+behavior: answer
+answer begins: [fake LLM] The query returned 5 rows. First: repo_name=morlu
+model: fake
+data_window: {"start": "2026-03-09", "end": "2026-10-28"}
+sql present: True
+retrieved chunks: 5 | retrieval_error: None
+top-level keys: ['answer', 'behavior', 'data_window', 'definition', 'error', 'question', 'session_id', 'sources', 'sql', 'table', 'trace']
+trace keys: ['answer_error', 'latency_ms', 'llm_calls', 'model', 'retrieval_error', 'retrieved_ids', 'sql_attempts', 'steps_ms']
+
+## what a visitor gets back for a question: the shape of three replies
+
+# What a visitor of the public page gets back: the shape of two replies (fake LLM; the retrieved text itself is not kept here). Read 2026-12-12 10:15:40 UTC
+question: 'What changed in recent ollama releases?' -> HTTP 200, behavior: answer, model: fake
+answer: 112 characters; begins '[fake LLM] The query returned 5 rows. Fi'
+retrieved chunk ids in the trace: 5; retrieval_error: None
+sources returned to the visitor: 0
+table: columns 3, rows 5, truncated: False
+sql shown to the visitor: True
+
+question: 'Which repositories have the most stars?' -> HTTP 200, behavior: answer, model: fake
+answer: 112 characters; begins '[fake LLM] The query returned 5 rows. Fi'
+retrieved chunk ids in the trace: 5; retrieval_error: None
+sources returned to the visitor: 0
+table: columns 3, rows 5, truncated: False
+sql shown to the visitor: True
+
+question: 'What is ollama?' -> HTTP 200, behavior: answer, model: fake
+answer: 90 characters; begins '[fake LLM] The query returned 0 rows. Fi'
+retrieved chunk ids in the trace: 5; retrieval_error: None
+sources returned to the visitor: 1
+  source 1: id: 32 characters = 'gh_readme:658928958:879fd83e6b6b'; metadata: dict; repo: 13 characters; score: float; source: 6 characters = 'readme'; text: 413 characters; title: 36 characters; url: 52 characters
+sql shown to the visitor: False
+
+## the request limit after run 7
+
+# The request limit of POST /api/ask through the load balancer. Read 2026-12-12 10:17:49 UTC, http://35.237.93.38
+# agent-api answers with the offline fake LLM (checked first), so these questions call no model.
+
+per client: 10 a minute. Asking 12 questions, one after another:
+  question 1 -> HTTP 200
+  question 2 -> HTTP 200
+  question 3 -> HTTP 200
+  question 4 -> HTTP 200
+  question 5 -> HTTP 200
+  question 6 -> HTTP 200
+  question 7 -> HTTP 200
+  question 8 -> HTTP 200
+  question 9 -> HTTP 200
+  question 10 -> HTTP 200
+  question 11 -> HTTP 429
+accepted before the refusal: 10
+the refusal: {"detail":{"error":"rate_limited","limit":"client","retry_after_s":46,"message":"You are asking faster than this demo allows. Please try again in 46 seconds."}}
+its header: retry-after: 46
+the same question with a made-up X-Forwarded-For -> HTTP 429
+GET /api/health meanwhile -> HTTP 200
+
+## the same check two minutes earlier, 20 seconds after the four questions above from the same laptop: the limit
+counts every question of a client within a minute, so 4 + 6 = 10 were accepted and the next was refused
+
+# The request limit of POST /api/ask through the load balancer. Read 2026-12-12 10:16:13 UTC, http://35.237.93.38
+# agent-api answers with the offline fake LLM (checked first), so these questions call no model.
+
+per client: 10 a minute. Asking 12 questions, one after another:
+  question 1 -> HTTP 200
+  question 2 -> HTTP 200
+  question 3 -> HTTP 200
+  question 4 -> HTTP 200
+  question 5 -> HTTP 200
+  question 6 -> HTTP 200
+  question 7 -> HTTP 429
+accepted before the refusal: 6
+the refusal: {"detail":{"error":"rate_limited","limit":"client","retry_after_s":19,"message":"You are asking faster than this demo allows. Please try again in 19 seconds."}}
+its header: retry-after: 19
+the same question with a made-up X-Forwarded-For -> HTTP 429
+GET /api/health meanwhile -> HTTP 200
+
+## the old Cloud Run services (not part of this deployment; they are still public)
+
+# The three Cloud Run services of Milestones 3 and 4, as they are configured (read-only: gcloud run services describe
+# and get-iam-policy). Nothing was sent to them. Read 2026-12-12 10:18:23 UTC.
+
+service fomo-agent-api
+  latest ready revision: fomo-agent-api-00003-2nh | image: agent:9be9bab
+  ingress: all | instances: min 0 max 1 | requests at once per instance: 20
+  runs as: fomo-agent-api@ac215-508704.iam.gserviceaccount.com
+  FOMO_LLM = vertex
+  FOMO_RETRIEVER = hybrid
+  request-limit settings (FOMO_RATE_*, FOMO_DAILY_CAP): none
+  who may call it (roles/run.invoker): allUsers
+
+service fomo-rag-api
+  latest ready revision: fomo-rag-api-00004-qrt | image: rag:978a2b9
+  ingress: all | instances: min 1 max 2 | requests at once per instance: 20
+  runs as: fomo-rag-api@ac215-508704.iam.gserviceaccount.com
+  request-limit settings (FOMO_RATE_*, FOMO_DAILY_CAP): none
+  who may call it (roles/run.invoker): allUsers
+
+service fomo-frontend
+  latest ready revision: fomo-frontend-00001-84c | image: frontend:ca99ff4
+  ingress: all | instances: min 0 max 2 | requests at once per instance: 80
+  runs as: 122036269617-compute@developer.gserviceaccount.com
+  request-limit settings (FOMO_RATE_*, FOMO_DAILY_CAP): none
+  who may call it (roles/run.invoker): allUsers
+
+roles/aiplatform.user on the project, service accounts only:
+  serviceAccount:fomo-agent-api@ac215-508704.iam.gserviceaccount.com
+  serviceAccount:fomo-pipeline@ac215-508704.iam.gserviceaccount.com
+  serviceAccount:llm-service-account@ac215-508704.iam.gserviceaccount.com
+
+## the project before the switch (09:34) and after the second rollout: two read-only listings, compared line by line
+
+the same in both: service_accounts, apis, buckets, clusters, instances, disks, addresses, forwarding_rules, firewalls, target_pools, health_checks, backend_services, networks, routers, run_services, wif_pools, repo_packages, project_iam
+
+images added to the repository (name, tag, digest, pushed, bytes): the two rollouts' six
+    agent  sha256:0e0650584a452bea2a428ee9c929d17ce3d7c08eca056930dbb69953433a22ec  2026-12-12 09:46:16  1595
+    agent  sha256:a212b2a326bb18216c7941b9c6f03a323b1c60dc46c1b422840212e019868054  2026-12-12 10:10:18  107465704
+    agent  sha256:adde513b7e7d9b2804c22968aaea1bb329068474b010b28cd7ac282cb6c3d48b  2026-12-12 10:10:18  1594
+    agent  sha256:df5e1469b6315c1cb4319f453e6356e5125bba6fe5d631fcc86e945691bbcdbb  2026-12-12 09:46:16  107463862
+    agent  54d2376  sha256:9048bb554ea7dd5433c761e43a28929f967d94bd4787e4122990e42d93ee43d1  2026-12-12 09:46:17  None
+    agent  bf2cd05  sha256:598a4aa0328c3121cf703d2c77e2cdddfd90ef8cd5073997e81037b7d6a814c0  2026-12-12 10:10:18  None
+    frontend-k8s  sha256:0f2df9788bd9bb7f4b0000c4fe9226a805314e34e5d138e056685081e07893b1  2026-12-12 09:47:24  1596
+    frontend-k8s  sha256:43c98dee4b36e53bf2a9773af47433fe06f13a7bd67642a71f125faf04adabeb  2026-12-12 10:11:25  21021661
+    frontend-k8s  sha256:59a0d7979607c47a56f3cac5a866a543e31d70a47b95554e64663c6df861a0bd  2026-12-12 09:47:24  21021668
+    frontend-k8s  sha256:7d038e3436844886db661ae0569e9152ca477df944c27a5179b8a7d884fc435f  2026-12-12 10:11:25  1596
+    frontend-k8s  54d2376  sha256:efb38bc42866518f3cc65d9fcbac7b7dc5fe1e09f7299ae086a150d57aebf128  2026-12-12 09:47:25  None
+    frontend-k8s  bf2cd05  sha256:aa3b264ac952da6968ce077885e2948501ff64c8f7c912dc0a56150156f1754f  2026-12-12 10:11:26  None
+    rag  sha256:32d24a592a01c8169cff9d3c90294ae35dbc2ed945cc92b55966ea428ffd00cd  2026-12-12 10:10:58  344198257
+    rag  sha256:442dfa77066c67d42c35beba9e9ba418e565e4dc7d18324188bc9b5cc18b69e1  2026-12-12 10:10:58  1429
+    rag  sha256:546c56901611fac9ccff03d661b73bc941133a8d87252b210069a8b59373d1ae  2026-12-12 09:46:57  344197107
+    rag  sha256:dcc231dc3904edf779fe1133e10ae5e4ef2ed1fd5fb293f5dd0dc3fde238970e  2026-12-12 09:46:57  1429
+    rag  54d2376  sha256:86f79fb5d47b5822d6db4dadb1ab5c700f2628aab2f94dffb1d5953a1a0700e5  2026-12-12 09:46:57  None
+    rag  bf2cd05  sha256:c18479003a85f1173ae9a730e1e1135ef725df80429ce9c557976784cbb09003  2026-12-12 10:10:58  None
+
+Cloud Build: the workflow builds on the runner with docker and does not use it. Latest builds, before and after:
+  before:
+    a;2;2;8;c;1;a;0	SUCCESS	2026-12-12 08:34:26	us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f
+    3;4;e;2;f;b;1;a	SUCCESS	2026-12-12 08:32:50	us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f
+    c;0;e;f;7;6;2;c	SUCCESS	2026-12-12 08:31:53	us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f
+    3;c;3;3;4;5;f;8	SUCCESS	2026-11-21 23:26:18	us-east1-docker.pkg.dev/ac215-508704/fomo/agent:9be9bab
+  after:
+    a;2;2;8;c;1;a;0	SUCCESS	2026-12-12 08:34:26	us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:c1bb58f
+    3;4;e;2;f;b;1;a	SUCCESS	2026-12-12 08:32:50	us-east1-docker.pkg.dev/ac215-508704/fomo/rag:c1bb58f
+    c;0;e;f;7;6;2;c	SUCCESS	2026-12-12 08:31:53	us-east1-docker.pkg.dev/ac215-508704/fomo/agent:c1bb58f
+    3;c;3;3;4;5;f;8	SUCCESS	2026-11-21 23:26:18	us-east1-docker.pkg.dev/ac215-508704/fomo/agent:9be9bab
+
+## on GitHub: the repository's Actions variables and its environments
+
+$ GET /repos/<repository>/actions/variables   read 2026-12-12 10:17:27 UTC
+repository variables: 3
+  GCP_DEPLOY_SERVICE_ACCOUNT = fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com   (created 2026-12-12T09:37:06Z, updated 2026-12-12T09:37:06Z)
+  GCP_WORKLOAD_IDENTITY_PROVIDER = projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github   (created 2026-12-12T09:37:05Z, updated 2026-12-12T09:37:05Z)
+  GKE_DEPLOY_ENABLED = true   (created 2026-12-12T09:38:40Z, updated 2026-12-12T09:38:40Z)
+
+$ GET /repos/<repository>/environments, /deployments
+environments: 1
+  gke | created 2026-12-12T09:44:52Z | protection rules: none | branch policy: none
+deployments recorded (latest 4):
+  8493566507 | environment: gke | ref: main | sha: bf2cd05 | created 2026-12-12T10:08:52Z
+  8493382109 | environment: gke | ref: main | sha: 54d2376 | created 2026-12-12T09:52:04Z
+  8493369367 | environment: gke | ref: main | sha: 8449f0f | created 2026-12-12T09:50:55Z
+  8493300222 | environment: gke | ref: main | sha: 54d2376 | created 2026-12-12T09:44:52Z
