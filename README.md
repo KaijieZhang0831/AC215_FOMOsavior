@@ -47,19 +47,19 @@ hand. Milestone 5 puts the same three images on Kubernetes, makes the deployment
 rehearsal, and extends the pipeline from "test" to "test, then deploy". This section covers the
 infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md).
 
-> **Status on 2026-12-11.** Everything below is written and tested offline, and the Kubernetes deployment is
+> **Status on 2026-12-12.** Everything below is written and tested offline, and the Kubernetes deployment is
 > verified on a local cluster. **It is not running on GKE yet**: creating the cluster costs money and is the
 > team's decision, and no real model has been called on Kubernetes. There is no Milestone 5 public address
 > yet. Where a line says "local", read it as that and no more.
 
 | What | Where | Verified |
 |---|---|---|
-| Kubernetes manifests: three Deployments, the frontend as the only public entry and as the proxy for the API, network policies, probes that wait for the data | [`k8s/`](k8s/) ([README](k8s/README.md)) | on a local cluster (kind, Kubernetes 1.36); rendered and dry-run for GKE |
-| The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; one `pulumi preview` with the network closed (22 to create, no error). Never applied |
-| One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 71 tests against stand-ins of gcloud, kubectl and pulumi; `check` run read-only against the project |
+| Kubernetes manifests: three Deployments, the frontend as the only public entry and as the proxy for the API, network policies, probes that wait for the data | [`k8s/`](k8s/) ([README](k8s/README.md)) | on a local cluster (kind, Kubernetes 1.36 and 1.37); rendered and dry-run for GKE |
+| The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; `pulumi preview` with the network closed, and once with the project's credentials against an empty state (22 to create, no error). Never applied |
+| One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 86 tests against stand-ins of gcloud, kubectl and pulumi; `check` and `plan` run read-only against the project: nothing stands in the way |
 | The same deployment on your machine | [`scripts/k8s_local.sh`](scripts/k8s_local.sh) | run: [evidence](docs/ms5_evidence/) |
 | CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | the jobs' commands were run locally; the two new jobs have not run on GitHub yet |
-| Continuous deployment after the tests pass on `main`, switched off until the team enables it | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | checked with actionlint; never run |
+| Continuous deployment after the tests pass on `main`, switched off until the team enables it | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | checked with actionlint, and its rules by tests that read the workflow as data; never run |
 | Scaling: frontend replicas up and down with requests running | `scripts/k8s_local.sh scale-demo`, `scripts/deploy_gke.sh scale-demo` | local: 1 -> 3 -> 1, every request answered ([output](docs/ms5_evidence/local_scale_demo.txt)). GKE: not yet |
 | Coverage and what is not tested | [`docs/testing.md`](docs/testing.md) | measured on this branch |
 

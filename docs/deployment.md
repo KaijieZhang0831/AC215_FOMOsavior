@@ -86,7 +86,12 @@ run on a local cluster without anything in the `gcp` box: the data is synthetic 
 One command is honest only about what follows it. Before the first `deploy`, a person has to: install the
 tools above, log in twice (`gcloud auth login` and `gcloud auth application-default login`), and confirm with
 the billing account's owner that there are credits (the script can see that billing is enabled, not what is
-left). The data and the vector index are already published in the bucket; `check` verifies them.
+left; the console shows it under Billing, Credits). The data and the vector index are already published in
+the bucket; `check` verifies them.
+
+On 2026-12-12 `check` and `plan` both ran clean against the project from a laptop with these tools: nothing
+stands in the way, and the preview lists 22 things to create
+([`gke_plan_readonly.txt`](ms5_evidence/gke_plan_readonly.txt)). Neither command creates or changes anything.
 
 ## 3. On your machine first
 
@@ -134,7 +139,7 @@ flowchart LR
 | Command | Changes anything? | Notes |
 |---|---|---|
 | no arguments, `render` | no | usage; the manifests as they would be applied |
-| `check` | no | 2026-12-12 02:58 and 03:01 UTC against the project: everything in place except `pulumi` and `gke-gcloud-auth-plugin` on that machine ([output](ms5_evidence/gke_check_readonly.txt)) |
+| `check` | no | 2026-12-12 against the project, last at 05:08 UTC: nothing stands in the way ([output](ms5_evidence/gke_check_readonly.txt)) |
 | `plan` | no (Pulumi holds a lock in its state bucket while it previews, once that bucket exists) | before a first deployment the preview runs against a throw-away state on your machine |
 | `deploy` | yes, after confirmation | about 10 minutes for a new cluster, then up to 15 for the first index download |
 | `rollout` | yes: images and Kubernetes objects only | what the deploy workflow runs; needs the cluster |
@@ -358,7 +363,7 @@ sequenceDiagram
     L-->>O: replies by status: all 200
 ```
 
-**Local cluster (done, 2026-12-12 03:06 UTC).** 1 -> 3 -> 1 replicas; 464 of 464 requests answered with 200
+**Local cluster (done, 2026-12-12 05:04 UTC).** 1 -> 3 -> 1 replicas; 300 of 300 requests answered with 200
 while the pods came and went. Full output: [`ms5_evidence/local_scale_demo.txt`](ms5_evidence/local_scale_demo.txt).
 
 **GKE (not done).** The same command against the cluster, once it exists. Its output and a screenshot of the
@@ -381,37 +386,55 @@ GKE's load balancer. The levels are kept apart:
 |---|---|---|
 | Unit | functions and modules of each service | run; numbers in [`testing.md`](testing.md) |
 | Integration | services together through their HTTP APIs (docker compose, fake LLM) | run in CI (`e2e`, `e2e-retrieval`) |
-| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed), the manifests, the deploy script against stand-ins | run: 152 tests |
+| Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows, the deploy script against stand-ins | run: 178 tests |
 | System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)) |
 | GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **not run** |
 | Real model | Gemini's answers, latency, refusals | **not run** on Kubernetes, by decision; one question by hand after the switch |
 | Benchmark and fine-tuning | scores, tuned model | **not run** in this milestone; the results of Milestones 3 and 4 stand |
 
 What the first GKE deployment can still surprise us with, in the order I would expect it: a setting of the
-Autopilot cluster that the provider wants spelled differently than the offline preview accepted; Workload
-Identity with pods that mount no Kubernetes token (it is expected to work, because GKE's metadata server asks
-for the token itself; if `agent-api` reports a credentials error when it downloads its data, set
+Autopilot cluster that Google's API refuses although the preview accepted it (a preview checks the program,
+not the cloud's answer); the quota of external addresses, 8 per region in this project, of which the cluster
+needs one per node and one for the load balancer (`check` reports it; pods that stay `Pending` are the sign);
+Workload Identity with pods that mount no Kubernetes token (it is expected to work, because GKE's metadata
+server asks for the token itself; if `agent-api` reports a credentials error when it downloads its data, set
 `automountServiceAccountToken` back to `true` in `k8s/base`); the time the 716 MB index takes to download
-with one vCPU; the load balancer's first minutes.
+with one vCPU; the load balancer's first minutes, and whether 30 seconds are enough for a frontend pod to
+leave it ([section 9](#9-scaling)).
 
 ## 11. Cost
 
-An estimate, not a quote: the list prices below are the ones a web search returned on 2026-12-11 and were
-not read from Google's own pricing page (it does not render without a browser). What the billing account
-still has in credits is not visible to any of us but its owner.
+An estimate, not a quote. The unit prices are the `us-east1` rows of Google's own pricing pages as they stood
+on 2026-12-11: [GKE](https://cloud.google.com/kubernetes-engine/pricing),
+[VPC network](https://cloud.google.com/vpc/network-pricing) and
+[Observability](https://cloud.google.com/products/observability/pricing). (The pages are drawn by a script in
+the browser, so the tables were read from the pages' HTML.) What the billing account still has in credits is
+visible only to its owner, in the console under Billing, Credits.
 
-| Item | Assumption | Per day |
-|---|---|---|
-| Cluster management fee | $0.10 an hour per cluster. One Autopilot cluster per billing account is covered by a monthly credit of $74.40, if that account has not used it elsewhere | $2.40, or $0 |
-| Pods (Autopilot bills requests) | frontend 2 x 0.25 vCPU and 0.25 GiB, agent-api and rag-api 1 vCPU and 4 GiB each: 2.5 vCPU at $0.0445 and 8.5 GiB at $0.0049 an hour | $3.70 |
-| Load balancer | one forwarding rule and one public IPv4 address, about $0.03 an hour | $0.72 |
-| Images | three images per deployed commit, about 1.5 GB at $0.10 per GB a month | cents |
-| Builds, logs, traffic | within the free allowances at this size; the bucket and the cluster are in one region | $0 |
-| **Total** | | **about $4.50 to $7 a day** |
+| Item | Unit price | What this deployment uses | Per day |
+|---|---|---|---|
+| Cluster management fee | $0.10 per cluster per hour. A credit of $74.40 a month per billing account covers one Autopilot or zonal cluster, if that account does not already use it for another | 1 cluster | $2.40, or $0 with the credit |
+| Pods, CPU (Autopilot bills what pods request) | $0.0445 per vCPU-hour | 2.5 vCPU: frontend 2 x 0.25, agent-api 1, rag-api 1 | $2.67 |
+| Pods, memory | $0.0049225 per GiB-hour | 8.5 GiB: frontend 2 x 0.25, agent-api 4, rag-api 4 | $1.00 |
+| Pods, ephemeral storage | $0.0001389 per GiB-hour | 12 GiB: agent-api 4, rag-api 6, and Autopilot's default of 1 for each frontend pod | $0.04 |
+| Load balancer | $0.025 per hour for the first five forwarding rules; $0.008 per GiB of data in each direction | 1 rule, far less than 1 GiB | $0.60 |
+| The load balancer's public IPv4 address | no charge for an address attached to a forwarding rule | 1 | $0 |
+| Traffic to the internet | the first GiB a month is free, then $0.12 per GiB (Premium tier, to North America and Europe) | a page of a few hundred kB and short JSON answers | $0 |
+| Logs | the first 50 GiB per project per month are free, then $0.50 per GiB; the cluster's logs count | megabytes | $0 |
+| The nodes' own public addresses | **not verified.** The GKE page says that under Autopilot "the underlying node size or quantity doesn't matter for billing", but no sentence says the nodes' addresses are free. Billed like a VM's they would be $0.005 per hour each | 4 to 6 nodes | $0, or up to $0.72 |
+| Images, builds, the state bucket | not read again for this estimate | three images of about 1.7 GB per deployed commit, three builds of a few minutes | cents |
+| **Total** | | | **$6.71 a day at list price; $4.31 if the credit covers the fee; up to $7.43 if node addresses are billed** |
 
-From a deployment on December 12 to a tear-down on December 16, that is roughly **$20 to $35**. The same
-cluster forgotten for a month is $130 to $210, which is the charge to guard against: put the tear-down date
-in the team's calendar. A budget alert tells you after the fact; it does not stop anything.
+From a deployment on December 12 to a tear-down on the evening of December 16 (four and a half to five days)
+that is **about $20 to $37**. The same cluster forgotten for a month is $130 to $220, which is the charge to
+guard against: put the tear-down date in the team's calendar. A budget alert tells you after the fact; it
+does not stop anything.
+
+Two things that are easy to miss. A pod that cannot start (`ImagePullBackOff`, `CrashLoopBackOff`) is billed
+like one that runs, so a broken deployment is not a free one. And the project already pays for leftovers of
+Milestone 2 that this deployment neither uses nor touches (read on 2026-12-12): two stopped VMs, `fomo-ms2`
+and `fomo-frontend`, whose disks (30 and 50 GB) are billed while they exist, and the reserved address
+`fomo-frontend-ip` of the stopped one. Whether to delete them is the team's decision.
 
 Not in the table: a real model. Its cost is bounded by the request limits (200 questions a day, 2 to 4
 calls each), and it is off until someone switches it on.

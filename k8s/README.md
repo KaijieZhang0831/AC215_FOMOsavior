@@ -6,7 +6,7 @@ machine; [`scripts/deploy_gke.sh`](../scripts/deploy_gke.sh) runs it on GKE Auto
 Cloud project, where the cluster and its identities are declared in [`infra/`](../infra/) (Pulumi).
 Commands, prerequisites, cost and clean-up for GKE: [`docs/deployment.md`](../docs/deployment.md).
 
-> **Status (2026-12-11).** Verified on a local cluster (kind, Kubernetes 1.36): every check of
+> **Status (2026-12-12).** Verified on a local cluster (kind, Kubernetes 1.36 and 1.37): every check of
 > `scripts/k8s_local.sh test`, the scaling demonstration, the failure drills and the browser tests of
 > `src/frontend/e2e`. The GKE overlay renders, passes a server-side dry run against that local API server and
 > the tests in `infra/tests`, but **has not been applied to a GKE cluster yet**: no cluster exists. This note

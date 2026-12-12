@@ -1,0 +1,116 @@
+# scripts/deploy_gke.sh plan against project ac215-508704: the read-only check, then what a deployment would do.
+# Code as of commit bdde33f, 2026-12-12 04:56:32 to 04:57:14 UTC, exit status 0. Nothing was created or changed:
+# there is no Pulumi state bucket yet, so the preview ran with the project's credentials against an empty
+# state in a temporary folder of the laptop, which was deleted afterwards.
+# $ scripts/deploy_gke.sh plan
+
+== tools
+ok    gcloud
+ok    kubectl
+ok    git
+ok    curl
+ok    gke-gcloud-auth-plugin
+ok    pulumi
+ok    uv
+ok    Application Default Credentials are present (Pulumi signs in with them)
+== this checkout
+ok    images will be tagged bdde33f
+ok    k8s/overlays/gke names the same project as infra/Pulumi.gke.yaml
+== account
+ok    gcloud is logged in
+== project
+ok    project ac215-508704 is ACTIVE
+ok    billing is enabled (credits and budget are not visible to this script: confirm them with the billing account's owner)
+== APIs
+ok    the APIs the deployment builds on are enabled
+note  container.googleapis.com is not enabled yet: `deploy` enables it (infra/)
+note  cloudresourcemanager.googleapis.com is not enabled yet: `deploy` enables it (infra/)
+note  sts.googleapis.com is not enabled yet: `deploy` enables it (infra/)
+== images and data the pods need
+ok    image repository us-east1-docker.pkg.dev/ac215-508704/fomo
+ok    data version fa1124059b1db141 is published: fomo.duckdb and docs.jsonl.gz under gs://fomosavior-dvc-508704/serving/fa1124059b1db141
+ok    vector index vector_db_20261121T201024Z.tar.gz: 139307 chunks, 715906405 bytes, as its manifest says
+== capacity
+ok    CPU quota in us-east1: 200 free (the cluster needs about 4 to 8)
+note  external addresses in us-east1: 8 free; one per node and one for the load balancer are needed, about 5 to 7. If pods stay Pending, look for IN_USE_ADDRESSES in the events and ask for more (console: IAM & Admin > Quotas)
+== what exists already
+note  there is no cluster fomo yet: `deploy` creates it (about 10 minutes; it costs money while it exists)
+note  there is no Pulumi state bucket yet: `deploy` creates gs://ac215-508704-pulumi-state
+ok    agent-api's identity gets no access to Vertex AI (vertexAccess: false): the cluster cannot call a model
+note  Cloud Run services of Milestone 4 that anyone can still call: fomo-agent-api fomo-frontend fomo-rag-api (docs/deployment.md, "The old Cloud Run services")
+
+check: nothing stands in the way. Nothing was created or changed.
+
+== infrastructure: what `pulumi up` would change (a preview changes nothing)
+note  no Pulumi state yet in gs://ac215-508704-pulumi-state: previewing a first deployment, where everything in infra/ is new
+Created stack 'gke'
+Previewing update (gke):
+@ previewing update....
+
+@ previewing update....
+ +  pulumi:pulumi:Stack fomosavior-gke-gke create
+@ previewing update....
+ +  gcp:projects:Service api-container create
+ +  gcp:projects:Service api-iamcredentials create
+ +  gcp:projects:Service api-cloudresourcemanager create
+ +  gcp:projects:Service api-sts create
+ +  gcp:serviceaccount:Account nodes create
+ +  gcp:serviceaccount:Account agent create
+ +  gcp:serviceaccount:Account deployer create
+ +  gcp:serviceaccount:Account rag create
+ +  gcp:projects:IAMMember nodes-role create
+ +  gcp:artifactregistry:RepositoryIamMember nodes-images create
+ +  gcp:artifactregistry:RepositoryIamMember deployer-images create
+ +  gcp:storage:BucketIAMMember deployer-bucket create
+ +  gcp:storage:BucketIAMMember rag-bucket create
+ +  gcp:projects:IAMMember deployer-kubernetes create
+ +  gcp:storage:BucketIAMMember agent-bucket create
+ +  gcp:iam:WorkloadIdentityPool github-pool create
+ +  gcp:container:Cluster cluster create
+ +  gcp:serviceaccount:IAMMember deployer-github create
+ +  gcp:iam:WorkloadIdentityPoolProvider github-provider create
+@ previewing update....
+ +  gcp:serviceaccount:IAMMember agent-workload-identity create
+ +  gcp:serviceaccount:IAMMember rag-workload-identity create
+ +  pulumi:pulumi:Stack fomosavior-gke-gke create
+Outputs:
+    agentServiceAccount     : "fomo-gke-agent@ac215-508704.iam.gserviceaccount.com"
+    cluster                 : "fomo"
+    deployServiceAccount    : "fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com"
+    getCredentials          : "gcloud container clusters get-credentials fomo --region us-east1 --project ac215-508704"
+    namespace               : "fomo"
+    nodeServiceAccount      : "fomo-gke-nodes@ac215-508704.iam.gserviceaccount.com"
+    project                 : "ac215-508704"
+    ragServiceAccount       : "fomo-gke-rag@ac215-508704.iam.gserviceaccount.com"
+    region                  : "us-east1"
+    vertexAccess            : false
+    workloadIdentityProvider: [unknown]
+
+Resources:
+    + 22 to create
+
+
+== images (tag bdde33f)
+   us-east1-docker.pkg.dev/ac215-508704/fomo/agent:bdde33f would be built (cloudbuild)
+   us-east1-docker.pkg.dev/ac215-508704/fomo/rag:bdde33f would be built (cloudbuild)
+   us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:bdde33f would be built (cloudbuild)
+
+== Kubernetes objects of k8s/overlays/gke
+   Namespace/fomo
+   ServiceAccount/agent-api
+   ServiceAccount/frontend
+   ServiceAccount/rag-api
+   ConfigMap/agent-api-8hgh787594
+   ConfigMap/frontend-nginx-ccd62c5ftb
+   ConfigMap/rag-api-mdd7t6hcgc
+   Service/agent-api
+   Service/frontend
+   Service/rag-api
+   Deployment/agent-api
+   Deployment/frontend
+   Deployment/rag-api
+   NetworkPolicy/agent-api-from-frontend
+   NetworkPolicy/rag-api-from-agent
+   plus the ConfigMap agent-llm, created with FOMO_LLM=fake when the cluster has none
+
+plan: nothing was created or changed. To do it: scripts/deploy_gke.sh deploy

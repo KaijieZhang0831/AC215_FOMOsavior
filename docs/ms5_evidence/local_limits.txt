@@ -1,5 +1,5 @@
 # Request limit of POST /api/ask
-# commit beea5bf, 2026-12-12 03:08:19 UTC, kind cluster fomo-local (v1.36.4)
+# commit bdde33f, 2026-12-12 05:06:36 UTC, kind cluster fomo-local (v1.37.0)
 # $ bash scripts/k8s_local.sh limits
 
 == asking until POST /api/ask refuses (per client: 30 a minute; the fake LLM answers, nothing is called)

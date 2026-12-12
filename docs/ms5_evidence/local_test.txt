@@ -1,5 +1,5 @@
 # Checks through the public entry and inside the cluster
-# commit beea5bf, 2026-12-12 03:05:36 UTC, kind cluster fomo-local (v1.36.4)
+# commit bdde33f, 2026-12-12 05:03:52 UTC, kind cluster fomo-local (v1.37.0)
 # $ bash scripts/k8s_local.sh test
 
 == the public entry (http://127.0.0.1:8080)
@@ -34,7 +34,7 @@ PASS  agent-api runs with FOMO_LLM=fake
 PASS  agent-api holds no Google credentials and no API key
 PASS  no pod mounts a Kubernetes API token
 PASS  every Deployment has all its replicas ready
-      restarts per pod: agent-api-75d5dcbb74-wn26g=0 frontend-56fd898ffc-fpw24=0 rag-api-586cbf89cc-fcfdb=0 
+      restarts per pod: agent-api-7df7c86786-l22ct=0 frontend-7c7b465f6f-5xb97=0 rag-api-5fbfb48fb4-5nxpb=0
 
 local Kubernetes: all checks passed
 

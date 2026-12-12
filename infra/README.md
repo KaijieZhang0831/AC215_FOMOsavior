@@ -46,4 +46,6 @@ cd infra && uv run pytest -q tests
 
 The tests build the program against Pulumi's mocks (no cloud, no credentials) and check the rules above:
 one Autopilot cluster, no broad role, no key, no Vertex AI access unless asked for, nothing existing is
-owned, and GitHub tokens are accepted from one repository and one branch only.
+owned, and GitHub tokens are accepted from one repository and one branch only. The same folder holds the
+tests of the Kubernetes manifests, of `scripts/deploy_gke.sh` (run against stand-ins of gcloud, kubectl and
+pulumi) and of the two GitHub workflows.

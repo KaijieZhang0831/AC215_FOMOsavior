@@ -1,6 +1,5 @@
 # scripts/deploy_gke.sh check against project ac215-508704: requests that describe, list and read only.
-# Run from the working tree that became commit beea5bf (the checkout was at aa2b009 plus the two fixes this run led to).
-# Nothing was created or changed. The two FAIL lines are tools missing on the machine it ran on.
+# Code as of commit bdde33f. Nothing was created or changed.
 # $ scripts/deploy_gke.sh check
 
 == tools
@@ -8,12 +7,12 @@ ok    gcloud
 ok    kubectl
 ok    git
 ok    curl
-FAIL  gke-gcloud-auth-plugin is not installed (kubectl needs it for GKE): gcloud components install gke-gcloud-auth-plugin
-FAIL  pulumi is not installed (the infrastructure step needs it)
+ok    gke-gcloud-auth-plugin
+ok    pulumi
 ok    uv
 ok    Application Default Credentials are present (Pulumi signs in with them)
 == this checkout
-ok    images will be tagged aa2b009
+ok    images will be tagged bdde33f
 note  there are uncommitted changes: `deploy` refuses unless ALLOW_DIRTY=1, because the tag would not describe the images
 ok    k8s/overlays/gke names the same project as infra/Pulumi.gke.yaml
 == account
@@ -32,12 +31,13 @@ ok    data version fa1124059b1db141 is published: fomo.duckdb and docs.jsonl.gz 
 ok    vector index vector_db_20261121T201024Z.tar.gz: 139307 chunks, 715906405 bytes, as its manifest says
 == capacity
 ok    CPU quota in us-east1: 200 free (the cluster needs about 4 to 8)
+note  external addresses in us-east1: 8 free; one per node and one for the load balancer are needed, about 5 to 7. If pods stay Pending, look for IN_USE_ADDRESSES in the events and ask for more (console: IAM & Admin > Quotas)
 == what exists already
 note  there is no cluster fomo yet: `deploy` creates it (about 10 minutes; it costs money while it exists)
 note  there is no Pulumi state bucket yet: `deploy` creates gs://ac215-508704-pulumi-state
 ok    agent-api's identity gets no access to Vertex AI (vertexAccess: false): the cluster cannot call a model
 note  Cloud Run services of Milestone 4 that anyone can still call: fomo-agent-api fomo-frontend fomo-rag-api (docs/deployment.md, "The old Cloud Run services")
 
-check: 2 problem(s) above. Nothing was created or changed.
+check: nothing stands in the way. Nothing was created or changed.
 
-started 2026-12-12 03:01:25 UTC, finished 03:01:50 UTC, exit status: 1 (the two missing tools)
+started 2026-12-12 05:07:46 UTC, finished 05:08:20 UTC, exit status: 0

@@ -1,19 +1,19 @@
 # Failure drills
-# commit beea5bf, 2026-12-12 03:06:59 UTC, kind cluster fomo-local (v1.36.4)
+# commit bdde33f, 2026-12-12 05:05:20 UTC, kind cluster fomo-local (v1.37.0)
 # $ bash scripts/k8s_local.sh failures
 
 == a frontend pod is deleted: the Deployment replaces it
-pod "frontend-56fd898ffc-fpw24" deleted from fomo namespace
+pod "frontend-7c7b465f6f-5xb97" deleted from fomo namespace
 deployment "frontend" successfully rolled out
-PASS  a new frontend pod took over (frontend-56fd898ffc-fpw24 -> frontend-56fd898ffc-4wrkj)
+PASS  a new frontend pod took over (frontend-7c7b465f6f-5xb97 -> frontend-7c7b465f6f-tmvlp)
 PASS  the page is served again
 == agent-api is replaced (rollout restart) while GET /api/health keeps being asked
 deployment.apps/agent-api restarted
 Waiting for deployment "agent-api" rollout to finish: 1 old replicas are pending termination...
 Waiting for deployment "agent-api" rollout to finish: 1 old replicas are pending termination...
 deployment "agent-api" successfully rolled out
-   status 200: 321 replies
-PASS  none of the 321 requests failed: the new pod was ready before the old one stopped
+   status 200: 271 replies
+PASS  none of the 271 requests failed: the new pod was ready before the old one stopped
 PASS  the new agent-api pod has rebuilt its database
 == a rollout to an image that does not exist: the running pod keeps answering, and the rollout is undone
 deployment.apps/agent-api image updated
