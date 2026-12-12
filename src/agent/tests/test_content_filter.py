@@ -1,6 +1,8 @@
 """Content filter (agent/content_filter.py): what reaches the LLM prompts."""
 from agent import prompts, rubric
-from agent.content_filter import WITHHELD, blocked_repo, clean_names, clean_row, clean_text
+import json
+
+from agent.content_filter import WITHHELD, blocked_repo, clean_chunk, clean_names, clean_row, clean_text
 from agent.contracts import Chunk
 
 
@@ -84,3 +86,84 @@ def test_the_baseline_prompt_filters_the_question(con):
     seen = []
     baseline.answer(f"how many stars does {NAME} have?", con, llm=lambda p: seen.append(p) or "{}")
     assert seen and "nsfw" not in seen[0].lower()
+
+
+
+# ---------- what leaves in a response ----------
+
+ORDINARY = Chunk(id="gh_readme:1", text="Repository: a/fast\n\nA fast inference server.", source="readme",
+                 title="a/fast README > Usage", url="https://github.com/a/fast", repo="a/fast", score=0.9,
+                 metadata={"section": "Usage", "chunk_index": 0})
+MIXED = Chunk(id="gh_readme:2", text="An image generator.\n\nIt has an NSFW mode.\n\nInstall it with pip.",
+              source="readme", title="b/imagegen README > NSFW mode", url="https://github.com/b/imagegen",
+              repo="b/imagegen", metadata={"section": "NSFW mode", "distance": 0.2})
+BLOCKED = Chunk(id="gh_readme:3", text="A collection of prompts.", source="readme", score=0.5,
+                title="c/nsfw-prompts README", url="https://github.com/c/nsfw-prompts", repo="c/nsfw-prompts",
+                metadata={"domain": "image-generation"})
+
+
+def test_a_chunk_leaves_with_its_flagged_passages_withheld():
+    assert clean_chunk(ORDINARY) == ORDINARY                       # nothing to withhold: unchanged
+    mixed = clean_chunk(MIXED)
+    assert mixed.text == f"An image generator.\n\n{WITHHELD}\n\nInstall it with pip."
+    assert mixed.title == f"b/imagegen README > {WITHHELD} mode" and mixed.metadata == {
+        "section": f"{WITHHELD} mode", "distance": 0.2}
+    assert (mixed.id, mixed.url, mixed.repo) == (MIXED.id, MIXED.url, MIXED.repo)   # the document is still named
+    assert "NSFW" in MIXED.text                                    # the chunk passed in is not changed
+
+
+def test_a_blocked_repos_chunk_leaves_with_its_id_and_nothing_else():
+    blocked = clean_chunk(BLOCKED)
+    assert blocked == Chunk(id="gh_readme:3", text=WITHHELD, source="readme", title=WITHHELD, score=0.5)
+    # the repo field can be missing: a link that names the repository is enough
+    unnamed = BLOCKED.model_copy(update={"repo": None})
+    assert clean_chunk(unnamed) == blocked
+    # an HN story with a sensitive word in its title: the word goes, the story and its link stay
+    story = Chunk(id="hn_story:4", text="A thread.", source="hn_story", title="Show HN: uncensored local models",
+                  url="https://news.ycombinator.com/item?id=4", repo="d/models")
+    assert clean_chunk(story) == story.model_copy(update={"title": f"Show HN: {WITHHELD} local models"})
+
+
+def test_the_sources_of_a_response_are_filtered_and_the_prompts_are_as_before(con):
+    """The planner cites all three chunks. The answer prompt holds the filtered context, as it always did;
+    the response now holds the same filtered sources instead of the raw chunks."""
+    from test_workflow import ScriptedLLM, plan
+
+    from agent.workflow import run
+
+    class Retriever:
+        name = "three"
+
+        def retrieve(self, question, k):
+            return [ORDINARY, MIXED, BLOCKED]
+
+    ids = [c.id for c in (ORDINARY, MIXED, BLOCKED)]
+    llm = ScriptedLLM(plan(context_ids=ids), {"answer": "An answer."})
+    r = run("What is b/imagegen?", con, llm=llm, retriever=Retriever())
+    assert r.behavior == "answer" and [c.id for c in r.sources] == ids and r.trace.retrieved_ids == ids
+    assert r.sources == [clean_chunk(c) for c in (ORDINARY, MIXED, BLOCKED)]
+    sent = json.loads(r.model_dump_json())                         # what the API returns
+    assert "nsfw" not in json.dumps(sent["sources"]).lower()
+    assert sent["sources"][2] == {"id": "gh_readme:3", "text": WITHHELD, "source": "readme", "title": WITHHELD,
+                                  "url": None, "repo": None, "score": 0.5, "metadata": {}}
+    for prompt in llm.prompts:                                      # plan and answer: filtered, as before
+        assert "nsfw" not in prompt.lower() and WITHHELD in prompt and "A fast inference server." in prompt
+
+
+def test_the_sources_of_a_refusal_and_of_a_failed_run_are_filtered_too(con):
+    from test_workflow import ScriptedLLM, plan
+
+    from agent.workflow import run
+
+    class Retriever:
+        name = "one"
+
+        def retrieve(self, question, k):
+            return [MIXED]
+
+    refused = run("What is it?", con, llm=ScriptedLLM(plan("refuse", message="no data", context_ids=[MIXED.id])),
+                  retriever=Retriever())
+    assert refused.behavior == "refuse" and refused.sources == [clean_chunk(MIXED)]
+    failed = run("What is it?", con, retriever=Retriever(),
+                 llm=ScriptedLLM(plan(context_ids=[MIXED.id], sql="SELECT nope"), plan(sql="SELECT nope")))
+    assert failed.behavior == "error" and failed.sources == [clean_chunk(MIXED)]

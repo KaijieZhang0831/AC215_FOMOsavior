@@ -8,6 +8,11 @@ with Python 3.12, as CI runs it. CI measures the same thing on every pull reques
 ([`.github/workflows/test.yml`](../.github/workflows/test.yml)); its run 111, on GitHub's Linux runners with
 Python 3.14, reported the same counts and percentages for the four service suites and the frontend.
 
+The `src/agent` and `src/rag` rows and their tables below were measured again on 2026-12-12, on Linux with
+Python 3.12 and with no credentials on the machine, after two changes to those packages: the stop after a
+403 in the serving path (pull request 30) and the review of the indexed content (`rag audit`, and the content
+filter on the sources of a response). The other suites' code did not change.
+
 ## How it was measured
 
 ```bash
@@ -27,8 +32,8 @@ model, a cloud project or any other host.
 
 | Suite | What it is | Tests | Line coverage | Gate |
 |---|---|---|---|---|
-| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 358 | **96.12%** of 1,959 statements | 70% |
-| [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication | 74 | **96.18%** of 471 | 70% |
+| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 369 | **96.16%** of 1,978 statements | 70% |
+| [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication, the review of the indexed content | 85 | **96.69%** of 605 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
 | [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (61), `scripts/deploy_gke.sh` and the helpers it shares with the local script against stand-ins (96), the two workflows read as data and the deploy workflow's two gates run as a runner runs them (17) | 201 | **100%** of 87 (the Pulumi program) | 70% |
@@ -127,24 +132,25 @@ stand-in had a sign-in step that writes into the checkout.
 Every module that is not fully covered, and the functions its unrun lines belong to (the number is how many
 lines of that function no test runs). Produced from the coverage reports of the run above.
 
-**`src/agent` (76 of 1,959 statements not run)**
+**`src/agent` (76 of 1,978 statements not run)**
 
 | Module | Statements | Not run | Coverage | Where |
 |---|---|---|---|---|
 | `agent/__main__.py` | 163 | 22 | 87% | `cmd_retrieval_eval()` (23): the `agent retrieval-eval` command line, which compares retrievers on a benchmark file. Its building blocks in `retrieval_eval.py` are tested; the command that wires them is not |
 | `agent/evaluate.py` | 299 | 17 | 94% | `main()` (7), `score()` (5), `_norm()` (2), `index()` (1), `fill_expected()` (1), `print_report()` (1): branches of the benchmark runner's command line and of result comparison |
-| `agent/workflow.py` | 149 | 6 | 96% | `_fmt()` (3), `fallback_answer()` (2), `run()` (1): number formatting cases and one branch of the written-out answer |
+| `agent/workflow.py` | 151 | 6 | 96% | `_fmt()` (3), `fallback_answer()` (2), `run()` (1): number formatting cases and one branch of the written-out answer |
 | `agent/fetch_data.py` | 42 | 5 | 88% | `fetch()` (5): the branch where an optional file (`hot.json`) is missing in the bucket. The real Cloud Storage client is never called in tests (a stand-in reader is) |
 | `agent/retrieval.py` | 280 | 5 | 98% | `get_retriever()` (3), `retrieve()` (1), `_post()` (1): the in-process `rag` retriever's branch and the error messages for a missing `FOMO_RETRIEVER_URL` and an unknown retriever name |
 | `agent/contracts.py` | 59 | 4 | 93% | `jsonable()` (4): conversions of rarely returned SQL types |
 | 12 more modules | | 1 or 2 each | 95% to 99% | single branches: `answer()` in `baseline.py`, `run_compare()` in `compare.py`, `build_fake_db()` in `fakes.py`, `forwarded_hops()` in `ratelimit.py` (a value that is not a number), `judge()` and `summarize()` in `rubric.py`, and one line each in `budget.py`, `content_filter.py`, `llm.py`, `logs.py`, `prompts.py`, `schema_context.py`, `sqlguard.py` |
 
-**`src/rag` (18 of 471)**
+**`src/rag` (20 of 605)**
 
 | Module | Statements | Not run | Coverage | Where |
 |---|---|---|---|---|
 | `rag/publish_index.py` | 78 | 8 | 90% | `gcs_upload()` (5), `gcs_download()` (4), `check_store()` (1): the two functions that talk to Cloud Storage. Tests pass stand-ins for them, so the real upload and download are never run |
-| `rag/__main__.py` | 58 | 7 | 88% | `main()` (7): the `publish-index` branch of the command line |
+| `rag/__main__.py` | 67 | 7 | 90% | `main()` (7): the `publish-index` branch of the command line |
+| `rag/audit.py` | 117 | 2 | 98% | `unpack_archive()` (2): copying a local archive where a link to it cannot be made. The download of an archive from Cloud Storage is the function `rag serve` uses; the test passes a stand-in for it |
 | `rag/chunker.py`, `rag/index.py`, `rag/logs.py` | | 1 each | 96% to 98% | single branches |
 
 **`src/corpus` (85 of 1,754)**
