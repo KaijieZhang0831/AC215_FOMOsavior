@@ -4,15 +4,21 @@ motion is decided in these files, so the rules are checked here and not only sta
   - nothing that runs on a push or a pull request can reach a model, a cloud project or a secret;
   - the deploy workflow does nothing until the team switches it on, cannot run from a branch or a fork,
     cannot touch infrastructure or the model setting, and never takes the cluster back to an older commit.
+
+The two steps that decide whether a commit may be rolled out are also run, as a runner runs them (bash -e),
+against a throw-away git repository and a stand-in for GitHub's CLI.
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 
 import pytest
 import yaml
 
 from conftest import ROOT
+from stubs import BASH
 
 WORKFLOWS = sorted((ROOT / ".github/workflows").glob("*.y*ml"))
 
@@ -130,7 +136,9 @@ def test_the_deploy_workflow_follows_a_passed_tests_run_on_main_of_this_reposito
 def test_the_deploy_workflow_holds_no_key_and_can_only_roll_out():
     text = (ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
     workflow = load("deploy.yml")
-    assert workflow["permissions"] == {"contents": "read", "id-token": "write"}
+    # the identity token for Google, and read access to this repository's runs for the question "did the
+    # tests pass?"; nothing the job's own token could change in the repository
+    assert workflow["permissions"] == {"contents": "read", "id-token": "write", "actions": "read"}
     assert "secrets." not in text and "credentials_json" not in text           # Workload Identity Federation, no key
     scripts = re.findall(r"deploy_gke\.sh (\S+)", commands(workflow))
     assert sorted(set(scripts)) == ["rollout", "status"]
@@ -146,9 +154,118 @@ def test_the_deploy_workflow_never_takes_the_cluster_back_to_an_older_commit():
     job = rollout()
     names = [step.get("id") or step.get("name") or step.get("uses") for step in job["steps"]]
     guard = names.index("newest")
-    assert job["steps"][0]["uses"].startswith("actions/checkout@") and guard == 1
+    assert job["steps"][0]["uses"].startswith("actions/checkout@")
+    for step in job["steps"][:guard]:                 # nothing before the guard signs in or reaches the cluster
+        assert not re.search(r"google-github-actions|deploy_gke|gcloud|kubectl|docker",
+                             step.get("uses", "") + step.get("run", "")), step.get("name")
     script = job["steps"][guard]["run"]
     assert "git fetch" in script and "origin main" in script and '[ "$head" = "$COMMIT" ]' in script
     assert job["env"]["COMMIT"] == "${{ github.event.workflow_run.head_sha || github.sha }}"
     for step in job["steps"][guard + 1:]:
         assert "steps.newest.outputs.rollout == 'true'" in step.get("if", ""), step.get("name") or step.get("uses")
+
+
+# ---- the two gates, run ------------------------------------------------------------------------------------
+
+needs_bash = pytest.mark.skipif(not BASH, reason="no bash (Git Bash on Windows)")
+
+GH = r'''#!/usr/bin/env bash
+echo "gh $*" >> "$STUB_LOG"
+[ -z "${STUB_GH_FAILS:-}" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+printf '%s\n' "${STUB_GH_ANSWER-1}"
+'''
+
+
+def step_named(fragment: str) -> dict:
+    (step,) = [s for s in rollout()["steps"] if fragment in (s.get("id") or s.get("name") or "")]
+    return step
+
+
+def run_step(step: dict, tmp, cwd=None, **env: str):
+    """One `run:` step as a GitHub runner starts it (bash -e): exit status, what it printed, what it wrote to
+    GITHUB_OUTPUT, and what it wrote to the run's summary."""
+    script, output, summary = tmp / "step.sh", tmp / "output.txt", tmp / "summary.md"
+    script.write_text(step["run"], encoding="utf-8", newline="\n")
+    output.write_text("", encoding="utf-8")
+    summary.write_text("", encoding="utf-8")
+    keep = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GH_", "STUB_"))}
+    keep.update(GITHUB_OUTPUT=output.as_posix(), GITHUB_STEP_SUMMARY=summary.as_posix(), **env)
+    done = subprocess.run([BASH, "-e", script.as_posix()], cwd=cwd or tmp, env=keep, capture_output=True,
+                          text=True, timeout=120, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+    return done.returncode, done.stdout + done.stderr, output.read_text(encoding="utf-8"), summary.read_text(encoding="utf-8")
+
+
+def test_a_rollout_started_by_hand_asks_for_a_passed_tests_run_of_that_very_commit():
+    """`Run workflow` has no tests run in front of it, and the head of main may be a commit whose tests failed
+    or have not finished. The question goes to GitHub before anything signs in to Google."""
+    job = rollout()
+    asked = step_named("Did the tests pass")
+    assert asked["if"] == "github.event_name == 'workflow_dispatch'"
+    assert asked["env"] == {"GH_TOKEN": "${{ github.token }}"}              # the job's own token, read-only here
+    query = re.search(r'gh api "([^"]+)"', asked["run"]).group(1)
+    assert query.startswith("repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?")
+    for part in ("head_sha=$COMMIT", "branch=main", "event=push", "status=success"):   # as the automatic way in
+        assert part in query.split("?", 1)[1].split("&"), part
+    sign_in = [i for i, step in enumerate(job["steps"]) if "google-github-actions/auth" in step.get("uses", "")]
+    assert job["steps"].index(asked) < sign_in[0]
+    # the automatic way in is not asked twice: there the tests run itself is the event
+    assert "github.event.workflow_run.conclusion == 'success'" in " ".join(job["if"].split())
+
+
+@needs_bash
+@pytest.mark.parametrize("gh, code, said", [
+    ({"STUB_GH_ANSWER": "1"}, 0, "The tests passed for `0123456`."),
+    ({"STUB_GH_ANSWER": "3"}, 0, "The tests passed for `0123456`."),          # run more than once
+    ({"STUB_GH_ANSWER": "0"}, 1, "nothing was rolled out"),                   # failed, running, or never run
+    ({"STUB_GH_ANSWER": ""}, 1, "nothing was rolled out"),                    # an answer that is no number
+    ({"STUB_GH_ANSWER": "null"}, 1, "nothing was rolled out"),
+    ({"STUB_GH_FAILS": "1"}, 1, ""),                                          # GitHub could not be asked
+])
+def test_started_by_hand_only_a_commit_whose_tests_passed_goes_on(tmp_path, gh, code, said):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(GH, encoding="utf-8", newline="\n")
+    (bin_dir / "gh").chmod(0o755)
+    log = tmp_path / "calls.log"
+    log.write_text("", encoding="utf-8")
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    status, out, _, summary = run_step(
+        step_named("Did the tests pass"), tmp_path, PATH=str(bin_dir) + os.pathsep + os.environ.get("PATH", ""),
+        STUB_LOG=log.as_posix(), COMMIT=commit, GITHUB_REPOSITORY="someone/some-repo", GH_TOKEN="not-a-token", **gh)
+    assert (status == 0) == (code == 0), out
+    assert said in summary and (code == 0 or "The tests passed" not in summary)
+    (call,) = log.read_text(encoding="utf-8").splitlines()                  # one question, about this commit
+    assert f"repos/someone/some-repo/actions/workflows/test.yml/runs?head_sha={commit}&" in call
+    assert "not-a-token" not in out + summary + call
+
+
+@needs_bash
+def test_the_guard_lets_the_newest_commit_of_main_through_and_no_older_one(tmp_path):
+    """The step itself, against a repository whose main moves on while a run for the older commit waits."""
+    def git(where, *args: str) -> str:
+        done = subprocess.run(["git", "-C", str(where), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                               "-c", "commit.gpgsign=false", *args], capture_output=True, text=True, timeout=120)
+        assert done.returncode == 0, done.stderr
+        return done.stdout.strip()
+
+    origin, checkout = tmp_path / "origin", tmp_path / "checkout"
+    origin.mkdir()
+    git(origin, "init", "--quiet", "--initial-branch", "main")
+    git(origin, "commit", "--quiet", "--allow-empty", "-m", "first")
+    first = git(origin, "rev-parse", "HEAD")
+    git(tmp_path, "clone", "--quiet", origin.as_uri(), str(checkout))      # (file://: a fetch by depth needs it)
+    guard = step_named("newest")
+    steps = tmp_path / "steps"
+    steps.mkdir()
+
+    status, out, output, summary = run_step(guard, steps, cwd=checkout, COMMIT=first)
+    assert status == 0 and "rollout=true" in output and summary == "", out
+
+    git(origin, "commit", "--quiet", "--allow-empty", "-m", "second")
+    second = git(origin, "rev-parse", "HEAD")
+    status, out, output, summary = run_step(guard, steps, cwd=checkout, COMMIT=first)   # the run for the older commit
+    assert status == 0 and "rollout=false" in output and "rollout=true" not in output, out
+    assert f"main is at `{second[:7]}`, this run is for `{first[:7]}`: nothing was rolled out." in summary
+
+    status, out, output, summary = run_step(guard, steps, cwd=checkout, COMMIT=second)  # and the run for the newer one
+    assert status == 0 and "rollout=true" in output and summary == "", out
