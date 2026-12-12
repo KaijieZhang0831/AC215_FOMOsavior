@@ -530,7 +530,17 @@ EOF
         ;;
       fake)
         k create configmap agent-llm --from-literal=FOMO_LLM=fake --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f -
-        k rollout restart deployment/agent-api
+        # Stop first, start second. A rolling restart keeps the old pod answering until its replacement is
+        # ready (maxUnavailable: 0): minutes while the data downloads, and for good if the new pod never
+        # starts. This command exists to end model calls, so the pod that can make them goes now, and the
+        # page answers questions with an error until the new pod is up.
+        k scale deployment/agent-api --replicas 0
+        k delete pods -l app=agent-api --grace-period 1 --wait=true --timeout 120s ||
+          die "agent-api's pod could not be stopped (above). The Deployment is at 0 replicas; look at: scripts/deploy_gke.sh status"
+        left="$(k get pods -l app=agent-api -o name)"
+        [ -z "$left" ] || die "agent-api still has a pod ($left). The Deployment is at 0 replicas; look at: scripts/deploy_gke.sh status"
+        log "agent-api is stopped: nothing on this cluster can call a model now"
+        k scale deployment/agent-api --replicas 1
         k rollout status deployment/agent-api --timeout 15m
         log "agent-api answers with the offline fake LLM: no model is called"
         ;;
@@ -546,7 +556,13 @@ EOF
         cat <<EOF
 This makes every question on the public page call Gemini on Vertex AI: 2 to 4 model calls a question.
 Limits in force in the running pod (k8s/base/agent-api.env): $(k exec deployment/agent-api -c agent-api -- printenv FOMO_RATE_PER_CLIENT FOMO_RATE_GLOBAL FOMO_DAILY_CAP 2>/dev/null | tr '\n' ' ' | awk '{print $1 " questions a minute per client, " $2 " a minute and " $3 " a day in total"}')
-Only the team's model owner switches this on, after Google's answer on the project is known.
+
+Before this is switched on, all three (docs/deployment.md, "Which model answers"):
+  1. Google's answer on the project is known, and the team has agreed to go on.
+  2. agent-api stops calling the model by itself after a policy refusal (403). THAT IS NOT ON main YET
+     (owner: the agent's developer). Today a refused call is not repeated within one question, but the
+     next question calls the model again, and only a person running \`llm fake\` ends it.
+  3. You are the team's model owner, and you will ask the one live question yourself, by hand.
 Off again at once: scripts/deploy_gke.sh llm fake
 EOF
         confirm real-model "Switch the public app to the real model?"

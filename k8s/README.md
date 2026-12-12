@@ -87,7 +87,9 @@ ConfigMap the pod does not start.
 
 On GKE no manifest, no redeployment and no merge to `main` can change the setting, in either direction:
 a real model is switched on by one explicit command that asks for confirmation, and
-`scripts/deploy_gke.sh llm fake` switches it off again at once and stays off through later deployments.
+`scripts/deploy_gke.sh llm fake` switches it off again at once and stays off through later deployments
+(it stops the running `agent-api` pod before it starts the next one, so questions fail for the few minutes
+in between instead of reaching the model).
 A second lock sits in the infrastructure: while `vertexAccess` is `false` in
 [`infra/Pulumi.gke.yaml`](../infra/Pulumi.gke.yaml), the identity `agent-api` runs as has no permission to
 call Vertex AI at all. Which model and which endpoint it would be (`LLM_MODEL`, `GCP_LOCATION`) are ordinary
@@ -145,7 +147,8 @@ The load never goes to `/api/ask`, so it makes no model call even when a real mo
   progress and resets the counters of the request limits. That is also why the daily cap is a soft one.
 - **The request limits count questions, not model calls or tokens.** A question is 2 to 4 model calls. There
   is no stop after a refused model call in the serving path yet: a refusal is not retried within a question,
-  but the next question tries again (owner: agent; see `docs/deployment.md`, "Open safety items").
+  but the next question tries again (owner: agent; see `docs/deployment.md`, "Open safety items"). That stop
+  is a condition for switching the real model on, not something to add afterwards.
 - **Scaling is manual.** There is no HorizontalPodAutoscaler.
 - **`rag-api` has one replica**, each replica holds the whole index in memory (about 4 GiB on GKE), and it
   downloads the index again whenever its pod starts.

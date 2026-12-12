@@ -74,6 +74,8 @@ case "$all" in
     for word in "$@"; do case "$word" in --from-literal=FOMO_LLM=*) printf '%s' "${word#--from-literal=FOMO_LLM=}" > "$STUB_DIR/llm" ;; esac; done ;;
   *" get configmap agent-llm "*jsonpath*) cat "$STUB_DIR/llm" 2>/dev/null ;;
   *" get configmap agent-llm "*) [ -f "$STUB_DIR/llm" ] || { echo "Error from server (NotFound)" >&2; exit 1; } ;;
+  *" delete pods "*) [ "${STUB_DELETE_FAILS:-0}" = 1 ] && { echo "error: timed out waiting for the condition on pods/agent-api-x" >&2; exit 1; } ;;
+  *" get pods -l app=agent-api -o name "*) [ "${STUB_POD_STAYS:-0}" = 1 ] && echo "pod/agent-api-x" ;;
   *" get service frontend "*) printf '%s' "${STUB_ADDRESS-203.0.113.10}" ;;
   *" get deployment frontend "*) printf '2' ;;
   *" apply -f - "*)

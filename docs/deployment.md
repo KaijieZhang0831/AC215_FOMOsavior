@@ -224,8 +224,24 @@ scripts/deploy_gke.sh llm           # show the setting, and whether the agent's 
 scripts/deploy_gke.sh llm fake      # the offline fake LLM, at once: this is the switch that stops every model call
 ```
 
-Switching the real model on is the model owner's step (Nick, by the team's decision), and only after Google's
-answer about the project is known. It takes two deliberate actions, in this order:
+`llm fake` stops first and starts second: it sets the ConfigMap, takes `agent-api` to zero replicas, deletes
+the running pod without waiting for a graceful end, checks that none is left, and only then starts a pod with
+the new setting. Model calls end within seconds. Until the new pod has downloaded its data (a few minutes) the
+page answers every question with an error; that is the price of not leaving the old pod in service, which a
+rolling restart would do. (The local cluster cannot show this command, because its overlay is fixed to the
+fake LLM; it has only been run against stand-ins of `kubectl`.)
+
+**Conditions for the real model.** All three must hold before anyone runs `llm vertex`, and the command prints
+them before it asks for its confirmation:
+
+1. Google's answer about the project is known, and the team has agreed to go on.
+2. **`agent-api` stops calling the model by itself after a policy refusal (403).** This is not on `main` yet
+   and belongs to Nick ([section 14](#14-open-safety-items)): today a refused call is not repeated within one
+   question, but the next question calls the model again, and only a person running `llm fake` ends it. The
+   Kubernetes layer does not replace this; it only makes the manual stop fast.
+3. The person at the keyboard is the team's model owner (Nick), who also asks the one live question by hand.
+
+Switching the real model on then takes two deliberate actions, in this order:
 
 1. **Give the identity access**: set `fomosavior-gke:vertexAccess` to `"true"` in
    [`infra/Pulumi.gke.yaml`](../infra/Pulumi.gke.yaml) in a reviewed commit, then `scripts/deploy_gke.sh deploy`.
@@ -426,7 +442,7 @@ the Kubernetes layer; some are narrowed by it.
 
 | Item | Where | Owner | What Kubernetes adds |
 |---|---|---|---|
-| No stop after a refused model call in the serving path. A 403 is not retried within one question (`RETRY_CODES` in [`llm.py`](../src/agent/agent/llm.py)), but the next question calls the model again; the circuit breaker ([`circuit.py`](../src/agent/agent/circuit.py)) wraps `agent evaluate` only | `src/agent/agent/workflow.py`, `api.py` | Nick | `scripts/deploy_gke.sh llm fake` stops all calls in about a minute, by hand |
+| **Required before the real model is switched on** ([section 7](#7-which-model-answers), condition 2): no stop after a refused model call in the serving path. A 403 is not retried within one question (`RETRY_CODES` in [`llm.py`](../src/agent/agent/llm.py)), but the next question calls the model again; the circuit breaker ([`circuit.py`](../src/agent/agent/circuit.py)) wraps `agent evaluate` only | `src/agent/agent/workflow.py`, `api.py` | Nick | `scripts/deploy_gke.sh llm fake` stops all calls within seconds, but only when a person runs it; `llm vertex` names this condition before it asks for confirmation |
 | The request limits count questions per process and reset when the pod restarts; the daily cap therefore restarts with every rollout of `agent-api` | [`ratelimit.py`](../src/agent/agent/ratelimit.py) | Monica | one replica, and the limits are always on |
 | No sign-in. Anyone with the address can ask up to the limits | `src/agent/agent/api.py`, frontend | Nick, Ivy | only three API requests are reachable; a made-up `X-Forwarded-For` does not reset the per-client limit |
 | The vector index was built from scraped READMEs, release notes and HN stories and was never reviewed as a whole; the content filter works on retrieved passages at question time | `src/agent/agent/content_filter.py`, `src/rag` | Monica | none |

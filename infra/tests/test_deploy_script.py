@@ -363,11 +363,45 @@ def test_switching_the_real_model_on_restarts_the_agent_and_asks_it_no_question(
     assert "This script asked no question" in run.out
 
 
+def test_the_real_model_switch_names_what_must_be_true_first(cloud):
+    """Stopping after a policy refusal in the serving path is not on main yet (the agent's developer owns it).
+    Until it is, the one who would switch the real model on is told so, before the confirmation."""
+    run = cloud.cluster(llm="fake").run("llm", "vertex", STUB_VERTEX_IAM="1")
+    assert run.code == 1 and cloud.llm == "fake"
+    for words in ("Google's answer on the project is known", "after a policy refusal (403)",
+                  "NOT ON main YET", "You are the team's model owner"):
+        assert words in run.out, words
+
+
 def test_switching_back_to_the_fake_llm_needs_no_confirmation(cloud):
     run = cloud.cluster(llm="vertex").run("llm", "fake")
     assert run.code == 0, run.out
-    assert cloud.llm == "fake" and run.ran("kubectl", "rollout restart deployment/agent-api")
-    assert "no model is called" in run.out
+    assert cloud.llm == "fake" and "no model is called" in run.out
+
+
+def test_the_fake_switch_stops_the_pod_that_calls_the_model_before_a_new_one_starts(cloud):
+    """A rolling restart (maxUnavailable: 0) leaves the pod with the real model answering until its replacement
+    is ready: minutes while the data downloads, and for good if the replacement never starts."""
+    run = cloud.cluster(llm="vertex").run("llm", "fake")
+    assert run.code == 0, run.out
+    order = [run.index("kubectl", "apply -f -"),                        # the setting says fake
+             run.index("scale deployment/agent-api --replicas 0"),     # no new pod can start with the old one
+             run.index("delete pods -l app=agent-api", "--grace-period 1"),
+             run.index("get pods -l app=agent-api"),                   # none is left, and that is looked at
+             run.index("scale deployment/agent-api --replicas 1"),
+             run.index("rollout status deployment/agent-api")]
+    assert order == sorted(order), run.calls
+    assert not run.ran("rollout restart")
+    assert "nothing on this cluster can call a model now" in run.out
+
+
+@pytest.mark.parametrize("situation", [{"STUB_DELETE_FAILS": "1"}, {"STUB_POD_STAYS": "1"}])
+def test_the_fake_switch_does_not_report_success_while_the_old_pod_is_there(cloud, situation):
+    run = cloud.cluster(llm="vertex").run("llm", "fake", **situation)
+    assert run.code == 1, run.out
+    assert "The Deployment is at 0 replicas" in run.out and "no model is called" not in run.out
+    assert not run.ran("scale deployment/agent-api --replicas 1")     # nothing is started on top of it
+    assert cloud.llm == "fake"                                        # the setting itself is fake already
 
 
 def test_llm_accepts_nothing_but_fake_and_vertex(cloud):
