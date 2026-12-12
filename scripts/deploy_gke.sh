@@ -40,8 +40,9 @@
 #
 # Needs gcloud (logged in: `gcloud auth login` and, for plan/deploy/destroy, `gcloud auth application-default
 # login`), its gke-gcloud-auth-plugin, kubectl, git and curl; plan, deploy and destroy also need pulumi and uv.
-# Settings in the environment: TAG (image tag, default the git commit), BUILD=cloudbuild|docker (where the
-# images are built; default cloudbuild), ALLOW_DIRTY=1 (deploy with uncommitted changes), FOMO_CONFIRM
+# Settings in the environment: TAG (image tag, default the git commit; the tag of another commit rolls out
+# that commit's images if they exist and builds nothing), BUILD=cloudbuild|docker (where the images are
+# built; default cloudbuild), ALLOW_DIRTY=1 (deploy or roll out with uncommitted changes), FOMO_CONFIRM
 # (the word a command asks for, where there is no terminal), FOMO_ROUTE_WAIT (seconds `verify` waits for
 # agent-api to reach rag-api before it judges; default 60).
 set -euo pipefail
@@ -67,7 +68,8 @@ AGENT_SA="fomo-gke-agent@$PROJECT.iam.gserviceaccount.com"
 DATA_PREFIX="$(sed -n 's/^FOMO_DATA_BUCKET=//p' "$OVERLAY/agent-api.env")"     # gs://<bucket>/serving
 INDEX_URI="$(sed -n 's/^FOMO_RAG_INDEX_URI=//p' "$OVERLAY/rag-api.env")"       # gs://<bucket>/rag/<archive>
 BUILD="${BUILD:-cloudbuild}"
-TAG="${TAG:-$(git rev-parse --short HEAD 2>/dev/null || true)}"
+HEAD_TAG="$(git rev-parse --short HEAD 2>/dev/null || true)"     # the commit that is checked out
+TAG="${TAG:-$HEAD_TAG}"
 
 log() { echo "$(date -u '+%Y-%m-%d %H:%M:%S') $*"; }
 die() { echo "$*" >&2; exit 1; }
@@ -241,7 +243,7 @@ check_all() {   # check_all infra|rollout: `rollout` leaves out what only the in
   echo "== this checkout"
   if [ -n "$TAG" ]; then ok "images will be tagged $TAG"; else bad "no git commit to tag the images with"; fi
   if [ -n "$(git status --porcelain 2>/dev/null)" ]; then
-    note "there are uncommitted changes: \`deploy\` refuses unless ALLOW_DIRTY=1, because the tag would not describe the images"
+    note "there are uncommitted changes: \`deploy\` and \`rollout\` refuse unless ALLOW_DIRTY=1, because the tag would not describe the images"
   fi
   if grep -q "$PROJECT" "$OVERLAY/kustomization.yaml" && grep -q "@$PROJECT.iam" "$OVERLAY/workload-identity.yaml"; then
     ok "$OVERLAY names the same project as $STACK_FILE"
@@ -371,6 +373,19 @@ check_all() {   # check_all infra|rollout: `rollout` leaves out what only the in
 }
 
 # ---- the steps of a deployment -----------------------------------------------------------------------------
+# An image's tag is the commit it was built from, and nothing else ever gets that tag: a tag that exists is
+# never built again, so whatever was pushed first under it is what every later rollout of that commit runs.
+# Two things would break that, and both are refused. A checkout with changes no commit holds (ALLOW_DIRTY=1
+# overrides, for an experiment of one's own); and, in build_images, building for a TAG that is not the commit
+# checked out.
+clean_or_stop() {
+  local dirty
+  dirty="$(git status --porcelain 2>/dev/null || true)"
+  if [ -n "$dirty" ] && [ -z "${ALLOW_DIRTY:-}" ]; then
+    printf '%s\n' "$dirty" | sed -n '1,10p' >&2          # which ones: the first ten, as git names them
+    die "there are uncommitted changes (above), so the tag $TAG would not describe the images. Commit them, or set ALLOW_DIRTY=1."
+  fi
+}
 image_exists() { gcq artifacts docker images describe "$IMAGES/$1:$TAG" --project "$PROJECT" > /dev/null; }
 
 # The three images, as k8s/overlays/gke/kustomization.yaml names them. The page has a name of its own here:
@@ -386,6 +401,11 @@ build_images() {
     if image_exists "$name"; then
       log "image $name:$TAG is already in the repository: not built again"
       continue
+    fi
+    # TAG=<an earlier commit> is how a person goes back to that commit's images. If one of them is not in
+    # the repository, building it here would put this checkout's code under that commit's name.
+    if [ "$TAG" != "$HEAD_TAG" ] && [ -z "${ALLOW_DIRTY:-}" ]; then
+      die "there is no image $name:$TAG, and this checkout is at ${HEAD_TAG:-no commit}, not at $TAG: check that commit out to build it. Nothing was built or rolled out."
     fi
     log "building $IMAGES/$name:$TAG ($BUILD)"
     if [ "$BUILD" = docker ]; then
@@ -535,9 +555,7 @@ case "$cmd" in
 
   deploy)
     require_project
-    if [ -n "$(git status --porcelain 2>/dev/null)" ] && [ -z "${ALLOW_DIRTY:-}" ]; then
-      die "there are uncommitted changes, so the tag $TAG would not describe the images. Commit them, or set ALLOW_DIRTY=1."
-    fi
+    clean_or_stop
     check_all infra || die "deploy: fix the problems above first. Nothing was created or changed."
     cat <<EOF
 
@@ -569,6 +587,7 @@ EOF
 
   rollout)
     require_project
+    clean_or_stop
     check_all rollout || die "rollout: fix the problems above first. Nothing was changed."
     found=0; cluster_exists || found=$?
     [ "$found" -ne 1 ] || die "there is no cluster $CLUSTER: scripts/deploy_gke.sh deploy creates it"

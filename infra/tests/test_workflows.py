@@ -165,6 +165,21 @@ def test_the_deploy_workflow_never_takes_the_cluster_back_to_an_older_commit():
         assert "steps.newest.outputs.rollout == 'true'" in step.get("if", ""), step.get("name") or step.get("uses")
 
 
+def test_the_sign_in_file_does_not_make_the_runners_checkout_look_changed():
+    """google-github-actions/auth writes gha-creds-<random>.json into the checkout. The rollout script refuses
+    a checkout with uncommitted changes, so git has to ignore that file. (The first automatic rollout, run 5
+    of the workflow, reported "uncommitted changes" on a fresh clone because of it.)"""
+    probe = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True)
+    if probe.returncode != 0:
+        pytest.skip("not a git checkout")
+    ignored = subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", "gha-creds-67e74e23878eb5af.json"])
+    assert ignored.returncode == 0
+    for path in ("src/agent/agent/api.py", "k8s/base/agent-api.yaml", "creds.json"):   # and nothing broader than that
+        assert subprocess.run(["git", "-C", str(ROOT), "check-ignore", "-q", path]).returncode == 1, path
+    (sign_in,) = [s for s in rollout()["steps"] if "google-github-actions/auth" in s.get("uses", "")]
+    assert "create_credentials_file" not in sign_in.get("with", {})       # gcloud and docker need the file
+
+
 # ---- the two gates, run ------------------------------------------------------------------------------------
 
 needs_bash = pytest.mark.skipif(not BASH, reason="no bash (Git Bash on Windows)")

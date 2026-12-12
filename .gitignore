@@ -46,3 +46,8 @@ coverage.xml
 # Playwright output (src/frontend: npm run test:e2e)
 test-results/
 playwright-report/
+
+# The file the deploy workflow's sign-in step puts into the checkout on the runner (google-github-actions/auth:
+# where to get a short-lived token, not a key). Ignored so that the checkout stays clean there:
+# scripts/deploy_gke.sh refuses to roll out a checkout with uncommitted changes.
+gha-creds-*.json

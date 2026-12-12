@@ -435,6 +435,33 @@ def test_images_that_exist_for_this_commit_are_not_built_again(cloud):
     assert "is already in the repository: not built again" in run.out
 
 
+def test_rollout_refuses_uncommitted_changes_as_deploy_does(cloud):
+    """An existing tag is never built again. So an image built once from a checkout with local changes, under
+    the commit's name, would be what every later rollout of that commit runs, the deploy workflow's too."""
+    run = cloud.cluster().run("rollout", STUB_GIT_DIRTY="src/agent/agent/api.py")
+    assert run.code == 1 and "uncommitted changes" in run.out and changes(run) == []
+    assert cloud.run("rollout", STUB_GIT_DIRTY="x", ALLOW_DIRTY="1").code == 0
+
+
+def test_the_tag_of_an_earlier_commit_rolls_out_its_images_and_builds_nothing(cloud):
+    """Going back by hand: TAG=<the last good commit>. Its images exist, so they are applied as they are."""
+    run = cloud.cluster().run("rollout", TAG="0ld1234", STUB_IMAGES_EXIST="1")
+    assert run.code == 0, run.out
+    assert not run.ran("builds submit") and not run.by("docker")
+    assert "fomo/agent:0ld1234" in run.applied and "fomo/frontend-k8s:0ld1234" in run.applied
+    assert "abc1234" not in run.applied                         # (the commit the stand-in git has checked out)
+
+
+def test_no_image_is_built_under_the_name_of_a_commit_that_is_not_checked_out(cloud):
+    """The same command when that commit's images are not there. Built from this checkout, they would carry
+    the earlier commit's name and this checkout's code, and "going back" would roll out what one is on."""
+    run = cloud.cluster().run("rollout", TAG="0ld1234")
+    assert run.code == 1, run.out
+    assert "there is no image agent:0ld1234, and this checkout is at abc1234, not at 0ld1234" in run.out
+    assert not run.ran("builds submit") and not run.by("docker") and not run.ran("kubectl", "apply")
+    assert not [c for c in run.calls if c.startswith("curl")]
+
+
 # ---- which model answers -----------------------------------------------------------------------------------
 
 def test_llm_shows_the_setting_and_changes_nothing(cloud):
