@@ -1,0 +1,6 @@
+name: fomosavior-gke
+description: FOMOsavior on GKE - the Autopilot cluster and the Google identities of its workloads
+runtime:
+  name: python
+  options:
+    toolchain: uv        # Pulumi runs the program in this folder's uv environment (pyproject.toml, uv.lock)

@@ -1,0 +1,25 @@
+# Settings of the stack "gke": the one deployment of the app in the team's Google Cloud project.
+# No secrets are stored here or anywhere in the stack. scripts/deploy_gke.sh refuses to run when the
+# project below is not the one gcloud is set to.
+# (Laid out the way `pulumi stack init` rewrites this file, so that it does not change when someone runs it.)
+config:
+  gcp:project: ac215-508704
+  gcp:region: us-east1 # where the image repository and the bucket already are
+  fomosavior-gke:cluster: fomo
+  fomosavior-gke:namespace: fomo # the Kubernetes namespace of k8s/base
+  # Existing resources this program reads from but never owns: `pulumi destroy` removes the bindings it
+  # added and leaves the bucket, the images and everything else in the project as they are.
+  fomosavior-gke:dataBucket: fomosavior-dvc-508704
+  fomosavior-gke:imageRepository: fomo
+  # May agent-api's Google identity call Vertex AI? false while the cluster runs on the offline fake LLM:
+  # the identity then has no permission to reach a model, whatever the pod is told. Set to true (and run
+  # `pulumi up`) only when the team's model owner is about to switch the real model on
+  # (scripts/deploy_gke.sh llm vertex checks this first).
+  fomosavior-gke:vertexAccess: "false"
+  # Continuous deployment: the GitHub repository whose workflows on deployBranch may deploy to the cluster,
+  # through Workload Identity Federation (no key). Empty: that identity is not created.
+  fomosavior-gke:githubRepository: KaijieZhang0831/AC215_FOMOsavior
+  fomosavior-gke:deployBranch: main
+# Not a secret: the check value of the stack's passphrase, which is empty because the stack stores no secret
+# (PULUMI_CONFIG_PASSPHRASE="" in scripts/deploy_gke.sh). Committed so that everyone opens the same stack.
+encryptionsalt: v1:7FaYnBY8Ve0=:v1:pAGs/vH4DeQctz7o:YfiV43Kk2lZlzfhK2/WSlP2rjAiGXQ==
