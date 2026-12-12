@@ -493,12 +493,12 @@ def test_switching_the_real_model_on_restarts_the_agent_and_asks_it_no_question(
 
 
 def test_the_real_model_switch_names_what_must_be_true_first(cloud):
-    """Stopping after a policy refusal in the serving path is not on main yet (the agent's developer owns it).
-    Until it is, the one who would switch the real model on is told so, before the confirmation."""
+    """The conditions are printed before the confirmation, condition 2 with how the serving path's stop
+    after a 403 behaves (api.py) and where it shows."""
     run = cloud.cluster(llm="fake").run("llm", "vertex", STUB_VERTEX_IAM="1")
     assert run.code == 1 and cloud.llm == "fake"
     for words in ("Google's answer on the project is known", "after a policy refusal (403)",
-                  "NOT ON main YET", "You are the team's model owner"):
+                  "model_stopped", "You are the team's model owner"):
         assert words in run.out, words
 
 

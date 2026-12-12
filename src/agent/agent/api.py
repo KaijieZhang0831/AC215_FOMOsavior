@@ -12,6 +12,13 @@ The database is opened read-only per request and closed again, so the corpus can
 swap in a new export between requests. Every /ask writes one log entry with the
 behaviour, time per step and any error (request_fields; JSON on Cloud Run, see logs.py).
 A request over a limit is refused before the agent runs: 429, no LLM call, one "rate_limited" log entry.
+
+Model access stop: every model call goes through one CircuitBreaker (circuit.py) per process. The first call
+the provider refuses with a 403 (a policy restriction or a missing permission) opens it, and from then on /ask
+answers with behavior "error" and calls no model, retriever or database ("model_stopped" log entry). /health
+reports the stop but still answers 200, so a liveness probe does not restart the pod and close the breaker
+again. Only a new process closes it: a restart or a new rollout of the pod (e.g. scripts/deploy_gke.sh llm).
+Calls already in flight when the 403 arrives finish; a 429 or 5xx does not open it (llm.py retries those).
 """
 from __future__ import annotations
 
@@ -25,6 +32,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import llm as llm_mod, sqlguard, workflow
+from .circuit import CircuitBreaker
 from .contracts import AgentResponse, AskRequest
 from .memory import SessionMemory
 from .ratelimit import RateLimiter, client_key, forwarded_hops
@@ -62,6 +70,18 @@ def request_fields(req: AskRequest, resp: AgentResponse, version: str | None) ->
             "error": resp.error, "answer_error": t.answer_error, "retrieval_error": t.retrieval_error}
 
 
+STOPPED_ANSWER = ("The model is switched off: the provider refused a request, so this service stopped calling "
+                  "it. Please try again later.")
+
+
+def stopped_response(req: AskRequest, stopped: dict) -> AgentResponse:
+    """The answer to every question once the breaker is open: no model, retriever or database is touched."""
+    return AgentResponse(session_id=req.session_id or "", question=req.question, behavior="error",
+                         answer=STOPPED_ANSWER,
+                         error=f"model stopped after {stopped['reason']} at the {stopped['step']} step: "
+                               f"{stopped['error']}")
+
+
 def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = None,
                retriever: Retriever | None = None, memory: SessionMemory | None = None,
                limiter: RateLimiter | None = None) -> FastAPI:
@@ -74,6 +94,10 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
     model = llm_mod.models_label() if llm is None else "custom"
     answer_llm = llm_mod.get_answer_llm() if llm is None else None   # LLM_ANSWER_MODEL, e.g. a tuned model
     llm = llm or llm_mod.get_llm()
+    # one breaker for both models: a 403 from either stops every model call of this process (module docstring)
+    breaker = CircuitBreaker()
+    llm = breaker.guard(llm, "plan")
+    answer_llm = breaker.guard(answer_llm, "answer") if answer_llm is not None else None
     retriever = retriever if retriever is not None else get_retriever()
     memory = memory or SessionMemory()
 
@@ -87,12 +111,17 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
     def health() -> dict:
         return {"status": "ok", "llm": llm_mod.provider_name(), "model": model,
                 "retriever": retriever.name if retriever else "none",
-                "db": str(db_path), "db_exists": db_path.exists()}
+                "db": str(db_path), "db_exists": db_path.exists(),
+                "model_stopped": breaker.stopped}   # None while model calls are allowed; still a 200 when set
 
     @app.post("/ask", response_model=AgentResponse,
               responses={429: {"description": "A request limit is reached. detail: {error, limit, retry_after_s, "
                                               "message}; the Retry-After header has the seconds to wait."}})
     def ask(req: AskRequest, request: Request) -> AgentResponse:
+        if breaker.stopped is not None:   # checked before the limits, so a stopped service uses no quota
+            log.error("ask refused: model stopped after %s", breaker.stopped["reason"],
+                      extra={"fields": {"event": "model_stopped", "behavior": "error", **breaker.stopped}})
+            return stopped_response(req, breaker.stopped)
         refused = limiter.check(client_key(request, hops))
         if refused:
             log.warning("ask refused: %s limit, retry after %d s", refused.limit, refused.retry_after_s,
@@ -112,6 +141,11 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
                                 session_id=req.session_id, today=workflow.today_from_env(), model=model,
                                 answer_llm=answer_llm)
             version = data_version(con)
+        if breaker.stopped is not None:   # closed when this question started, so this question opened it
+            # (a refused answer step still ends in a fallback answer from the rows, so behavior can be "answer")
+            log.error("model stopped after %s at the %s step; no further model calls until a restart",
+                      breaker.stopped["reason"], breaker.stopped["step"],
+                      extra={"fields": {"event": "model_stopped", "behavior": "error", **breaker.stopped}})
         problems = "".join(f" {k}={v!r}" for k, v in (("error", resp.error),
                                                          ("answer_error", resp.trace.answer_error)) if v)
         log.log(request_level(resp), "ask session=%s behavior=%s total_ms=%d steps_ms=%s%s", resp.session_id,
