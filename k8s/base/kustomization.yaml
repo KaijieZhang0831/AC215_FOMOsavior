@@ -1,0 +1,36 @@
+# The app on any Kubernetes cluster: three Deployments and their Services, with nothing that belongs to one
+# cloud or one machine. An overlay adds where the data comes from, how the pods prove who they are and how
+# the page is reached from outside:
+#
+#   k8s/overlays/local   a cluster on your machine (kind): synthetic data, no credentials
+#   k8s/overlays/gke     GKE in the team's Google Cloud project: data from the bucket, Workload Identity
+#
+# Not in this folder on purpose: FOMO_LLM. Which model answers is the ConfigMap agent-llm, which each overlay
+# supplies its own way (k8s/README.md, "Which model answers").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fomo
+
+resources:
+  - namespace.yaml
+  - rag-api.yaml
+  - agent-api.yaml
+  - frontend.yaml
+  - network-policy.yaml
+
+# Generated ConfigMaps carry a hash of their content in their name, so a changed setting replaces the pods
+# that read it (a rolling update) instead of waiting for someone to restart them.
+configMapGenerator:
+  - name: agent-api
+    envs: [agent-api.env]
+  - name: rag-api
+    envs: [rag-api.env]
+  - name: frontend-nginx           # nginx's site configuration, mounted into the frontend pods
+    files:
+      - default.conf=frontend-nginx.conf
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: fomosavior
+    includeSelectors: false

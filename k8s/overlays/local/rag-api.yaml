@@ -1,0 +1,35 @@
+# rag-api on the local cluster: there is no published index to download, so an init container builds a small
+# one first, from the four sample documents the rag tests use (src/rag/tests/fixtures/docs.sample.jsonl, in
+# the ConfigMap local-fixtures). It embeds them with the model that is inside the image, so nothing is
+# downloaded. `rag serve` then starts on that store exactly as it does on a downloaded one.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-api
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: build-sample-index
+          image: fomo/rag
+          args: ["index", "--input", "/fixtures/docs.sample.jsonl"]
+          envFrom:
+            - configMapRef: {name: rag-api}
+          resources:
+            requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: vector-db, mountPath: /app/vector_db}
+            - {name: fixtures, mountPath: /fixtures, readOnly: true}
+      containers:
+        - name: rag-api
+          resources:
+            requests: {cpu: 100m, memory: 512Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 1Gi}
+      volumes:
+        - name: fixtures
+          configMap:
+            name: local-fixtures

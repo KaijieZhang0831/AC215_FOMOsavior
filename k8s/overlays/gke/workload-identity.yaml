@@ -1,0 +1,24 @@
+# Workload Identity Federation for GKE: each pod's Kubernetes service account acts as one Google service
+# account, and the pod gets short-lived tokens for it from the cluster's metadata server. No key file is in
+# an image, a manifest, a Secret or the repository.
+#
+# The Google service accounts, what they may do and the bindings that allow these two Kubernetes service
+# accounts (and only these) to use them are created by infra/ (Pulumi):
+#
+#   fomo-gke-agent   read objects of the data bucket; Vertex AI only while fomo:vertexAccess is true
+#   fomo-gke-rag     read objects of the data bucket
+#
+# The frontend has no Google identity: it calls nothing but agent-api.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-api
+  annotations:
+    iam.gke.io/gcp-service-account: fomo-gke-agent@ac215-508704.iam.gserviceaccount.com
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rag-api
+  annotations:
+    iam.gke.io/gcp-service-account: fomo-gke-rag@ac215-508704.iam.gserviceaccount.com

@@ -1,0 +1,30 @@
+# agent-api on the local cluster: build the synthetic metrics database, then serve it. The same two steps
+# as docker-compose.demo.yml: `fake-db` refuses to write where FOMO_DB_PATH points (that guards the real
+# snapshot), so it runs without the variable. It reads the corpus's metrics schema, which is not in the
+# agent image, from the ConfigMap local-fixtures at the path it looks in by default.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-api
+spec:
+  template:
+    spec:
+      containers:
+        - name: agent-api
+          command: ["sh", "-c"]
+          args:
+            - >-
+              env -u FOMO_DB_PATH python -m agent fake-db --out "$FOMO_DB_PATH" --end 2026-10-14 --force
+              && exec python -m agent serve --host 0.0.0.0 --port 8000
+          resources:           # a laptop, and a database of a few hundred kilobytes
+            requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "1", memory: 1Gi, ephemeral-storage: 1Gi}
+          volumeMounts:
+            - name: fixtures
+              mountPath: /app/src/corpus/corpus/metrics_schema.sql
+              subPath: metrics_schema.sql
+              readOnly: true
+      volumes:
+        - name: fixtures
+          configMap:
+            name: local-fixtures

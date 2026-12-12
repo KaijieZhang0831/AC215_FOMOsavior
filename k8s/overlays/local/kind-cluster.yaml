@@ -1,0 +1,12 @@
+# The kind cluster scripts/k8s_local.sh creates: one node, and the frontend's NodePort (30080) published on
+# port 8080 of this machine only (127.0.0.1, not the network).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: fomo-local
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 8080
+        listenAddress: "127.0.0.1"
+        protocol: TCP

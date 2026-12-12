@@ -1,0 +1,24 @@
+# The frontend on the local cluster: one replica to start with (the scaling check changes it), and a
+# NodePort, which kind-cluster.yaml publishes on 127.0.0.1:8080 of this machine.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+spec:
+  replicas: 1
+  template:
+    spec:
+      containers:
+        - name: frontend
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  type: NodePort
+  ports:
+    - {name: http, port: 80, targetPort: http, nodePort: 30080}

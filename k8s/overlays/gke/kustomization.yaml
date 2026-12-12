@@ -1,0 +1,47 @@
+# The app on GKE (Autopilot) in the team's Google Cloud project. Applied by scripts/deploy_gke.sh, which
+# also creates the cluster and the identities these manifests name (infra/, Pulumi).
+#
+# What this overlay adds to k8s/base:
+#   data        agent-api downloads the newest published data version and rag-api the pinned vector index
+#               from the project's bucket when a pod starts (agent-api.env, rag-api.env)
+#   identity    Workload Identity: the Kubernetes service accounts act as Google service accounts that may
+#               read the bucket; no key file anywhere (workload-identity.yaml)
+#   entry       the frontend Service becomes a load balancer with a public address (frontend-service.yaml)
+#   images      from the project's Artifact Registry; scripts/deploy_gke.sh puts the git commit in place of
+#               the tag GIT_SHA below. (Applied by hand, `kubectl apply -k` on this folder gives pods that
+#               cannot start: there is no image with that tag and no ConfigMap agent-llm. Use the script.)
+#
+# What it does not contain: FOMO_LLM. On this cluster the ConfigMap agent-llm is not a file. The deploy
+# script creates it once with FOMO_LLM=fake and never changes it again; `scripts/deploy_gke.sh llm ...` is the
+# only thing that does. A merge to main, a redeploy or a reviewer's typo therefore cannot switch a real model
+# on, or back on after it was switched off (k8s/README.md, "Which model answers").
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fomo
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: agent-api
+    behavior: merge
+    envs: [agent-api.env]
+  - name: rag-api
+    behavior: merge
+    envs: [rag-api.env]
+
+patches:
+  - path: workload-identity.yaml
+  - path: frontend-service.yaml
+
+images:
+  - name: fomo/agent
+    newName: us-east1-docker.pkg.dev/ac215-508704/fomo/agent
+    newTag: GIT_SHA
+  - name: fomo/rag
+    newName: us-east1-docker.pkg.dev/ac215-508704/fomo/rag
+    newTag: GIT_SHA
+  - name: fomo/frontend
+    newName: us-east1-docker.pkg.dev/ac215-508704/fomo/frontend
+    newTag: GIT_SHA

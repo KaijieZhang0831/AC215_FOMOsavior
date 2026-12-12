@@ -6,13 +6,17 @@ program declared, as (type, name, inputs) records, once all of them are register
 from __future__ import annotations
 
 import asyncio
+import shutil
 from dataclasses import dataclass
+from pathlib import Path
 
 import pulumi
 import pytest
 
 from fomo_infra.settings import Settings
 
+ROOT = Path(__file__).resolve().parents[2]           # the repository
+REAL_KUBECTL = shutil.which("kubectl")               # renders the manifests (kubectl kustomize); no cluster needed
 PROJECT = "demo-project-123"
 NUMBER = "123456789012"
 

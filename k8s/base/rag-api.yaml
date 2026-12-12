@@ -1,0 +1,88 @@
+# rag-api: the retrieval service (src/rag, POST /retrieve). Only agent-api calls it, at http://rag-api:8001.
+# It has no route from outside the cluster, and network-policy.yaml refuses every pod but agent-api.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: rag-api
+automountServiceAccountToken: false   # the pod never calls the Kubernetes API
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-api
+  labels: {app: rag-api}
+spec:
+  replicas: 1          # each replica holds the whole index in memory
+  revisionHistoryLimit: 3
+  # longer than the start-up probe's 15 minutes (the default, 10 minutes, would report a slow but healthy
+  # start as a failed rollout)
+  progressDeadlineSeconds: 1200
+  selector:
+    matchLabels: {app: rag-api}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels: {app: rag-api}
+    spec:
+      serviceAccountName: rag-api
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: rag-api
+          image: fomo/rag
+          args: ["serve", "--host", "0.0.0.0", "--port", "8001"]
+          ports:
+            - {name: http, containerPort: 8001}
+          envFrom:
+            - configMapRef: {name: rag-api}
+          resources:
+            # the index with 10 release notes per repository is a 0.7 GB archive and about 1.4 GB unpacked;
+            # both exist for a moment at start-up (rag/fetch_index.py unpacks next to the store, then moves
+            # it in). The store and the embedding model are held in memory while serving.
+            requests: {cpu: "1", memory: 4Gi, ephemeral-storage: 6Gi}
+            limits: {cpu: "1", memory: 4Gi, ephemeral-storage: 6Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: vector-db, mountPath: /app/vector_db}
+          lifecycle:
+            preStop:      # a rollout: stay up until the Service has stopped sending to this pod
+              exec: {command: ["sleep", "5"]}
+          # Started = the service answers AND its index holds chunks (GET /health says "ok", not "empty").
+          # `rag serve` listens only after it has downloaded and unpacked the index and run a first query,
+          # so this also covers the embedding model. Up to 15 minutes.
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import json, sys, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4)); sys.exit(0 if h.get('status') == 'ok' and h.get('chunks', 0) > 0 else 1)"
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 180
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: vector-db
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-api
+spec:
+  type: ClusterIP
+  selector: {app: rag-api}
+  ports:
+    - {name: http, port: 8001, targetPort: http}

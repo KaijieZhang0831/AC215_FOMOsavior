@@ -1,0 +1,38 @@
+# Who may open a connection to the two Python services. ClusterIP already keeps them off the internet; these
+# policies also keep every other pod of the cluster away from them:
+#
+#   agent-api :8000   only from the frontend pods (their nginx forwards the page's API calls)
+#   rag-api   :8001   only from the agent-api pods
+#
+# The frontend has no policy: it is the public entry. Outgoing connections are not restricted (agent-api
+# reaches Cloud Storage and, when a real model is switched on, Vertex AI). A node's own kubelet probes are
+# not subject to these policies. Enforced by GKE Dataplane V2 (Autopilot) and by kind's default network.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agent-api-from-frontend
+spec:
+  podSelector:
+    matchLabels: {app: agent-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: frontend}
+      ports:
+        - {protocol: TCP, port: 8000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rag-api-from-agent
+spec:
+  podSelector:
+    matchLabels: {app: rag-api}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: agent-api}
+      ports:
+        - {protocol: TCP, port: 8001}

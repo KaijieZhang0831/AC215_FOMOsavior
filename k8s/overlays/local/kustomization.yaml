@@ -1,0 +1,48 @@
+# The app on a Kubernetes cluster on your own machine (kind), with no credentials and no real model:
+#
+#   scripts/k8s_local.sh up      cluster, images, these manifests; then http://localhost:8080
+#   scripts/k8s_local.sh test    the checks of k8s/README.md, "Local cluster"
+#   scripts/k8s_local.sh down    delete the cluster
+#
+# What differs from GKE (k8s/overlays/gke):
+#   data        agent-api builds the synthetic metrics database at start-up (`agent fake-db`, as in
+#               docker-compose.demo.yml); rag-api indexes four sample documents in an init container
+#   model       FOMO_LLM=fake, fixed here: this overlay cannot call a model
+#   retrieval   FOMO_RETRIEVER=http, so one question goes frontend -> agent-api -> rag-api
+#   entry       the frontend Service is a NodePort (30080), which kind-cluster.yaml publishes on 127.0.0.1:8080
+#   images      built on this machine and loaded into the cluster (fomo-local/*:dev)
+#
+# Two files of the repository are mounted from the ConfigMap local-fixtures, which scripts/k8s_local.sh
+# creates because Kustomize does not read files outside its own folder: the corpus's metrics schema
+# (src/corpus/corpus/metrics_schema.sql) and the sample documents (src/rag/tests/fixtures/docs.sample.jsonl).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: fomo
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: agent-api
+    behavior: merge
+    envs: [agent-api.env]
+  - name: agent-llm                # which model answers: here it is a file like any other, and it says fake
+    literals:
+      - FOMO_LLM=fake
+
+patches:
+  - path: agent-api.yaml
+  - path: rag-api.yaml
+  - path: frontend.yaml
+
+images:
+  - name: fomo/agent
+    newName: fomo-local/agent
+    newTag: dev
+  - name: fomo/rag
+    newName: fomo-local/rag
+    newTag: dev
+  - name: fomo/frontend
+    newName: fomo-local/frontend
+    newTag: dev

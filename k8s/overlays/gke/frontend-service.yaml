@@ -1,0 +1,17 @@
+# The public entry on GKE: the frontend Service as a load balancer (a regional passthrough Network Load
+# Balancer, created by GKE with one public IPv4 address). It is the only object of the app with an address
+# outside the cluster.
+#
+# externalTrafficPolicy Local keeps the caller's address: nginx sees it, appends it to X-Forwarded-For, and
+# agent-api's request limits count that caller (k8s/base/agent-api.env, FOMO_FORWARDED_HOPS=1). With the
+# default (Cluster) every caller would look like a cluster node.
+#
+# HTTP only: a certificate needs a domain name, which the project does not have (k8s/README.md,
+# "Known limitations").
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local

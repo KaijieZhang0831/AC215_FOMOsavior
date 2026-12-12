@@ -1,0 +1,99 @@
+# agent-api: the FastAPI service behind POST /ask (src/agent). Reachable only inside the cluster: its one
+# caller is the frontend's nginx, which forwards /api/ask, /api/sessions/<id> and /api/health to it
+# (frontend-nginx.conf). It has no route from outside and network-policy.yaml refuses every other pod.
+#
+# One replica on purpose: conversation memory (src/agent/agent/memory.py) and the request limits of
+# POST /ask (src/agent/agent/ratelimit.py) live in the process, so a second replica would split
+# conversations and double the limits. The scaling demonstration uses the frontend (k8s/README.md).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-api
+automountServiceAccountToken: false   # the pod never calls the Kubernetes API
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-api
+  labels: {app: agent-api}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  # a rollout is reported as failed only after the start-up probe has had its full time
+  progressDeadlineSeconds: 900
+  selector:
+    matchLabels: {app: agent-api}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # a new pod is ready before the old one stops
+  template:
+    metadata:
+      labels: {app: agent-api}
+    spec:
+      serviceAccountName: agent-api
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60     # a question that is being answered may finish
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: agent-api
+          image: fomo/agent
+          args: ["serve", "--host", "0.0.0.0", "--port", "8000"]
+          ports:
+            - {name: http, containerPort: 8000}
+          envFrom:
+            - configMapRef: {name: agent-api}
+            # FOMO_LLM. Not optional: without a stated answer to "which model", the pod does not start.
+            - configMapRef: {name: agent-llm}
+          env:
+            - name: OPENAI_API_KEY          # only read with FOMO_LLM=openai; the secret normally does not exist
+              valueFrom:
+                secretKeyRef: {name: llm-keys, key: openai-api-key, optional: true}
+          resources:
+            # 4Gi is what the Cloud Run service has run with since Milestone 3: the keyword index over the
+            # corpus takes about 1.2 GiB and the downloaded files are held in memory while they are written
+            requests: {cpu: "1", memory: 4Gi, ephemeral-storage: 4Gi}
+            limits: {cpu: "1", memory: 4Gi, ephemeral-storage: 4Gi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /app/data}
+          lifecycle:
+            preStop:      # a rollout: stay up until the Service has stopped sending to this pod
+              exec: {command: ["sleep", "5"]}
+          # Started = the API answers AND the database it reads exists (GET /health, db_exists; the check
+          # docker-compose.yml uses). /health alone answers 200 without a database, and every question
+          # would then come back as an error, so a pod in that state must never replace a working one.
+          # Start-up downloads the data first: up to 10 minutes. /health makes no model call.
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import json, sys, urllib.request; h = json.load(urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)); sys.exit(0 if h.get('db_exists') else 1)"
+            periodSeconds: 5
+            timeoutSeconds: 10
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-api
+spec:
+  type: ClusterIP
+  selector: {app: agent-api}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

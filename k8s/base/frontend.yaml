@@ -1,0 +1,71 @@
+# frontend: the built React page served by nginx (src/frontend), and the one way in from outside. The same
+# nginx forwards the page's API calls to agent-api inside the cluster (frontend-nginx.conf), so the image is
+# built with VITE_API_URL=/api and the browser only ever talks to this address.
+#
+# Stateless, so this is the Deployment the scaling demonstration changes (k8s/README.md, "Scaling").
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: frontend
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: {app: frontend}
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {app: frontend}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  template:
+    metadata:
+      labels: {app: frontend}
+    spec:
+      serviceAccountName: frontend
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: frontend
+          image: fomo/frontend
+          ports:
+            - {name: http, containerPort: 80}
+          resources:
+            requests: {cpu: 250m, memory: 256Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+          # /healthz is answered by nginx itself, so the page stays in service while agent-api restarts
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          lifecycle:
+            preStop:      # scale-down: let the load balancer stop sending before nginx stops listening
+              exec: {command: ["sleep", "5"]}
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: frontend-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  type: ClusterIP          # an overlay makes it reachable: NodePort on a local cluster, LoadBalancer on GKE
+  selector: {app: frontend}
+  ports:
+    - {name: http, port: 80, targetPort: http}
