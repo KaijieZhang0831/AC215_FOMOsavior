@@ -49,6 +49,7 @@ What was run for this document, and what was not:
     [CI](#continuous-integration)
 11. [Design decisions, limitations and future work](#11-design-decisions-limitations-and-future-work):
     [decisions](#why-the-demo-uses-a-fake-llm) · [failure handling](#how-failures-are-handled) ·
+    [demand feedback loop](#demand-feedback-loop-milestone-5-designed-partly-built) ·
     [known limitations](#known-limitations) · [future work](#future-work)
 
 Diagrams and pictures:
@@ -193,14 +194,22 @@ has no frontend test.
 ### What is not built
 
 The mock-ups mark these parts as planned, and they are not in the application: conversation history (a History
-button and a conversation panel), a trend chart, a time-per-step panel, feedback buttons, a data-freshness panel,
-one-click options on the clarify card, a progress indicator for the workflow steps, a "closest we can show"
-suggestion on refusals, a "what the data can't tell" box on partial answers and a retry button.
+button and a conversation panel), one-click options on the clarify card, a "closest we can show" suggestion on
+refusals and a "what the data can't tell" box on partial answers.
+
+Built in Milestone 5 (all in `src/frontend`, tested with Vitest): a time-per-step panel in the evidence panel
+(from `trace.steps_ms`), the date the data reaches under each answer, a "Try again" button after an error, a
+seconds counter while a question runs (it counts time; it does not know which step is running), a "Was this
+answer helpful?" row with a comment box when the answer was not (`POST /feedback`), and at the foot of the page
+what other users ask about ([demand feedback loop](#demand-feedback-loop-milestone-5-designed-partly-built)).
 
 Two parts that the mock-ups mark as built are simpler in the application than drawn:
 
-- The areas list is a "Domains" list of two fixed entries with a repository count. It has no refresh date and is
-  not connected to the data.
+- The "Domains" list (Milestone 5) holds the corpus's 63 areas in the groups of `config/areas.yaml`, with a
+  search box and each area's repo count. It is a file written offline (`python -m training.domains --db
+  fomo.duckdb` writes `src/frontend/src/domains.json`), so the counts are those of the snapshot it was run on
+  (2026-10-28 now) and change only when it runs again. Clicking an area fills the question box with an example
+  question; the area is not sent to the API.
 - The answer card has no line for the metric and the time window. The definition and the data window are shown in
   the evidence panel.
 
@@ -1152,6 +1161,75 @@ covered by unit tests (`src/agent/tests/test_hybrid.py`) but was not run in Dock
 | Docker is not running when the demo is started | the start script stops with a message and exit code 1 | `test_demo.py` |
 | the demo is up but the API does not report its database | the start script prints no addresses and exits non-zero | `test_demo.py` |
 | `docker compose up --wait` fails or times out in the demo | the start script prints where to find the logs and exits with code 1 | not tested: the stand-in `docker` of the tests always succeeds |
+
+### Demand feedback loop (Milestone 5: designed, partly built)
+
+**Figure 10. Demand feedback loop.** Solid arrows exist in the code; dashed arrows are planned.
+
+```mermaid
+flowchart LR
+    classDef runtime fill:#dbeafe,stroke:#2563eb,color:#111827
+    classDef offline fill:#e5e7eb,stroke:#6b7280,color:#111827
+    classDef store fill:#fde68a,stroke:#d97706,color:#111827
+
+    WF["agent workflow"]:::runtime
+    LOG[("ask log<br/>one JSON line per question<br/>Cloud Logging")]:::store
+    DEM["demand report<br/>training.demand"]:::offline
+    CFG[("config/areas.yaml")]:::store
+    CORPUS["corpus pipeline<br/>next daily run"]:::offline
+    QB[("benchmark questions")]:::store
+    TRIG["retrain check<br/>fingerprint"]:::offline
+
+    WF -- "behavior, keywords,<br/>repos, areas, cited posts" --> LOG
+    FB["page: Was this answer helpful?<br/>POST /feedback"]:::runtime -- "helpful, comment" --> LOG
+    DEM -- "page for users:<br/>trends.html" --> PAGE["foot of the main page"]:::runtime
+    LOG -. "export: planned,<br/>needs a log sink" .-> DEM
+    DEM -. "areas to add or widen,<br/>a person decides" .-> CFG
+    CFG --> CORPUS
+    DEM -. "refused and partial questions,<br/>a person reviews" .-> QB
+    QB --> TRIG
+```
+
+**Purpose.** The loop turns how the app is used into input for the next version: which areas users ask
+about most, where the app often refuses or gives only a partial answer, and which answers users say did not
+help. Frequent refusals in an area usually
+mean the corpus does not track the projects users want, so the loop points at data gaps as well as at demand.
+
+**Why it goes through the offline half.** The runtime never feeds back into the data directly. No question calls
+GitHub, and `docs.jsonl` keeps a single writer, the corpus pipeline, with versions that do not change once
+published. Both properties keep answers fast and reproducible and keep the evaluation fingerprint meaningful. So
+the log is read by an offline report, and changes reach the data only through the next corpus run.
+
+**Privacy.** The log does not hold the question. `request_fields` in [`api.py`](../src/agent/agent/api.py)
+records its length and the fields from [`demand_fields.py`](../src/agent/agent/demand_fields.py): up to eight
+keywords (lower-cased, singular, without stop words, numbers, e-mail or web addresses; a few two-word terms such
+as `world-model` kept together), the repos written as
+`owner/name`, the areas the generated SQL filtered on, and the titles of the Hacker News posts the answer cited
+(public data). When the content filter flags a question, no keyword or repo is kept at all. Keywords are still words a user typed, so they stay in Cloud Logging under its retention
+and are read only by the offline report. No model is called for any of it: plain string rules.
+
+**A person reviews both outputs.** The report suggests areas to add or widen and questions that could become
+benchmark items, but it changes neither `config/areas.yaml` nor the question bank. A few users, or a burst of
+automated requests, could otherwise steer what the corpus tracks and what the model is tested on. A small area
+with one refusal in two questions also says little, so the report ranks only areas with enough questions.
+
+**Built and planned.**
+
+| Part | State |
+|---|---|
+| one JSON log line per `/ask` (`FOMO_LOG_FORMAT=json` in `k8s/base/agent-api.env`), read by Cloud Logging | built |
+| `keywords`, `repos`, `areas` and cited `posts` in that line (`demand_fields.py`) | built in this change, tested with the fake model |
+| `POST /feedback` (helpful or not, a comment of at most 500 characters with addresses replaced and flagged text withheld; 20 a minute per client; no model call), its route in the cluster's nginx, and the row under each answer | built in this change, tested with the fake model and Vitest; the nginx route by the same checks as the other routes |
+| feedback in the developers' report: each rating joined to the last question of its session, "not helpful" rates per area and keyword, the latest comments | built in this change, tested on made-up logs only |
+| report for developers: `python -m training.demand report LOG.jsonl [--since 7d]`, counts for the whole log or the last N days, refusals and partial answers, the terms rising against the period before, possible data gaps | built in this change, tested on made-up logs only |
+| page for users, "See what other users care about" (`--html`, with `--db` for the repo lists): a keyword or area cloud for the past 24 hours, 3 or 7 days, word size proportional to the number of questions; a 30-day timeline where hovering a point shows the cloud at that time and clicking a word shows its trend in the same window; the most-starred tracked repos for the chosen word (from the metrics snapshot, opened read-only); the most cited posts and what is rising. It holds only the derived fields, no behavior or session. One static file, no network. The main page links to it (`src/frontend/public/trends.html`, served by the frontend's nginx at `/trends.html`) | built in this change; now holds made-up questions, and says so on the page |
+| retrain check that notices a changed question bank (`python -m training.retrain check`) | built in the ML-workflow pull request |
+| a log sink that exports the log to a bucket or BigQuery | planned; creates a cloud resource, so it needs authorisation |
+| a review step for each output | planned; done by hand for now |
+
+The loop has not run on real traffic. The cluster serves the fake model for now, so its log would describe test
+requests, not real demand; `python -m training.demand sample` writes a made-up log, marked `"sample": true`,
+whose post titles say they are samples, and the page then shows a one-line note that it is a preview from sample questions. The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
 
 ### Known limitations
 

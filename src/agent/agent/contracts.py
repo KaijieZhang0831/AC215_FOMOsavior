@@ -38,6 +38,13 @@ class AskRequest(BaseModel):
     session_id: str | None = None         # reuse the id from the last response to keep context
 
 
+class FeedbackRequest(BaseModel):
+    """Was the answer of this session helpful? A comment only when it was not (the page asks for one then)."""
+    session_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    helpful: bool
+    comment: str = Field(default="", max_length=500)
+
+
 class Table(BaseModel):
     columns: list[str]
     rows: list[list[Any]]                 # JSON values: dates as ISO strings, decimals as floats

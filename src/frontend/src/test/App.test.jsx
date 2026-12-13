@@ -1,5 +1,5 @@
 // Integration tests of the page: App with its components and the API client, the network replaced by a fake fetch.
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App.jsx";
@@ -30,6 +30,83 @@ describe("App", () => {
   it("starts with an empty state that says what will appear", () => {
     render(<App />);
     expect(screen.getByText(/The SQL, metric definition, data window and sources/)).toBeInTheDocument();
+  });
+
+  it("shows what other users care about at the foot of the page, linked from the header", () => {
+    const { container } = render(<App />);
+    expect(screen.getByRole("link", { name: /See what other users care about/ })).toHaveAttribute("href", "#trends");
+    const frame = container.querySelector("#trends iframe");
+    expect(frame).toHaveAttribute("src", "/trends.html?embed");
+    window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin,
+                                                        data: { type: "fomo-trends-height", height: 1234 } }));
+    window.dispatchEvent(new MessageEvent("message", { origin: "https://elsewhere.example",
+                                                        data: { type: "fomo-trends-height", height: 1 } }));
+    return waitFor(() => expect(frame.style.height).toBe("1234px"));
+  });
+
+  it("lists the tracked areas and fills the question box from one", async () => {
+    render(<App />);
+    expect(screen.getByText(/\d+ tracked areas/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /AI agents and agent frameworks/ }));
+    expect(screen.getByRole("textbox")).toHaveValue(
+      "Which projects in AI agents and agent frameworks gained the most stars in the past 30 days?");
+  });
+
+  it("asks whether the answer helped and sends a comment when it did not", async () => {
+    const fetch = vi.fn((url) => (url.endsWith("/ask") ? reply(ANSWER) : reply({ ok: true })));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    await ask("Which Rust databases are hot?");
+    await screen.findByText("Turso gained the most stars.");
+    await userEvent.click(screen.getByRole("button", { name: "No" }));
+    await userEvent.type(screen.getByLabelText(/What was missing or wrong/), "The repo I want is not tracked");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("Thanks for the feedback.")).toBeInTheDocument();
+    const [url, init] = fetch.mock.calls[1];
+    expect(url).toMatch(/\/feedback$/);
+    expect(JSON.parse(init.body)).toEqual({ session_id: "s1", helpful: false, comment: "The repo I want is not tracked" });
+  });
+
+  it("sends a plain yes, and says so when feedback cannot be sent", async () => {
+    let feedbackOk = true;
+    const fetch = vi.fn((url) => (url.endsWith("/ask") ? reply(ANSWER) : reply({}, feedbackOk ? 200 : 500)));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    await ask("q1");
+    await screen.findByText("Turso gained the most stars.");
+    await userEvent.click(screen.getByRole("button", { name: "Yes" }));
+    expect(await screen.findByText("Thanks for the feedback.")).toBeInTheDocument();
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ session_id: "s1", helpful: true, comment: "" });
+    feedbackOk = false;
+    await ask("q2");                                             // a new answer gets a new question
+    await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    expect(await screen.findByText(/Could not send the feedback/)).toBeInTheDocument();
+  });
+
+  it("tries the same question again after a failure", async () => {
+    const fetch = vi.fn()
+      .mockImplementationOnce(() => Promise.reject(new Error("Failed to fetch")))
+      .mockReturnValueOnce(reply({ ...ANSWER, behavior: "error", answer: "The database is not available right now." }))
+      .mockReturnValueOnce(reply(ANSWER));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    await ask("Which Rust databases are hot?");
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("The database is not available right now.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Turso gained the most stars.")).toBeInTheDocument();
+    expect(fetch.mock.calls.map((c) => JSON.parse(c[1].body).question)).toEqual(Array(3).fill("Which Rust databases are hot?"));
+  });
+
+  it("counts the seconds while it waits for an answer", async () => {
+    let answer;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+    render(<App />);
+    await ask("slow question");
+    expect(screen.getByRole("status")).toHaveTextContent(/Working on it… 0 s/);
+    answer({ ok: true, status: 200, json: () => Promise.resolve(ANSWER) });
+    expect(await screen.findByText("Turso gained the most stars.")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("sends the question to POST /ask and shows the answer with its evidence", async () => {

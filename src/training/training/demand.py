@@ -1,0 +1,685 @@
+"""Offline demand report from /ask log lines: what users ask about, how that changes, where the data falls short.
+
+    python -m training.demand report LOG.jsonl [--since 7d] [--min-count 5] [--json]
+                                    [--html OUT.html [--db fomo.duckdb]]
+    python -m training.demand sample OUT.jsonl [--days 30] [--seed 0] [--areas config/areas.yaml]
+
+LOG.jsonl holds one JSON object per line: the agent's own log line (`request_fields` in agent/api.py) or a
+Cloud Logging export, where that object sits under "jsonPayload" and the time under "timestamp". Only lines
+with event == "ask" count. The log never holds the question text; demand is read from derived fields
+(agent/demand_fields.py): keywords, repos, areas, the Hacker News posts the answer cited, and the behavior.
+Keywords are made singular again here, so older logs count the same way.
+
+  report  for developers: counts for the whole log or the last N days (--since 7d), refusals and partial
+          answers, the terms rising against the period before, possible data gaps. --html also writes the
+          page for users, "See what other users care about": a keyword or area cloud for the past 24 hours,
+          3 or 7 days, a 30-day timeline (hover a point to see the cloud at that time, click a word to see its
+          trend), the most-starred repos for the chosen word (from --db, a metrics snapshot opened read-only),
+          the most cited posts and what is rising
+  sample  writes a made-up log over the corpus's real areas (config/areas.yaml), with feedback on about a
+          third of the answers, to try the report on; every entry carries "sample": true
+
+Feedback (POST /feedback: helpful or not, and a comment) is joined to the question it rates by session, so
+the developers' report shows which areas and keywords get unhelpful answers and what people wrote. The
+users' page does not show feedback.
+
+The report only suggests. It changes neither config/areas.yaml nor the question bank: a person decides.
+Reads and writes local files only: no model, no cloud.
+
+Exit codes: 0 done, 2 no ask entries (in the window).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import random
+import re
+import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from agent.content_filter import blocked_repo, flagged
+from agent.demand_fields import keywords, singular
+
+BEHAVIORS = ("answer", "partial", "clarify", "refuse", "error")
+KINDS = ("keywords", "repos", "areas")
+NONE = "(none recorded)"   # entries without areas: older logs, or questions outside every area
+PAGE_DAYS = 30
+LEADERS = 10
+AREAS_YAML = Path(__file__).resolve().parents[3] / "config" / "areas.yaml"
+_FRACTION = re.compile(r"(\.\d{6})\d+")
+_SINCE = re.compile(r"^(\d+)d$")
+
+
+# ---------- reading ----------
+
+def parse_time(value) -> datetime | None:
+    """An RFC 3339 time as Cloud Logging writes it (nanoseconds, Z) as an aware datetime, or None."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        t = datetime.fromisoformat(_FRACTION.sub(r"\1", value.strip()).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def names(value) -> list[str]:
+    """Distinct non-empty strings from a field that may be missing, a string or a list."""
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return []
+    return list(dict.fromkeys(v for v in value if isinstance(v, str) and v))
+
+
+def post_titles(value) -> list[str]:
+    """Titles from the posts field: a list of {"title": ...} objects (or plain titles)."""
+    if not isinstance(value, list):
+        return []
+    titles = [p.get("title") if isinstance(p, dict) else p for p in value]
+    return list(dict.fromkeys(t for t in titles if isinstance(t, str) and t))
+
+
+def normalise(e: dict) -> dict:
+    """Singular keywords (logs from before the agent made them singular)."""
+    return {**e, "keywords": list(dict.fromkeys(singular(w.lower()) for w in names(e.get("keywords"))))}
+
+
+def read_entries(path: Path | str, event: str = "ask") -> list[dict]:
+    """The entries of one event ("ask" or "feedback") in a log file, normalised, each with "_time"
+    (datetime or None). Unwraps "jsonPayload"; skips blank lines, lines that are not JSON objects and
+    other events."""
+    entries = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        stamp = obj.get("timestamp")
+        if isinstance(obj.get("jsonPayload"), dict):
+            obj = obj["jsonPayload"]
+        if obj.get("event") == event:
+            entries.append({**normalise(obj), "_time": parse_time(obj.get("timestamp") or stamp)})
+    return entries
+
+
+def latest(entries: list[dict]) -> datetime | None:
+    times = [e["_time"] for e in entries if e.get("_time")]
+    return max(times) if times else None
+
+
+def between(entries: list[dict], start: datetime | None, end: datetime | None) -> list[dict]:
+    """Entries with start < time <= end. Entries without a time are kept only when no bound is set."""
+    if start is None and end is None:
+        return list(entries)
+    return [e for e in entries if e.get("_time") and (start is None or e["_time"] > start)
+            and (end is None or e["_time"] <= end)]
+
+
+# ---------- counting ----------
+
+def summarize(entries: list[dict], min_count: int = 5, top: int = 10) -> dict:
+    """Counts for a report. An entry that names two areas counts once in each.
+
+    gap_rate = (refused + partial) / asked. `gaps` keeps the areas with at least `min_count`
+    questions, highest gap_rate first: a rate from two questions says little."""
+    total = len(entries)
+    behaviors = Counter(e.get("behavior") if e.get("behavior") in BEHAVIORS else "other" for e in entries)
+    calls = [e["llm_calls"] for e in entries
+             if isinstance(e.get("llm_calls"), (int, float)) and not isinstance(e.get("llm_calls"), bool)]
+
+    areas: dict[str, dict] = {}
+    terms = {k: Counter() for k in ("keywords", "repos", "posts")}
+    for e in entries:
+        for area in names(e.get("areas")) or [NONE]:
+            a = areas.setdefault(area, {"asked": 0, "refused": 0, "partial": 0})
+            a["asked"] += 1
+            a["refused"] += e.get("behavior") == "refuse"
+            a["partial"] += e.get("behavior") == "partial"
+        for kind, counter in terms.items():
+            counter.update(post_titles(e.get(kind)) if kind == "posts" else names(e.get(kind)))
+    for a in areas.values():
+        a["gap_rate"] = (a["refused"] + a["partial"]) / a["asked"]
+
+    gaps = sorted((n for n, a in areas.items() if a["asked"] >= min_count),
+                  key=lambda n: (-areas[n]["gap_rate"], -areas[n]["asked"], n))
+    times = [e["_time"] for e in entries if e.get("_time")]
+    return {
+        "total": total,
+        "first": min(times).isoformat() if times else None,
+        "last": max(times).isoformat() if times else None,
+        "behaviors": {b: behaviors[b] for b in (*BEHAVIORS, "other") if behaviors[b]},
+        "shares": {b: n / total for b, n in behaviors.items()} if total else {},
+        "llm_calls": {"total": sum(calls), "mean": sum(calls) / len(calls) if calls else None,
+                      "entries": len(calls)},
+        "areas": dict(sorted(areas.items(), key=lambda kv: (-kv[1]["asked"], kv[0]))),
+        **{f"top_{k}": c.most_common(5 if k == "posts" else top) for k, c in terms.items()},
+        "min_count": min_count,
+        "gaps": [{"area": n, **areas[n]} for n in gaps],
+    }
+
+
+def trend(entries: list[dict], days: int = 7, now: datetime | None = None, min_count: int = 3,
+          top: int = 10) -> dict:
+    """The terms asked about more in the last `days` days than in the `days` before.
+
+    rising: count now >= min_count and more than before, largest increase first. A term going from 1 to 3
+    is noise, which is what min_count is for. `new` marks a term not seen at all in the period before."""
+    now = now or latest(entries)
+    if now is None:
+        return {"days": days, "now": None, "current": 0, "previous": 0, "rising": {k: [] for k in KINDS}}
+    cur = between(entries, now - timedelta(days=days), now)
+    prev = between(entries, now - timedelta(days=2 * days), now - timedelta(days=days))
+    rising = {}
+    for kind in KINDS:
+        c = Counter(t for e in cur for t in names(e.get(kind)))
+        p = Counter(t for e in prev for t in names(e.get(kind)))
+        up = [{"term": t, "now": n, "before": p[t], "change": n - p[t], "new": p[t] == 0}
+              for t, n in c.items() if n >= min_count and n > p[t]]
+        rising[kind] = sorted(up, key=lambda r: (-r["change"], -r["now"], r["term"]))[:top]
+    return {"days": days, "now": now.isoformat(), "current": len(cur), "previous": len(prev), "rising": rising}
+
+
+def feedback_summary(asks: list[dict], feedback: list[dict], min_count: int = 3, recent: int = 10) -> dict:
+    """Feedback joined to the question it rates: the last /ask of the same session at or before it.
+
+    unhelpful_rate per area and keyword over the rated questions that carry it; only terms with at least
+    `min_count` ratings are ranked. `comments`: the latest comments on unhelpful answers, for a person to read."""
+    sessions: dict[str, list[dict]] = {}
+    for a in sorted((a for a in asks if a.get("session_id")), key=lambda a: a.get("_time") or datetime.min.replace(tzinfo=timezone.utc)):
+        sessions.setdefault(a["session_id"], []).append(a)
+    rated, unmatched = [], 0
+    for f in feedback:
+        if not isinstance(f.get("helpful"), bool):
+            continue
+        before = [a for a in sessions.get(f.get("session_id"), [])
+                  if f.get("_time") is None or a.get("_time") is None or a["_time"] <= f["_time"]]
+        question = before[-1] if before else None
+        unmatched += question is None
+        rated.append((f, question or {}))
+    terms: dict[str, dict[str, list[int]]] = {"areas": {}, "keywords": {}}
+    for f, q in rated:
+        for kind in terms:
+            for t in names(q.get(kind)):
+                c = terms[kind].setdefault(t, [0, 0])
+                c[0] += 1
+                c[1] += not f["helpful"]
+    worst = {kind: sorted(({"term": t, "rated": n, "unhelpful": u, "unhelpful_rate": u / n}
+                           for t, (n, u) in counts.items() if n >= min_count),
+                          key=lambda r: (-r["unhelpful_rate"], -r["rated"], r["term"]))[:10]
+             for kind, counts in terms.items()}
+    notes = [{"time": f["_time"].isoformat() if f.get("_time") else None, "comment": f["comment"],
+              "areas": names(q.get("areas")), "keywords": names(q.get("keywords"))}
+             for f, q in rated if not f["helpful"] and isinstance(f.get("comment"), str) and f["comment"].strip()]
+    notes.sort(key=lambda n: n["time"] or "", reverse=True)
+    unhelpful = sum(not f["helpful"] for f, _ in rated)
+    return {"rated": len(rated), "helpful": len(rated) - unhelpful, "unhelpful": unhelpful,
+            "unhelpful_rate": unhelpful / len(rated) if rated else None, "unmatched": unmatched,
+            "min_count": min_count, "worst_areas": worst["areas"], "worst_keywords": worst["keywords"],
+            "comments": notes[:recent]}
+
+
+# ---------- output ----------
+
+def report(summary: dict, trends: dict | None = None, window: str = "whole log", feedback: dict | None = None) -> str:
+    """Plain text for developers."""
+    total = summary["total"]
+    lines = [f"{total} questions ({window}" + (f", {summary['first'][:10]} to {summary['last'][:10]})"
+                                              if summary["first"] else ")")]
+    lines.append("behavior: " + ", ".join(f"{b} {n} ({n / total:.0%})" for b, n in summary["behaviors"].items()))
+    c = summary["llm_calls"]
+    if c["mean"] is not None:
+        lines.append(f"model calls: {c['total']} in all, {c['mean']:.2f} per question ({c['entries']} entries)")
+    for kind, label in (("keywords", "keywords"), ("repos", "repos named"), ("posts", "posts cited")):
+        if summary[f"top_{kind}"]:
+            lines += ["", f"{label}, most first:"] + [f"  {t}: {n}" for t, n in summary[f"top_{kind}"]]
+    lines += ["", "areas (asked, refused, partial):"]
+    lines += [f"  {name}: {a['asked']}, {a['refused']}, {a['partial']}" for name, a in summary["areas"].items()]
+    if trends and trends["now"]:
+        lines += ["", f"rising: last {trends['days']} days ({trends['current']} questions) "
+                      f"against the {trends['days']} before ({trends['previous']})"]
+        for kind in KINDS:
+            rows = trends["rising"][kind]
+            if rows:
+                lines.append(f"  {kind}: " + ", ".join(
+                    f"{r['term']} {r['before']}->{r['now']}" + (" (new)" if r["new"] else "") for r in rows[:5]))
+        if not any(trends["rising"].values()):
+            lines.append("  nothing rising above the minimum count")
+    if feedback and feedback["rated"]:
+        lines += ["", f"feedback: {feedback['rated']} answers rated, {feedback['unhelpful']} not helpful "
+                      f"({feedback['unhelpful_rate']:.0%})" + (f", {feedback['unmatched']} without their question"
+                                                               if feedback["unmatched"] else "")]
+        for kind in ("areas", "keywords"):
+            rows = feedback[f"worst_{kind}"][:5]
+            if rows:
+                lines.append(f"  least helpful {kind} (at least {feedback['min_count']} ratings): " + ", ".join(
+                    f"{r['term']} {r['unhelpful']}/{r['rated']}" for r in rows))
+        for n in feedback["comments"][:5]:
+            where = ", ".join(n["areas"] or n["keywords"][:3]) or "no area"
+            lines.append(f"  - {(n['time'] or '')[:10]} [{where}] {n['comment']}")
+    lines += ["", f"possible data gaps (areas with at least {summary['min_count']} questions, "
+                  "most refused or partial first):"]
+    lines += [f"  {g['area']}: {g['gap_rate']:.0%} of {g['asked']}" for g in summary["gaps"]] or ["  none yet"]
+    lines += ["", "Suggestions only: a person decides what goes into config/areas.yaml or the question bank."]
+    return "\n".join(lines)
+
+
+def leaders(db: Path | str, words: list[str], areas: list[str], top: int = LEADERS) -> dict:
+    """The most-starred repos for each keyword and area, from a metrics snapshot opened read-only.
+
+    A keyword matches a repo whose name, description or area contains it as a word (plural and "-", "_", "/"
+    or a space between the parts allowed). Repos the content filter blocks are left out, and so are the
+    descriptions it flags. Returns {"as_of", "keywords": {word: rows}, "areas": {area: rows}}, each row
+    [repo, stars, stars gained in 30 days, description]."""
+    import duckdb
+
+    con = duckdb.connect(str(db), read_only=True)
+    try:
+        base = ("WITH r AS (SELECT repo_name, max(stars) AS stars, max(stars_30d) AS s30, "
+                "any_value(description) AS d, string_agg(DISTINCT area, ' ') AS a FROM repo_trends "
+                "WHERE status IN ('hot', 'seed', 'retained') GROUP BY repo_name) "
+                "SELECT repo_name, stars, s30, d FROM r WHERE {} ORDER BY stars DESC NULLS LAST, repo_name LIMIT ?")
+        as_of = con.execute("SELECT max(measured_at) FROM repo_trends").fetchone()[0]
+
+        def rows(where: str, arg: str) -> list[list]:
+            out = []
+            for name, stars, s30, desc in con.execute(base.format(where), [arg, top * 2]).fetchall():
+                if blocked_repo(name):
+                    continue
+                out.append([name, stars, s30, "" if not desc or flagged(desc) else desc[:100]])
+            return out[:top]
+
+        match = "regexp_matches(lower(repo_name || ' ' || coalesce(d, '') || ' ' || a), ?)"
+        found = {"keywords": {}, "areas": {}}
+        for w in words:
+            pattern = r"\b" + re.escape(w).replace(r"\-", r"[\s_/-]?") + r"s?\b"
+            if (r := rows(match, pattern)):
+                found["keywords"][w] = r
+        for a in areas:
+            if (r := rows("(' ' || a || ' ') LIKE ('% ' || ? || ' %')", a)):
+                found["areas"][a] = r
+    finally:
+        con.close()
+    return {"as_of": as_of.date().isoformat() if as_of else None, **found}
+
+
+def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None = None) -> dict:
+    """What the page needs for a chart of the last `days` days, and nothing else: per question its time
+    (seconds), keywords, areas and post numbers; with `db`, the most-starred repos per keyword and area.
+    No behavior, no session, no question text."""
+    end = latest(entries)
+    if end is None:
+        return {"end": None, "days": days, "sample": False, "posts": [], "rows": [], "leaders": None}
+    lead = 7          # a week more than the chart shows, so the 7-day window is full from the chart's first point
+    posts: dict[str, int] = {}
+    links: list[list[str]] = []
+    rows = []
+    kept = sorted(between(entries, end - timedelta(days=days + lead), end), key=lambda e: e["_time"])
+    for e in kept:
+        ids = []
+        for p in e.get("posts") or []:
+            title = p.get("title") if isinstance(p, dict) else p
+            if not isinstance(title, str) or not title:
+                continue
+            if title not in posts:
+                posts[title] = len(links)
+                links.append([title, (p.get("url") or "") if isinstance(p, dict) else ""])
+            ids.append(posts[title])
+        rows.append([int(e["_time"].timestamp()), names(e.get("keywords")), names(e.get("areas")),
+                     list(dict.fromkeys(ids))])
+    board = None
+    if db:
+        board = leaders(db, sorted({w for r in rows for w in r[1]}), sorted({a for r in rows for a in r[2]}))
+    return {"end": int(end.timestamp()), "days": days, "sample": any(e.get("sample") for e in kept),
+            "posts": links, "rows": rows, "leaders": board}
+
+
+def page(data: dict) -> str:
+    """A self-contained HTML page (no network) with `page_data` embedded as JSON."""
+    return _PAGE.replace("__DATA__", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
+
+
+_PAGE = r"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>See what other users care about · FOMOsavior</title>
+<style>
+:root{--bg:#f6f5f1;--fg:#1c2127;--muted:#69717b;--line:#e1dfd8;--card:#fffefb;--accent:#2f5bd3;--accent-soft:rgba(47,91,211,.12);
+--w1:#2f5bd3;--w2:#0e7c72;--w3:#7a3fd1;--w4:#b5560b;--w5:#c0264a;--w6:#3b6b2f;--star:#b7791f;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--fg:#e9ebee;--muted:#9aa2ab;--line:#2a3038;--card:#181c21;--accent:#86a8ff;
+--accent-soft:rgba(134,168,255,.15);--w1:#86a8ff;--w2:#3dd6c3;--w3:#c3a6ff;--w4:#ffb35c;--w5:#ff7d96;--w6:#9bd67f;--star:#f2c14e;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1120px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:16px}
+a{color:inherit}.back{font-size:.9rem;color:var(--muted);text-decoration:none}.back:hover{color:var(--fg)}
+h1{font-size:1.7rem;letter-spacing:-.01em;margin:6px 0 0}h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
+.sub{color:var(--muted);margin:4px 0 0}.note{color:var(--muted);font-size:.85rem;margin:2px 0 0;font-style:italic}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;background:var(--bg)}
+.seg button{font:inherit;font-size:.9rem;border:0;background:transparent;color:var(--muted);padding:5px 14px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600}
+#when{color:var(--muted);font-size:.9rem;min-height:1.4em}
+#cloud{position:relative;height:400px;overflow:hidden;margin-top:6px}
+#cloud span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:650;line-height:1;cursor:pointer;
+transition:transform .55s cubic-bezier(.2,.7,.2,1),font-size .55s,opacity .4s;will-change:transform}
+#cloud span:hover{filter:brightness(1.25)}#cloud span.sel{text-decoration:underline;text-underline-offset:5px}
+#cloud .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+.tip{position:fixed;pointer-events:none;background:var(--fg);color:var(--bg);font-size:.82rem;padding:6px 9px;border-radius:8px;
+opacity:0;transition:opacity .12s;z-index:5;max-width:260px}
+#timeline{margin-top:8px;border-top:1px solid var(--line);padding-top:12px}
+#timeline svg{display:block;width:100%;height:150px;cursor:crosshair}
+#tl-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
+#tl-head b{color:var(--fg)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;min-height:28px;margin-top:8px}
+.chip{font:inherit;font-size:.82rem;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--fg);border:0;cursor:pointer}
+.chip i{font-style:normal;color:var(--muted);margin-left:4px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:16px}@media (max-width:900px){.grid{grid-template-columns:1fr}}
+ol{margin:0;padding-left:24px}li{margin:7px 0}li a{text-decoration:none;border-bottom:1px solid var(--line)}
+li a:hover{border-color:var(--accent)}.n{color:var(--muted);font-size:.85rem;margin-left:6px;white-space:nowrap}
+.stars{color:var(--star);font-size:.85rem;margin-left:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.desc{display:block;color:var(--muted);font-size:.82rem;line-height:1.35;margin-top:1px}
+.up{color:var(--w4);font-size:.85rem;margin-left:6px;white-space:nowrap}.muted{color:var(--muted)}.foot{font-size:.8rem;color:var(--muted);margin:10px 0 0}
+svg text{fill:var(--muted);font-size:11px}
+.embed .back{display:none}.embed main{padding-top:8px}.embed body{background:transparent}
+</style></head><body><main>
+<header><a class="back" href="/">&larr; Back to FOMOsavior</a><h1>See what other users care about</h1>
+<p class="sub">What people have been asking FOMOsavior about, and the projects behind it.</p><p class="note" id="sample" hidden></p></header>
+<section class="card">
+  <div class="bar">
+    <span class="seg" id="kind"><button data-v="keywords" aria-pressed="true">Keywords</button><button data-v="areas" aria-pressed="false">Areas</button></span>
+    <span class="seg" id="win"><button data-v="24" aria-pressed="false">24 hours</button><button data-v="72" aria-pressed="false">3 days</button><button data-v="168" aria-pressed="true">7 days</button></span>
+  </div>
+  <div id="when"></div>
+  <div id="cloud"></div>
+  <div id="timeline">
+    <div id="tl-head"><span id="tl-title"></span><span>Past 30 days · hover to travel in time · click a word to follow it</span></div>
+    <svg id="chart" viewBox="0 0 800 150" preserveAspectRatio="none" role="img" aria-label="Timeline"></svg>
+    <div class="chips" id="chips"></div>
+  </div>
+</section>
+<div class="grid">
+  <section class="card"><h2 id="lead-title">Most-starred repos</h2><ol id="leaders"></ol><p class="foot" id="lead-foot"></p></section>
+  <section class="card"><h2>Most cited posts</h2><ol id="posts"></ol></section>
+  <section class="card"><h2 id="rising-title">Rising</h2><ol id="rising"></ol></section>
+</div>
+</main><div class="tip" id="tip"></div>
+<script>
+const D = __DATA__;
+// ?embed: shown in a frame at the foot of the main page, which needs no way back and wants to know the height
+const EMBED = new URLSearchParams(location.search).has("embed");
+if (EMBED) document.documentElement.classList.add("embed");
+const IDX = {keywords:1, areas:2};
+const $ = s => document.querySelector(s);
+const ROWS = D.rows, T = ROWS.map(r => r[0]), H = 3600;
+const PAL = ["--w1","--w2","--w3","--w4","--w5","--w6"];
+let kind = "keywords", win = 168, end = D.end, sel = null, raf = 0;
+if (D.sample){ const n = $("#sample"); n.hidden = false; n.textContent = "A preview built from sample questions; real ones will show here as people use FOMOsavior."; }
+
+function lower(t){ let a=0,b=T.length; while(a<b){ const m=(a+b)>>1; if(T[m]<=t) a=m+1; else b=m; } return a; }
+function slice(e, hours){ return ROWS.slice(lower(e - hours*H), lower(e)); }
+function count(rows, i){ const c=new Map(); rows.forEach(r => r[i].forEach(x => c.set(x,(c.get(x)||0)+1))); return c; }
+function topN(c, n){ return [...c].sort((a,b) => b[1]-a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0,n); }
+function fmt(t, withHour){ const d=new Date(t*1000); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"}) +
+  (withHour ? " " + d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}) : ""); }
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function color(t){ let h=0; for (const ch of String(t)) h=(h*31+ch.charCodeAt(0))>>>0; return `var(${PAL[h%PAL.length]})`; }
+function k(n){ return n == null ? "" : n >= 1000 ? (n/1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n); }
+const label = {24:"past 24 hours", 72:"past 3 days", 168:"past 7 days"};
+function pick(t){ sel = sel === t ? null : t; draw(); }
+
+// ---------- word cloud: placed on a spiral from the centre, size proportional to the number of questions ----------
+const cloud = $("#cloud"), spans = new Map(), ctx = document.createElement("canvas").getContext("2d");
+let shown = [];
+function drawCloud(){
+  const terms = topN(count(slice(end, win), IDX[kind]), 55); shown = terms;
+  const W = cloud.clientWidth, Hh = cloud.clientHeight, cx = W/2, cy = Hh/2;
+  const max = terms.length ? terms[0][1] : 1, big = Math.min(70, W/7), small = 12;
+  const placed = [], keep = new Set();
+  for (const [t, n] of terms){
+    const f = small + (big - small) * n / max;
+    ctx.font = `650 ${f}px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
+    const w = ctx.measureText(t).width + 4, h = f * 1.02;
+    let spot = null;
+    for (let i = 0; i < 4000 && !spot; i++){
+      const a = i * 0.11, r = 2.2 * a;
+      const x = cx + r * Math.cos(a) * (W / Hh) * 0.85 - w/2, y = cy + r * Math.sin(a) - h/2;
+      if (x < 2 || y < 2 || x + w > W - 2 || y + h > Hh - 2) continue;
+      if (placed.every(p => x + w < p.x || p.x + p.w < x || y + h < p.y || p.y + p.h < y)) spot = {x, y, w, h};
+    }
+    if (!spot) continue;
+    placed.push(spot); keep.add(t);
+    let s = spans.get(t);
+    if (!s){ s = document.createElement("span"); s.textContent = t; s.style.opacity = 0; cloud.appendChild(s); spans.set(t, s);
+      s.style.transform = `translate(${cx - w/2}px,${cy - h/2}px)`;
+      s.onclick = () => pick(t);
+      s.onmousemove = ev => tip(ev, `<b>${esc(t)}</b> · ${s.dataset.n} question${s.dataset.n == 1 ? "" : "s"}`);
+      s.onmouseleave = () => tip(); }
+    s.dataset.n = n; s.style.color = color(t); s.style.fontSize = f + "px";
+    s.classList.toggle("sel", t === sel);
+    requestAnimationFrame(() => { s.style.opacity = 0.62 + 0.38 * n / max; s.style.transform = `translate(${spot.x}px,${spot.y}px)`; });
+  }
+  for (const [t, s] of spans) if (!keep.has(t)){ spans.delete(t); s.style.opacity = 0; setTimeout(() => s.remove(), 420); }
+  let empty = cloud.querySelector(".empty");
+  if (!terms.length){ if (!empty){ empty = document.createElement("div"); empty.className = "empty"; cloud.appendChild(empty); }
+    empty.textContent = "No questions in this window."; } else if (empty) empty.remove();
+  $("#when").textContent = `${label[win]}, up to ${fmt(end, true)}`;
+  $("#chips").innerHTML = terms.slice(0, 5).map(([t, n]) => `<button class="chip" data-t="${esc(t)}">${esc(t)}<i>${n}</i></button>`).join("");
+  document.querySelectorAll("#chips .chip").forEach(b => b.onclick = () => pick(b.dataset.t));
+}
+
+// ---------- timeline: questions (or the chosen word) in the chosen window, every 6 hours ----------
+const svg = $("#chart"), VW = 800, VH = 150, PAD = 16;
+let pts = [];
+function series(){
+  // start where the window is full: a log younger than 30 days + the window would otherwise begin with a false climb
+  const start = Math.max(D.end - D.days * 86400, T[0] + win * H), step = 6 * H, out = [];
+  const selTimes = sel ? ROWS.filter(r => r[IDX[kind]].includes(sel)).map(r => r[0]) : null;
+  const inWin = (arr, a, b) => { let lo=0,hi=arr.length; while(lo<hi){const m=(lo+hi)>>1; if(arr[m]<=a) lo=m+1; else hi=m;} let i=lo, n=0; while(i<arr.length && arr[i]<=b){n++;i++;} return n; };
+  for (let t = D.end; t >= start || !out.length; t -= step)      // back from the latest question, so the last point is "now"
+    out.unshift({t, total: lower(t) - lower(t - win*H), word: selTimes ? inWin(selTimes, t - win*H, t) : null});
+  return out;
+}
+function drawChart(){
+  pts = series();
+  const key = sel ? "word" : "total", maxT = Math.max(1, ...pts.map(p => p.total)), maxW = Math.max(1, ...pts.map(p => p[key]));
+  const x = i => PAD + i * (VW - 2*PAD) / Math.max(1, pts.length - 1);
+  const y = (v, m) => VH - 22 - v * (VH - 40) / m;
+  const line = (kk, m) => pts.map((p,i) => `${i?"L":"M"}${x(i).toFixed(1)},${y(p[kk], m).toFixed(1)}`).join("");
+  const area = d => `${d}L${x(pts.length-1)},${VH-22}L${x(0)},${VH-22}Z`;
+  let cur = pts.findIndex(p => p.t >= end - 1); if (cur < 0) cur = pts.length - 1;
+  const ticks = [0, Math.floor(pts.length/2), pts.length-1].map(j => `<text x="${x(j)}" y="${VH-5}" text-anchor="${j?(j===pts.length-1?"end":"middle"):"start"}">${fmt(pts[j].t)}</text>`).join("");
+  svg.innerHTML = `<defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    <path d="${area(line("total", maxT))}" fill="url(#g)" opacity="${sel ? .35 : 1}"/>
+    <path d="${line("total", maxT)}" fill="none" stroke="var(--accent)" stroke-width="${sel?1:2}" opacity="${sel?.4:1}" vector-effect="non-scaling-stroke"/>
+    ${sel ? `<path d="${line("word", maxW)}" fill="none" stroke="${color(sel)}" stroke-width="2.5" vector-effect="non-scaling-stroke"/>` : ""}
+    <line x1="${x(cur)}" x2="${x(cur)}" y1="10" y2="${VH-22}" stroke="var(--fg)" stroke-opacity=".35" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
+    <circle cx="${x(cur)}" cy="${y(pts[cur][key], sel ? maxW : maxT)}" r="4" fill="${sel ? color(sel) : "var(--accent)"}"/>${ticks}`;
+  const p = pts[cur];
+  $("#tl-title").innerHTML = sel
+    ? `<b>${esc(sel)}</b>: ${p.word} question${p.word==1?"":"s"} in the ${label[win]} up to ${fmt(p.t, true)} · <a href="#" id="clear">show all</a>`
+    : `<b>${p.total}</b> questions in the ${label[win]} up to ${fmt(p.t, true)}`;
+  const c = $("#clear"); if (c) c.onclick = ev => { ev.preventDefault(); sel = null; draw(); };
+}
+svg.addEventListener("mousemove", ev => {
+  const r = svg.getBoundingClientRect(), f = (ev.clientX - r.left) / r.width;
+  const i = Math.min(pts.length - 1, Math.max(0, Math.round((f * VW - PAD) / (VW - 2*PAD) * (pts.length - 1))));
+  if (pts[i].t !== end){ end = pts[i].t; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+});
+svg.addEventListener("mouseleave", () => { end = D.end; draw(); });
+
+// ---------- leaderboard, posts, rising ----------
+function drawLists(){
+  const word = sel || (shown[0] && shown[0][0]);
+  const L = D.leaders, rows = L && word ? (L[kind] || {})[word] : null;
+  $("#lead-title").textContent = word ? `Most-starred repos: ${word}` : "Most-starred repos";
+  $("#leaders").innerHTML = rows && rows.length ? rows.map(([name, stars, s30, desc]) =>
+      `<li><a href="https://github.com/${esc(name)}" target="_blank" rel="noopener">${esc(name)}</a><span class="stars">&#9733; ${k(stars)}</span>` +
+      (s30 ? `<span class="n">+${k(s30)} in 30 days</span>` : "") + (desc ? `<span class="desc">${esc(desc)}</span>` : "") + `</li>`).join("")
+    : `<li class="muted">${L ? "No tracked repo matches this word." : "Star counts are not included in this build."}</li>`;
+  $("#lead-foot").textContent = L && L.as_of ? `Click a word to change the list. Stars as of ${L.as_of}.` : "";
+  const ps = topN(count(slice(end, win), 3), 5);
+  $("#posts").innerHTML = ps.length ? ps.map(([i, n]) => { const [title, url] = D.posts[i];
+    return `<li>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title)}<span class="n">${n}&times;</span></li>`; }).join("")
+    : `<li class="muted">No posts cited in this window.</li>`;
+  const now = count(slice(end, win), IDX[kind]), before = count(slice(end - win*H, win), IDX[kind]);
+  const up = [...now].map(([t, n]) => [t, n, before.get(t) || 0]).filter(([, n, b]) => n >= 3 && n > b)
+    .sort((a, b) => (b[1]-b[2]) - (a[1]-a[2]) || b[1]-a[1]).slice(0, 6);
+  $("#rising-title").textContent = `Rising: ${label[win]} vs. the period before`;
+  $("#rising").innerHTML = up.length ? up.map(([t, n, b]) => `<li><a href="#" data-t="${esc(t)}">${esc(t)}</a><span class="up">${b} &rarr; ${n}${b ? "" : " · new"}</span></li>`).join("")
+    : `<li class="muted">Nothing rising yet.</li>`;
+  document.querySelectorAll("#rising a").forEach(a => a.onclick = ev => { ev.preventDefault(); pick(a.dataset.t); });
+}
+
+function tip(ev, html){ const t = $("#tip"); if (!ev){ t.style.opacity = 0; return; }
+  t.innerHTML = html; t.style.left = (ev.clientX + 12) + "px"; t.style.top = (ev.clientY + 12) + "px"; t.style.opacity = 1; }
+function seg(id, set){ document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
+  document.querySelectorAll(`#${id} button`).forEach(o => o.setAttribute("aria-pressed", o === b)); set(b.dataset.v); draw(); }); }
+seg("kind", v => { kind = v; sel = null; }); seg("win", v => { win = +v; });
+function draw(){ if (!ROWS.length){ cloud.innerHTML = '<div class="empty">No questions yet.</div>'; return; } drawCloud(); drawChart(); drawLists(); }
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 150); });
+draw();
+if (EMBED && window.parent !== window && location.origin !== "null"){
+  const send = () => parent.postMessage({type: "fomo-trends-height", height: document.documentElement.scrollHeight}, location.origin);
+  new ResizeObserver(send).observe(document.body); send();
+}
+</script></body></html>
+"""
+
+
+# ---------- sample data ----------
+
+_FALLBACK_AREAS = {
+    "llm-agents": ["ai-agents", "llm-agent", "autonomous-agents"],
+    "llm-inference": ["llm-inference", "llm-serving", "local-llm", "quantization"],
+    "coding-assistants": ["ai-coding", "coding-agent", "code-assistant"],
+    "world-models": ["world-model", "video-prediction", "latent-dynamics"],
+    "agent-skills-mcp": ["agent-skills", "mcp", "mcp-server"],
+}
+
+
+_SAMPLE_COMMENTS = ["Sample comment: the project I asked about is not tracked.",
+                    "Sample comment: the numbers look out of date.", "Sample comment: I wanted a comparison.",
+                    "Sample comment: the answer did not say which window it used."]
+
+
+def sample_areas(path: Path | str | None = AREAS_YAML) -> dict[str, list[str]]:
+    """Area -> GitHub topics, from config/areas.yaml (the corpus's real areas), or a small built-in list."""
+    try:
+        import yaml
+        areas = yaml.safe_load(Path(path).read_text(encoding="utf-8"))["areas"]
+        found = {name: list(a.get("topics") or []) + list(a.get("keywords") or []) for name, a in areas.items()}
+        return {n: t for n, t in found.items() if t} or _FALLBACK_AREAS
+    except Exception:            # no file, no PyYAML, or another layout: the sample still works
+        return dict(_FALLBACK_AREAS)
+
+
+def sample(days: int = 30, seed: int = 0, end: datetime | None = None,
+           areas: dict[str, list[str]] | None = None) -> list[dict]:
+    """A made-up log in Cloud Logging export form, over the corpus's areas. Popularity falls off with an area's
+    (random) rank; MCP questions grow through the period and world-model questions jump in the last week and
+    are often refused, so the trend and gap parts have something to find. The keywords come from an area's
+    GitHub topics through the agent's own extraction (agent/demand_fields.py); post titles say they are samples."""
+    rng = random.Random(seed)
+    areas = areas or sample_areas()
+    end = end or datetime(2026, 12, 13, 18, tzinfo=timezone.utc)
+    start = end - timedelta(days=days)
+    order = sorted(areas)
+    rng.shuffle(order)
+    base = {a: 6 / (i + 1) ** 0.8 for i, a in enumerate(order)}
+    generic = ["best", "fastest", "production", "beginners", "benchmark", "alternatives", "framework", "open"]
+    out = []
+    for d in range(days):
+        weights = dict(base)
+        if "agent-skills-mcp" in weights:
+            weights["agent-skills-mcp"] = 0.5 + 4 * d / days
+        if "world-models" in weights:
+            weights["world-models"] = 5 if d >= days - 7 else 0.2
+        for _ in range(rng.randint(14, 24)):
+            when = start + timedelta(days=d, minutes=rng.randint(0, 24 * 60 - 1))
+            area = rng.choices(list(weights), list(weights.values()))[0]
+            gap = 0.5 if area == "world-models" else 0.12
+            r = rng.random()
+            behavior = "refuse" if r < gap * 0.6 else "partial" if r < gap else rng.choice(["answer"] * 9 + ["clarify"])
+            topics = rng.sample(areas[area], min(2, len(areas[area])))
+            words = keywords(" ".join(t.replace("-", " ") if t not in ("world-model", "video-prediction") else t
+                                      for t in topics) + (" " + rng.choice(generic) if rng.random() < 0.15 else ""))
+            posts = [{"title": f"Sample post {i} about {area}", "url": ""}
+                     for i in rng.sample(range(1, 4), rng.randint(0, 2))] if base.get(area, 0) > 1 or area == "world-models" else []
+            session = f"sample-{len(out)}"
+            out.append({"timestamp": when.isoformat().replace("+00:00", "Z"), "severity": "INFO", "jsonPayload": {
+                "event": "ask", "sample": True, "session_id": session, "behavior": behavior,
+                "llm_calls": rng.choice([1, 2, 2, 3]), "keywords": words, "repos": [],
+                "areas": [] if behavior == "refuse" and rng.random() < 0.5 else [area], "posts": posts}})
+            if behavior != "clarify" and rng.random() < 0.3:          # about a third of the answers get rated
+                good = {"refuse": 0.2, "partial": 0.4}.get(behavior, 0.4 if area == "world-models" else 0.85)
+                helpful = rng.random() < good
+                note = "" if helpful or rng.random() < 0.4 else rng.choice(_SAMPLE_COMMENTS)
+                at = when + timedelta(minutes=rng.randint(1, 10))
+                out.append({"timestamp": at.isoformat().replace("+00:00", "Z"), "severity": "INFO", "jsonPayload": {
+                    "event": "feedback", "sample": True, "session_id": session, "helpful": helpful, "comment": note}})
+    return sorted(out, key=lambda e: e["timestamp"])
+
+
+# ---------- command line ----------
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="python -m training.demand", description=__doc__.split("\n\n")[0])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("report", help="counts, trend and gaps for a log file")
+    r.add_argument("log", type=Path)
+    r.add_argument("--since", help="only the last N days before the latest entry, e.g. 7d")
+    r.add_argument("--trend-days", type=int, default=7, help="length of the two periods the trend compares")
+    r.add_argument("--min-count", type=int, default=5, help="questions an area needs to be ranked as a gap")
+    r.add_argument("--json", action="store_true", help="print the summary and trend as JSON")
+    r.add_argument("--html", type=Path, help="also write the page for users here (last 30 days of the log)")
+    r.add_argument("--db", type=Path, help="metrics snapshot (fomo.duckdb, opened read-only) for the repo lists")
+    s = sub.add_parser("sample", help="write a made-up log to try the report on")
+    s.add_argument("out", type=Path)
+    s.add_argument("--days", type=int, default=30)
+    s.add_argument("--seed", type=int, default=0)
+    s.add_argument("--areas", type=Path, default=AREAS_YAML, help="areas file the sample draws its topics from")
+    args = p.parse_args(argv)
+
+    if args.cmd == "sample":
+        rows = sample(args.days, args.seed, areas=sample_areas(args.areas))
+        args.out.write_text("".join(json.dumps(e) + "\n" for e in rows), encoding="utf-8")
+        print(f"wrote {len(rows)} made-up entries to {args.out}")
+        return 0
+
+    if args.db and not args.db.exists():
+        p.error(f"--db: no such file {args.db}")
+    all_entries = read_entries(args.log)
+    entries, window = all_entries, "whole log"
+    if args.since:
+        m = _SINCE.match(args.since)
+        if not m:
+            p.error("--since takes a number of days, e.g. 7d")
+        now = latest(all_entries)
+        entries = between(all_entries, now - timedelta(days=int(m.group(1))), now) if now else []
+        window = f"last {m.group(1)} days"
+    if not entries:
+        print(f"no /ask entries in {args.log} ({window})", file=sys.stderr)
+        return 2
+    summary = summarize(entries, min_count=args.min_count)
+    trends = trend(all_entries, days=args.trend_days, now=latest(entries))
+    rated = read_entries(args.log, "feedback")
+    if args.since and entries:
+        rated = between(rated, latest(entries) - timedelta(days=int(args.since[:-1])), latest(entries))
+    notes = feedback_summary(all_entries, rated)
+    print(json.dumps({"summary": summary, "trend": trends, "feedback": notes}, indent=2) if args.json
+          else report(summary, trends, window, notes))
+    if args.html:
+        args.html.write_text(page(page_data(all_entries, db=args.db)), encoding="utf-8")
+        print(f"\nwrote {args.html}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

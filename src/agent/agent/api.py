@@ -31,10 +31,10 @@ import duckdb
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import llm as llm_mod, sqlguard, workflow
+from . import demand_fields, llm as llm_mod, sqlguard, workflow
 from .circuit import CircuitBreaker
 from .content_filter import clean_table
-from .contracts import AgentResponse, AskRequest
+from .contracts import AgentResponse, AskRequest, FeedbackRequest
 from .memory import SessionMemory
 from .ratelimit import RateLimiter, client_key, forwarded_hops
 from .retrieval import Retriever, get_retriever
@@ -62,13 +62,15 @@ def request_level(resp: AgentResponse) -> int:
 
 def request_fields(req: AskRequest, resp: AgentResponse, version: str | None) -> dict:
     """One structured log entry per /ask (jsonPayload on Cloud Logging). The question text is not
-    logged, only its length, so nothing a user types ends up in the logs."""
+    logged: only its length and a few keywords, repos and SQL areas (demand_fields.py), for the
+    offline demand report (python -m training.demand)."""
     t = resp.trace
     return {"event": "ask", "session_id": resp.session_id, "behavior": resp.behavior,
             "latency_ms": t.latency_ms, "steps_ms": t.steps_ms, "llm_calls": t.llm_calls,
             "sql_attempts": t.sql_attempts, "retrieved": len(t.retrieved_ids), "model": t.model,
             "data_version": version, "question_chars": len(req.question),
-            "error": resp.error, "answer_error": t.answer_error, "retrieval_error": t.retrieval_error}
+            "error": resp.error, "answer_error": t.answer_error, "retrieval_error": t.retrieval_error,
+            **demand_fields.fields(req.question, resp.sql, resp.sources)}
 
 
 STOPPED_ANSWER = ("The model is switched off: the provider refused a request, so this service stopped calling "
@@ -156,6 +158,19 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
                 resp.behavior, resp.trace.latency_ms, resp.trace.steps_ms, problems,
                 extra={"fields": request_fields(req, resp, version)})
         return resp
+
+    # no model is called, so this limit only keeps a script from filling the log; it is not FOMO_RATE_*
+    feedback_limit = RateLimiter(per_client=20, per_minute=300)
+
+    @app.post("/feedback")
+    def feedback(req: FeedbackRequest, request: Request) -> dict:
+        refused = feedback_limit.check(client_key(request, hops))
+        if refused:
+            raise HTTPException(status_code=429, detail=refused.detail(),
+                                headers={"Retry-After": str(refused.retry_after_s)})
+        fields = demand_fields.feedback_fields(req.session_id, req.helpful, req.comment)
+        log.info("feedback session=%s helpful=%s", req.session_id, req.helpful, extra={"fields": fields})
+        return {"ok": True}
 
     @app.delete("/sessions/{session_id}")
     def forget(session_id: str) -> dict:

@@ -20,6 +20,9 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 16px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
 .logo { font-weight: 700; font-size: 20px; }
 .tagline { color: var(--muted); font-size: 14px; margin-left: 12px; }
+.header-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
+.trends-link { color: var(--accent); font-size: 14px; text-decoration: none; white-space: nowrap; }
+.trends-link:hover { text-decoration: underline; }
 
 /* Three columns: domains / Q&A / evidence */
 .grid { display: grid; grid-template-columns: 240px 1fr 340px; gap: 16px; align-items: start; }
@@ -75,3 +78,30 @@ summary { cursor: pointer; font-size: 13px; color: var(--muted); }
 .sources { margin-top: 12px; }
 .sources a { color: var(--accent); }
 details { margin-top: 8px; }
+
+/* waiting, feedback, time per step, data freshness */
+.progress { padding: 10px 14px; }
+.freshness { margin-top: -4px; }
+.feedback { margin-top: 10px; }
+.feedback-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.feedback-box { display: grid; gap: 6px; }
+.feedback-box textarea { width: 100%; font: inherit; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); resize: vertical; }
+.feedback-box .feedback-row { justify-content: space-between; }
+.steps { margin-top: 10px; }
+.step { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; gap: 8px; font-size: 12px; margin: 3px 0; }
+.step-name { color: var(--muted); }
+.step-bar { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; }
+.step-bar span { display: block; height: 100%; background: var(--accent); }
+.step-ms { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* the foot of the page: what other users ask about (public/trends.html in a frame) */
+.trends { margin-top: 32px; border-top: 1px solid var(--border); padding-top: 8px; }
+.trends-frame { width: 100%; border: 0; display: block; }
+
+/* the Domains list: 63 areas in groups, searchable, scrolling inside the card */
+.domains h3 .small { font-weight: 400; margin-left: 6px; }
+.domain-search { font: inherit; font-size: 13px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text); }
+.domain-list { display: flex; flex-direction: column; gap: 6px; max-height: 560px; overflow-y: auto; padding-right: 4px; }
+.domain-list > div { display: flex; flex-direction: column; gap: 6px; }
+.domain-group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 0 0; }
+.domain-foot { margin: 4px 0 0; }
