@@ -33,6 +33,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from . import llm as llm_mod, sqlguard, workflow
 from .circuit import CircuitBreaker
+from .content_filter import clean_table
 from .contracts import AgentResponse, AskRequest
 from .memory import SessionMemory
 from .ratelimit import RateLimiter, client_key, forwarded_hops
@@ -141,6 +142,9 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
                                 session_id=req.session_id, today=workflow.today_from_env(), model=model,
                                 answer_llm=answer_llm)
             version = data_version(con)
+        # the table leaves with the rows the answer prompt had: flagged names and descriptions withheld
+        # (content_filter.py). workflow.run keeps the query's own rows, which the benchmark compares.
+        resp.table = clean_table(resp.table)
         if breaker.stopped is not None:   # closed when this question started, so this question opened it
             # (a refused answer step still ends in a fallback answer from the rows, so behavior can be "answer")
             log.error("model stopped after %s at the %s step; no further model calls until a restart",

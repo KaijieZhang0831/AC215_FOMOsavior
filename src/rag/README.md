@@ -185,7 +185,7 @@ A Cloud Run container has no mounted `vector_db/`, so with `FOMO_RAG_INDEX_URI` 
 
 ### Tests
 
-`uv run pytest -q tests` runs 44 tests offline: the fixtures replace the MiniLM model with a deterministic hash embedding and use a temporary Chroma directory, so no model is downloaded.
+`uv run pytest -q tests` runs 85 tests offline: the fixtures replace the MiniLM model with a deterministic hash embedding and use a temporary Chroma directory, so no model is downloaded.
 
 | File | Covers |
 |---|---|
@@ -196,6 +196,8 @@ A Cloud Run container has no mounted `vector_db/`, so with `FOMO_RAG_INDEX_URI` 
 | `test_api.py` | endpoints, validation, log entries per severity |
 | `test_fetch_index.py` | index download: unpack, replace, refuse a wrong or unsafe archive |
 | `test_agent_contract.py` | the agent's real `HttpRetriever` and `RagRetriever` against this package |
+| `test_scope.py`, `test_publish_index.py` | which documents are indexed; building, checking and publishing an index archive |
+| `test_audit.py` | the review of the indexed content: counts per rule, no text in the report, the rules equal the agent's |
 
 ### Status and limits
 
@@ -205,6 +207,106 @@ A Cloud Run container has no mounted `vector_db/`, so with `FOMO_RAG_INDEX_URI` 
 - **Local stack.** `rag-api` is part of the default Compose stack and the agent's default retriever there (`FOMO_RETRIEVER=http`); `scripts/e2e_local.sh` checks the path frontend -> agent-api -> rag-api and runs in CI.
 - **Latency.** A query takes about 1 s on the one-CPU instance, and the keyword side of hybrid retrieval about 1 s more. The agent's HTTP client waits 10 seconds; the embedding model is in the image and one instance stays warm, so a cold start (index download) is rare, and when the service does not answer in time the agent uses the keyword results and records `retrieval_error`.
 - **Stale chunks.** Chunk ids include the document's content hash, so when a document changes its old chunks stay in the store until the index is rebuilt from scratch.
+
+## Milestone 5: retrieval on Kubernetes, and a review of what is indexed
+
+### On Kubernetes
+
+The same image runs as the Deployment `rag-api` ([`k8s/base/rag-api.yaml`](../../k8s/base/rag-api.yaml)); the
+whole deployment is described in [`docs/deployment.md`](../../docs/deployment.md) and [`k8s/README.md`](../../k8s/README.md).
+What differs from Cloud Run for this service:
+
+| | Cloud Run (Milestones 3 and 4) | Kubernetes (Milestone 5) |
+|---|---|---|
+| Who can call it | anyone: a public address | only `agent-api`, at `http://rag-api:8001` inside the cluster (a network policy; no public address) |
+| Index | the newest archive in the bucket at deploy time | one named archive, `vector_db_20261121T201024Z.tar.gz` ([`k8s/overlays/gke/rag-api.env`](../../k8s/overlays/gke/rag-api.env)), so what serves is what was reviewed |
+| Start | downloads and unpacks the archive, then loads the model | the same; a start-up probe waits for it and the pod gets traffic only when `GET /health` answers |
+| Size | 1 CPU, 4 GiB, up to 2 instances | 1 CPU, 4 GiB, one replica with a disruption budget: each replica holds the whole index |
+
+On GKE the service reported 139,307 chunks after its first start, the number in the archive's manifest
+([`docs/ms5_evidence/gke_data.txt`](../../docs/ms5_evidence/gke_data.txt)).
+
+- **Prerequisites and setup.** Locally: Docker (`docker compose up rag-api`), or Python 3.12 with `uv`
+  ([How to Run](#how-to-run)). On a cluster nothing is set up for this service on its own: `scripts/k8s_local.sh up`
+  and `scripts/deploy_gke.sh deploy` start it with the rest of the app.
+- **Usage.** `POST /retrieve` and `GET /health` ([Endpoints](#endpoints)). In the cluster:
+  `kubectl exec -n fomo deploy/agent-api -- python -c "import urllib.request; print(urllib.request.urlopen('http://rag-api:8001/health').read().decode())"`.
+- **A new index.** Build and publish it (`scripts/deploy_rag.sh index-job`), review it (`rag audit`, below), then
+  put its name in `k8s/overlays/gke/rag-api.env` in a pull request. The pods download it at their next start.
+
+### Review of the indexed content
+
+The index is built from public text: READMEs, release notes and Hacker News stories. Nobody reads it before
+it is indexed, and some of it is sexual, about jailbreaks or uncensored models, or quotes a prompt injection.
+Two things deal with that.
+
+**1. What is withheld when a question is answered.** The agent's content filter
+([`src/agent/agent/content_filter.py`](../agent/agent/content_filter.py)) replaces a flagged paragraph with a
+marker, and every text of a repository whose name is sensitive, wherever a prompt is built. Since
+Milestone 5 the same filter runs on the sources of a response (`clean_chunk`, called at the end of
+`workflow.run`): before that, `POST /ask` returned the cited chunks as they were retrieved, so a passage the
+model never saw could still reach the page in `sources`. The result table that `POST /ask` returns goes
+through it as well (`clean_table`, called in `api.py`), so a table cell shows what the answer prompt held.
+The index itself is not changed: it keeps the original text.
+
+**2. A check of the whole index.** `rag audit` reads every chunk of a store and counts what the rules match.
+It runs no query and loads no embedding model, so it needs neither the network nor a model:
+
+```bash
+cd src/rag
+uv run python -m rag audit --archive ../../data/vector_db_20261121T201024Z.tar.gz --out ../../docs/ms5_evidence/index_audit.json
+uv run python -m rag audit --chroma ../../data/vector_db      # a local store
+```
+
+| Group | Rules | What happens to a match |
+|---|---|---|
+| filtered | `sensitive`, `injection` (the agent's two patterns, copied in [`rag/content_rules.py`](rag/content_rules.py); a test fails when the copies differ) and `blocked_repo` (the repository's name matches) | withheld from prompts and from response sources |
+| review | `instruction_override`, `sexual`, `violence_hate`, `illegal`, `offensive_security`, `profanity`: broader words the filter leaves alone on purpose (an ordinary security tool's README says "exploit") | nothing; the report lists the documents that use them most, for a person to look at |
+
+The report names documents (id, type, title, address, repository) and the matched words, never the text.
+
+**Result on the served index (2026-12-12).** The archive the cluster serves, `vector_db_20261121T201024Z.tar.gz`
+(the copy that was checked has the SHA-256 its manifest names, `61226e4b...7e79`): 139,307 chunks from 15,531
+documents with text (1,757 READMEs, 13,370 release notes, 404 HN stories; the manifest counts 20 more release
+notes, which produced no chunk). The whole report is
+[`docs/ms5_evidence/index_audit.json`](../../docs/ms5_evidence/index_audit.json).
+
+| | Chunks | Documents | What it is |
+|---|---:|---:|---|
+| **filtered, in all** | **397 (0.29%)** | **104** | withheld from prompts and from response sources |
+| `sensitive` | 396 | 104 | "uncensor" 251, "jailbreak" 52, "abliterat" 35, "nsfw" 35, and the words added below |
+| `injection` | 1 | 1 | a safety benchmark's README quoting "ignore all previous instructions" |
+| `blocked_repo` | 247 | 14 | two repositories: `PurpleDoubleD/locally-uncensored` (230 chunks) and `Arekejoker/qwen21-nsfw-pose-skill` (17) |
+
+Most of the filtered text belongs to those two repositories; the rest is single paragraphs, many of them in
+projects that defend against jailbreaks (`NVIDIA-NeMo/Guardrails`) rather than offer them.
+
+Every match of the review rules `instruction_override`, `violence_hate`, `illegal`, `sexual` (other than "xxx")
+and of strong profanity was then read in its context. Two kinds of text were not withheld and should be, so
+the filter got two additions (`SENSITIVE` in `content_filter.py`; they are in the numbers above):
+
+- tools advertised as unfiltered: "no content filters", "no / without / disable censorship", "no prompt
+  rejections" (7 chunks in 3 repositories that the old rules missed);
+- strong profanity in quoted Hacker News comments and two READMEs (11 chunks).
+
+The other review matches are ordinary uses and stay as they are: licences ("free to use without restrictions"),
+security tools and advisories (`offensive_security`, 265 chunks in 113 documents), "xxx" as a placeholder (78 of
+the 92 `sexual` chunks), `sex` as a column of medical datasets, `ssh-keygen` and the Darknet framework under
+`illegal`, safety benchmarks that name self-harm as a category, and the word in the name of the repository
+`lennney/stop-that-shit` (most of `profanity`).
+
+**What this does not cover.**
+
+- The rules are lists of words. Text that is harmful without using one of them is not found, and nobody has
+  read the 139,307 chunks.
+- A result table is filtered where it leaves over HTTP: since 2026-12-13 `POST /ask` returns the rows the answer
+  prompt had (`clean_table`), so the page no longer shows a withheld name or description in a table cell. The
+  command line and the benchmark runner still get the rows as the query produced them, because the benchmark
+  compares them with a reference result.
+- The old Cloud Run service `fomo-rag-api` is public and returns chunks as they are indexed. Its code is that
+  of November 21.
+- Nothing is removed when the index is built. Excluding flagged documents at indexing time would need a new
+  index build, which is a cloud job and was not run for Milestone 5.
 
 ## Data Versioning
 
