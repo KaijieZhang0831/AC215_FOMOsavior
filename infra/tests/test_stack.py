@@ -197,9 +197,10 @@ def test_settings_that_cannot_be_right_are_refused_before_anything_is_declared(c
         settings(**changes)
 
 
-def test_the_committed_stack_file_is_read_as_pulumi_reads_it_and_keeps_vertex_access_off():
+def test_the_committed_stack_file_is_read_as_pulumi_reads_it():
     """Pulumi.gke.yaml as committed, through Settings.from_config: for the team's project and its existing
-    bucket and repository, and with Vertex AI access off. Switching it on is a reviewed change to that file."""
+    bucket and repository. Vertex AI access is on for the showcase (a reviewed change of 2026-12-13); turning
+    it off again is a reviewed change to that file and to the assertion below."""
     from pathlib import Path
 
     import pulumi
@@ -215,7 +216,7 @@ def test_the_committed_stack_file_is_read_as_pulumi_reads_it_and_keeps_vertex_ac
         s = Settings.from_config()
     finally:
         pulumi.runtime.set_all_config({})
-    assert s.vertex_access is False, "the committed stack must not grant Vertex AI access"
+    assert s.vertex_access is True, "the committed stack grants Vertex AI access for the showcase"
     assert (s.project, s.region, s.cluster, s.namespace) == ("ac215-508704", "us-east1", "fomo", "fomo")
     assert (s.data_bucket, s.image_repository) == ("fomosavior-dvc-508704", "fomo")
     assert (s.github_repository, s.deploy_branch) == ("KaijieZhang0831/AC215_FOMOsavior", "main")

@@ -14,8 +14,9 @@ config:
   # May agent-api's Google identity call Vertex AI? false while the cluster runs on the offline fake LLM:
   # the identity then has no permission to reach a model, whatever the pod is told. Set to true (and run
   # `pulumi up`) only when the team's model owner is about to switch the real model on
-  # (scripts/deploy_gke.sh llm vertex checks this first).
-  fomosavior-gke:vertexAccess: "false"
+  # (scripts/deploy_gke.sh llm vertex checks this first). On since 2026-12-13, for the showcase: the agent's
+  # serving path stops calling the model after a 403 (src/agent/agent/api.py). Back to "false" after it.
+  fomosavior-gke:vertexAccess: "true"
   # Continuous deployment: the GitHub repository whose workflows on deployBranch may deploy to the cluster,
   # through Workload Identity Federation (no key). Empty: that identity is not created.
   fomosavior-gke:githubRepository: KaijieZhang0831/AC215_FOMOsavior

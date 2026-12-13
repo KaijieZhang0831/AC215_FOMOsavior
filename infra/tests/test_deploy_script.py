@@ -89,7 +89,7 @@ def test_check_passes_on_a_project_that_is_ready_and_changes_nothing(cloud, comm
     # and what it says about things a person has to know before a first deployment
     assert "there is no cluster fomo yet" in run.out
     assert "container.googleapis.com is not enabled yet" in run.out
-    assert "no access to Vertex AI" in run.out
+    assert "gives agent-api's identity access to Vertex AI" in run.out   # on for the showcase (Pulumi.gke.yaml)
     assert "anyone can still call: fomo-agent-api fomo-frontend" in run.out
     assert "credits and budget are not visible" in run.out
     assert "CPU quota in us-east1: 200 free" in run.out
