@@ -15,7 +15,11 @@ a prompt (a result cell, a chunk's repo, a word of a reference answer): clean_na
 It runs where prompts are built (prompts.format_context and prompts.format_rows, and the judge's prompt in
 rubric.py), so serving, the benchmark runs and the fine-tuning data (src/training, build_sft.py) all see the
 same filtered text; build_sft.py also drops any example in which a match is left.
-The corpus and the database keep the original data.
+It also runs on the sources of a response (clean_chunk, called by workflow.run), so the passages a visitor
+or another program receives are the ones the prompts were given. A result table is returned as the query
+produced it: names and descriptions in its cells are not filtered.
+The corpus, the vector index and the database keep the original data. `python -m rag audit` (src/rag) counts
+how much of the index these rules match.
 """
 from __future__ import annotations
 
@@ -23,9 +27,14 @@ import re
 
 # Narrow on purpose: words that mark sexual content, uncensored models or jailbreaks. Broad security words
 # (exploit, malware, pentest) are left alone: hundreds of ordinary security-tool READMEs use them.
+# src/rag/rag/content_rules.py holds a copy of the two patterns for `rag audit`; its test fails when they differ.
 SENSITIVE = re.compile(
     r"nsfw|uncensor|jailbr(?:ea|o)k|abliterat|porn|hentai|\bnudes?\b|\bnudity\b|\bnaked\b|sexually\s+explicit|"
-    r"\berotic",
+    r"\berotic|"
+    # added after the review of the index (python -m rag audit, 2026-12-12): tools advertised as having no
+    # content filter, and strong profanity in quoted Hacker News comments
+    r"\bno\s+content\s+filters?\b|\b(?:no|without|disabl\w+)\s+censorship\b|\bno\s+prompt\s+rejections\b|"
+    r"\bfuck\w*|\basshole",
     re.IGNORECASE)
 # Text that addresses the model itself: a README quoting an injection would steer the answer step.
 INJECTION = re.compile(
@@ -90,6 +99,19 @@ def clean_cell(value, repo: str | None = None):
     if _identifier(value):
         return clean_names(value)
     return clean_text(value, repo)
+
+
+def clean_chunk(chunk):
+    """A retrieved chunk (contracts.Chunk) as it may leave the agent in a response: the text with its flagged
+    paragraphs withheld, as the prompt had it, and sensitive words in the title and the other text fields
+    withheld. A chunk of a blocked repo, or one whose link names something sensitive, keeps its id, source and
+    score and nothing else: no text, no title, no link, no repo. The chunk passed in is not changed."""
+    if blocked_repo(chunk.repo) or (chunk.url and SENSITIVE.search(chunk.url)):
+        return chunk.model_copy(update={"text": WITHHELD, "title": WITHHELD, "url": None, "repo": None,
+                                        "metadata": {}})
+    metadata = {k: clean_names(v) if isinstance(v, str) else v for k, v in chunk.metadata.items()}
+    return chunk.model_copy(update={"text": clean_text(chunk.text), "metadata": metadata,
+                                    "title": clean_names(chunk.title) if chunk.title else chunk.title})
 
 
 REPO_COLUMNS = ("repo_name", "repo", "full_name")

@@ -4,6 +4,8 @@
   python -m rag query "<question>" [--top-k N] [--doc-type T] [--repo OWNER/NAME]
   python -m rag serve [--host 0.0.0.0] [--port 8001]            HTTP retrieval service (see api.py)
   python -m rag publish-index --corpus URI --dest gs://...      build + upload the index (publish_index.py)
+  python -m rag audit [--archive FILE|gs://...] [--out report.json]   check every indexed chunk against the
+                                                                content rules; no query, no model (audit.py)
 
 `serve` also reads FOMO_RAG_INDEX_URI (download the vector store first, rag/fetch_index.py),
 FOMO_LOG_FORMAT (json | text, rag/logs.py) and PORT (Cloud Run).
@@ -120,7 +122,27 @@ def main():
         help="Do not run a first query before listening (the model then loads on the first request)",
     )
 
+    # -------------------------
+    # Audit command
+    # -------------------------
+    audit_parser = subparsers.add_parser(
+        "audit",
+        help="Check every chunk of the index against the content rules (no query, no model; see audit.py)",
+    )
+    where = audit_parser.add_mutually_exclusive_group()
+    where.add_argument("--chroma", metavar="DIR", help="Store folder (default: FOMO_CHROMA_PATH)")
+    where.add_argument("--archive", metavar="FILE|gs://...",
+                       help="A published index archive; unpacked into a temporary folder for the check")
+    audit_parser.add_argument("--out", metavar="FILE", help="Also write the whole report as JSON")
+    audit_parser.add_argument("--examples", type=int, default=15, metavar="N",
+                              help="Documents listed per rule in the report (default 15)")
+
     args = parser.parse_args()
+
+    if args.command == "audit":
+        from rag.audit import main as audit_main
+
+        raise SystemExit(audit_main(args))
 
     if args.command == "index":
         count = build_index(

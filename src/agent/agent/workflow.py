@@ -27,6 +27,7 @@ from typing import Callable
 import duckdb
 
 from . import prompts, sqlguard
+from .content_filter import clean_chunk
 from .contracts import AgentResponse, Chunk, DataWindow, Table, Trace, jsonable
 from .memory import SessionMemory, Turn
 from .retrieval import Retriever, named_repos
@@ -208,3 +209,5 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         # 5. remember (errors are left out so they don't confuse the next turn)
         if memory is not None and resp.behavior != "error":
             memory.add(session_id, Turn(question, resp.behavior, resp.answer, resp.sql, resp.definition))
+        # 6. the sources leave as the prompts had them: flagged passages withheld (content_filter.py)
+        resp.sources = [clean_chunk(c) for c in resp.sources]
