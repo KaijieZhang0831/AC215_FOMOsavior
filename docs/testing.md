@@ -11,7 +11,9 @@ Python 3.14, reported the same counts and percentages for the four service suite
 The `src/agent` and `src/rag` rows and their tables below were measured again on 2026-12-12, on Linux with
 Python 3.12 and with no credentials on the machine, after two changes to those packages: the stop after a
 403 in the serving path (pull request 30) and the review of the indexed content (`rag audit`, and the content
-filter on the sources of a response). The other suites' code did not change.
+filter on the sources of a response). The `src/agent` row was measured once more on 2026-12-13, in the same
+way, after the content filter was put on the result table that `POST /ask` returns (three tests added). The
+other suites' code did not change.
 
 ## How it was measured
 
@@ -32,7 +34,7 @@ model, a cloud project or any other host.
 
 | Suite | What it is | Tests | Line coverage | Gate |
 |---|---|---|---|---|
-| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 370 | **96.16%** of 1,978 statements | 70% |
+| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 373 | **96.17%** of 1,984 statements | 70% |
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication, the review of the indexed content | 85 | **96.69%** of 605 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
@@ -132,7 +134,7 @@ stand-in had a sign-in step that writes into the checkout.
 Every module that is not fully covered, and the functions its unrun lines belong to (the number is how many
 lines of that function no test runs). Produced from the coverage reports of the run above.
 
-**`src/agent` (76 of 1,978 statements not run)**
+**`src/agent` (76 of 1,984 statements not run)**
 
 | Module | Statements | Not run | Coverage | Where |
 |---|---|---|---|---|

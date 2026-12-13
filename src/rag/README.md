@@ -245,8 +245,9 @@ Two things deal with that.
 marker, and every text of a repository whose name is sensitive, wherever a prompt is built. Since
 Milestone 5 the same filter runs on the sources of a response (`clean_chunk`, called at the end of
 `workflow.run`): before that, `POST /ask` returned the cited chunks as they were retrieved, so a passage the
-model never saw could still reach the page in `sources`. The index itself is not changed: it keeps the
-original text.
+model never saw could still reach the page in `sources`. The result table that `POST /ask` returns goes
+through it as well (`clean_table`, called in `api.py`), so a table cell shows what the answer prompt held.
+The index itself is not changed: it keeps the original text.
 
 **2. A check of the whole index.** `rag audit` reads every chunk of a store and counts what the rules match.
 It runs no query and loads no embedding model, so it needs neither the network nor a model:
@@ -298,8 +299,10 @@ the 92 `sexual` chunks), `sex` as a column of medical datasets, `ssh-keygen` and
 
 - The rules are lists of words. Text that is harmful without using one of them is not found, and nobody has
   read the 139,307 chunks.
-- A result table is returned as the query produced it: a repository's name or description in a table cell is
-  not filtered. The model is given the filtered rows; the page shows the original ones.
+- A result table is filtered where it leaves over HTTP: since 2026-12-13 `POST /ask` returns the rows the answer
+  prompt had (`clean_table`), so the page no longer shows a withheld name or description in a table cell. The
+  command line and the benchmark runner still get the rows as the query produced them, because the benchmark
+  compares them with a reference result.
 - The old Cloud Run service `fomo-rag-api` is public and returns chunks as they are indexed. Its code is that
   of November 21.
 - Nothing is removed when the index is built. Excluding flagged documents at indexing time would need a new
