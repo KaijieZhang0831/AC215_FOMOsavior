@@ -17,10 +17,10 @@ had an agent error or a failed judge call are left out of both.
 | # | criterion | test | why this number |
 |---|---|---|---|
 | 1 | better answers | rubric coverage, paired over the items both answered: **95% CI lower bound of (challenger − champion) > 0** | the point of a new answer model is better answers; a positive mean with a CI that includes 0 is not evidence |
-| 2 | behaviour not worse | behaviour accuracy, paired over all valid items: **one-sided 95% lower bound of the difference > −0.05** (non-inferiority) | the answer model should not change behaviour at all (the planner chooses it), so a real drop means something else changed. 5 points, not 3: a 3-point margin would reject almost any challenger on sample size alone (see below) |
+| 2 | behaviour not worse | behaviour accuracy, paired over all valid items **of all runs together**: **one-sided 95% lower bound of the difference > −0.05** (non-inferiority) | the answer model should not change behaviour at all (the planner chooses it), so a real drop means something else changed. 5 points, not 3: a 3-point margin would reject almost any challenger on sample size alone (see below) |
 | 3 | no more red flags | share of answers with at least one red flag, same items as 1: **challenger ≤ champion** | a model that covers more points by also making more listed mistakes is not better |
 | 4 | valid run | **agent errors + judge failures < 5%** of the items in each report; otherwise the run does not count and is rerun | runs interrupted by quota or a `403` measure the outage, not the model |
-| 5 | replicated | **criteria 1–4 hold in at least 2 paired runs** | the planner changes its behaviour on about 14% of items between identical runs, so one run can pass by chance |
+| 5 | replicated | **criteria 1, 3 and 4 hold in each of at least 2 paired runs**; criterion 2 is decided on those runs pooled | the planner changes its behaviour on about 14% of items between identical runs, so one run can pass by chance |
 
 Promote only if all five hold. Bounds come from a paired bootstrap (10,000 resamples, fixed seed), so the same
 reports always give the same decision. Switching the answer model is one setting on the running service
@@ -69,10 +69,55 @@ what the team concluded by reading the results; the gate makes that a rule writt
   5-point margin rejects most challengers that behave the same as the champion; a 3-point margin would need
   about 420 items. We set 5 points now, before the next run, and score the full test split (174 questions: the
   85 rubric items plus the 89 hand-made gold-SQL items, whose behaviour is scored without a judge). Pooling the
-  two required runs (criterion 5) doubles n again, to about 350, where 5 points is a fair test.
+  two required runs (criterion 5) doubles n again, to about 350, where 5 points is a fair test. **Since
+  Milestone 5 the gate pools them**: criterion 2 is computed over the paired items of every run given
+  (`pooled_behaviour()` in `gate.py`), while criteria 1, 3 and 4 must still hold in each run.
 - **Criterion 5 means the pipeline should evaluate twice** (two evaluation steps per model, or two runs).
 - **Run the gate on the full reports of run 2** (`python -m training.gate --champion <deployed report> --challenger
   <tuned report>`) to fill in criteria 2 and 3; the decision cannot change, because criterion 1 already fails.
 - **The judge is part of the bar.** Coverage comes from an LLM judge whose agreement with a person is not yet
   measured (README, Monitoring). A hand-graded sample would show whether a 0.03–0.06 coverage difference is
   larger than the judge's own noise.
+
+## Automated retraining and the deployment decision (Milestone 5)
+
+Code: [`src/training/training/retrain.py`](../../src/training/training/retrain.py) (`python -m training.retrain`),
+tests: [`src/training/tests/test_retrain.py`](../../src/training/tests/test_retrain.py), evidence:
+[`docs/ms5_evidence/local_retrain.txt`](../../docs/ms5_evidence/local_retrain.txt).
+
+**When is retraining due?** The tuning data is not the daily corpus. It is built from the train and validation
+questions, their evidence results on the frozen snapshot, and the agent's answer prompt
+(`python -m training build`, the pipeline's first step). New or changed questions, new evidence results, a new
+data version or a changed answer prompt all change the files it writes. So the trigger compares one thing, the
+sha256 of each tuning file, with the files the last tuning run used, recorded in
+[`last_tuning.json`](last_tuning.json):
+
+```bash
+python -m training.retrain check     # offline; exit 0 = up to date, 10 = retraining is due (prints the plan), 2 = no record
+```
+
+It rebuilds the files in a temporary folder and starts nothing: no model call, no pipeline, no tuning job, no
+cloud access. The plan it prints (build the image, run the pipeline, gate, deploy on a pass, update the record)
+is for a person authorised to run it; no workflow runs it, because the team's Milestone 5 rules allow no live
+training or evaluation in CI/CD.
+
+**What it found on 2026-12-13.** Retraining is due. The record's train file hash is reproducible: the same build
+on commit `e04eebb`, the image of run 2, gives `72c0da6c…`, the hash in that run's name. Today's `main` gives
+`17948be8…` with the same 353 examples: commit `0d1a0ff` (2026-11-12, after run 2's image was built) changed the
+content filter and how result rows are written into the answer prompt. The deployed agent's answer prompt is no
+longer the one the tuned model was trained on.
+
+**Which model is deployed?** After a new run, the gate decides on its reports:
+
+```bash
+python -m training.retrain decide --champion <deployed report> --challenger <tuned report> \
+                                  --champion <deployed report 2> --challenger <tuned report 2> \
+                                  --endpoint <tuned endpoint> --out decision.json
+```
+
+Exit code 0 means promote: `decision.json` names the tuned endpoint as the answer model (`LLM_ANSWER_MODEL`).
+Exit code 1 means keep the deployed answer model and change nothing. On the reports we have, the decision is to
+keep it. Applying the decision to the cluster's model setting is the deployment's step
+([`docs/deployment.md`](../../docs/deployment.md#7-which-model-answers)); it is not wired yet, and the real model
+is off on the cluster by the team's decision.
+
