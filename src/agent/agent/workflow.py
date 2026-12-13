@@ -27,7 +27,7 @@ from typing import Callable
 import duckdb
 
 from . import prompts, sqlguard
-from .content_filter import clean_chunk
+from .content_filter import clean_chunk, clean_table
 from .contracts import AgentResponse, Chunk, DataWindow, Table, Trace, jsonable
 from .memory import SessionMemory, Turn
 from .retrieval import Retriever, named_repos
@@ -198,7 +198,7 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         resp.answer = (out or {}).get("answer") or ""
         if not resp.answer:
             trace.answer_error = resp.error or ("no valid JSON from the LLM" if out is None else "no answer in the LLM reply")
-            resp.answer = " ".join(filter(None, [fallback_answer(resp.table, resp.definition, bool(resp.sources)),
+            resp.answer = " ".join(filter(None, [fallback_answer(clean_table(resp.table), resp.definition, bool(resp.sources)),
                                                  plan.get("message")]))
         resp.error = None  # the result stands; trace.answer_error says why the text is a fallback
         return resp

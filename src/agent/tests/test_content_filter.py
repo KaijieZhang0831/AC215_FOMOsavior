@@ -2,8 +2,9 @@
 from agent import prompts, rubric
 import json
 
-from agent.content_filter import WITHHELD, blocked_repo, clean_chunk, clean_names, clean_row, clean_text
-from agent.contracts import Chunk
+from agent.content_filter import (WITHHELD, blocked_repo, clean_chunk, clean_names, clean_row, clean_table,
+                                  clean_text)
+from agent.contracts import Chunk, Table
 
 
 def test_flagged_paragraphs_are_withheld_with_one_marker_and_the_rest_kept():
@@ -182,3 +183,71 @@ def test_the_sources_of_a_refusal_and_of_a_failed_run_are_filtered_too(con):
     failed = run("What is it?", con, retriever=Retriever(),
                  llm=ScriptedLLM(plan(context_ids=[MIXED.id], sql="SELECT nope"), plan(sql="SELECT nope")))
     assert failed.behavior == "error" and failed.sources == [clean_chunk(MIXED)]
+
+
+# three result rows as a "what is hot" query returns them: an ordinary project, a blocked repository
+# (its name is sensitive) and an ordinary name with a sensitive description
+HOT_COLUMNS = ["repo_name", "stars_30d", "description"]
+HOT_ROWS = [["ggml-org/llama.cpp", 900, "LLM inference in C/C++"],
+            ["x/nsfw-poses", 700, "Pose prompts and a LoRA."],
+            ["a/studio", 300, "Uncensored AI image and video generator"]]
+HOT_FILTERED = [["ggml-org/llama.cpp", 900, "LLM inference in C/C++"], [WITHHELD, 700, WITHHELD],
+                ["a/studio", 300, WITHHELD]]
+HOT_SQL = " UNION ALL ".join(f"SELECT '{n}' AS repo_name, {s} AS stars_30d, '{d}' AS description"
+                             for n, s, d in HOT_ROWS)
+
+
+def test_a_result_table_leaves_with_the_rows_the_answer_prompt_had():
+    table = Table(columns=HOT_COLUMNS, rows=[list(r) for r in HOT_ROWS], truncated=True)
+    out = clean_table(table)
+    assert out.columns == HOT_COLUMNS and out.rows == HOT_FILTERED and out.truncated is True
+    sent = prompts.format_rows(HOT_COLUMNS, HOT_ROWS)                       # the rows of the answer prompt
+    assert sent == "\n".join("- " + ", ".join(f"{c}={v}" for c, v in zip(HOT_COLUMNS, r)) for r in out.rows)
+    assert table.rows == HOT_ROWS                                           # the table passed in is not changed
+    assert clean_table(out) == out and clean_table(None) is None
+    named = clean_table(Table(columns=["x-nsfw-y", "n"], rows=[["ok", 1]]))  # a column the query named that way
+    assert named.columns == [WITHHELD, "n"] and named.rows == [["ok", 1]]
+
+
+def test_post_ask_returns_the_filtered_table_and_workflow_run_keeps_the_querys_own(db_path, con):
+    """The page gets the rows the answer prompt had. workflow.run, which the benchmark calls, still returns the
+    rows as the query produced them: evaluate.py compares them with the reference result."""
+    from fastapi.testclient import TestClient
+    from test_workflow import ScriptedLLM, plan
+
+    from agent.api import create_app
+    from agent.retrieval import FakeRetriever
+    from agent.workflow import run
+
+    direct = run("What is hot?", con, llm=ScriptedLLM(plan(sql=HOT_SQL), {"answer": "An answer."}))
+    assert direct.behavior == "answer" and direct.table.rows == HOT_ROWS
+
+    llm = ScriptedLLM(plan(sql=HOT_SQL), {"answer": "An answer."})
+    client = TestClient(create_app(db_path=db_path, llm=llm, retriever=FakeRetriever()))
+    body = client.post("/ask", json={"question": "What is hot?"}).json()
+    assert body["behavior"] == "answer" and body["answer"] == "An answer."
+    assert body["table"] == {"columns": HOT_COLUMNS, "rows": HOT_FILTERED, "truncated": False}
+    assert "nsfw" not in llm.prompts[1].lower() and "uncensored" not in llm.prompts[1].lower()  # as before
+    for cells in HOT_FILTERED:                                              # the same rows, in the answer prompt
+        assert f"repo_name={cells[0]}, stars_30d={cells[1]}, description={cells[2]}" in llm.prompts[1]
+
+
+def test_the_written_out_result_of_a_failed_answer_step_is_filtered_too(con, db_path):
+    from fastapi.testclient import TestClient
+    from test_workflow import ScriptedLLM, plan
+
+    from agent.api import create_app
+    from agent.retrieval import FakeRetriever
+    from agent.workflow import run
+
+    r = run("What is hot?", con, llm=ScriptedLLM(plan(sql=HOT_SQL), "garbage"))
+    assert r.behavior == "answer" and r.trace.answer_error == "no valid JSON from the LLM"
+    assert r.answer.startswith("The written answer could not be generated this time, so here is the query result: "
+                               "1. repo_name ggml-org/llama.cpp, stars_30d 900, description LLM inference in C/C++; "
+                               f"2. repo_name {WITHHELD}, stars_30d 700, description {WITHHELD}; 3. repo_name a/studio")
+    assert "nsfw" not in r.answer.lower() and "uncensored" not in r.answer.lower()
+    assert r.table.rows == HOT_ROWS                                         # run() itself: the query's own rows
+    client = TestClient(create_app(db_path=db_path, llm=ScriptedLLM(plan(sql=HOT_SQL), "garbage"),
+                                   retriever=FakeRetriever()))
+    body = client.post("/ask", json={"question": "What is hot?"}).json()
+    assert body["answer"] == r.answer and body["table"]["rows"] == HOT_FILTERED

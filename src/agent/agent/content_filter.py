@@ -16,8 +16,9 @@ It runs where prompts are built (prompts.format_context and prompts.format_rows,
 rubric.py), so serving, the benchmark runs and the fine-tuning data (src/training, build_sft.py) all see the
 same filtered text; build_sft.py also drops any example in which a match is left.
 It also runs on the sources of a response (clean_chunk, called by workflow.run), so the passages a visitor
-or another program receives are the ones the prompts were given. A result table is returned as the query
-produced it: names and descriptions in its cells are not filtered.
+or another program receives are the ones the prompts were given, and on the result table that POST /ask
+returns (clean_table, called by api.py), so the page shows the rows the answer prompt had. workflow.run itself
+keeps the rows as the query produced them: the benchmark compares them with a reference result.
 The corpus, the vector index and the database keep the original data. `python -m rag audit` (src/rag) counts
 how much of the index these rules match.
 """
@@ -124,3 +125,13 @@ def clean_row(columns: list[str], row: list) -> list:
     if not (isinstance(repo, str) and blocked_repo(repo)):
         repo = next((v for v in row if isinstance(v, str) and _identifier(v) and blocked_repo(v)), repo)
     return [clean_cell(v, repo if isinstance(repo, str) else None) for v in row]
+
+
+def clean_table(table):
+    """A result table (contracts.Table) as it may leave the agent over HTTP: every row as the answer prompt had
+    it (clean_row) and sensitive words in a column name withheld. None stays None; the table passed in is not
+    changed."""
+    if table is None:
+        return None
+    return table.model_copy(update={"columns": [clean_names(c) for c in table.columns],
+                                    "rows": [clean_row(table.columns, r) for r in table.rows]})
