@@ -47,40 +47,64 @@ cd src/frontend && npm install && npm run dev   # http://localhost:3000
 
 ## Design
 
-Dark tech with a cyan accent, taken from the logo. Three colours are the logo's own (`public/logo/`, drawn by
-Jacky): the ground `#080A10`, the ink `#F3F5FA` and the cyan `#27D9EE`. `src/styles.css` builds the rest around
-them as CSS variables, once for the dark theme and once for the light one.
+"Escape the hype. Find the signal." One accent, signal cyan `#22E4F0` (blue `#2F5FEF` in the light theme, where
+cyan fails contrast on white): it marks the primary action, a selection, focus and a positive change, and nothing
+else is coloured. Few boxes: spacing and 1px hairlines separate things, at most two surface levels, no bordered box
+inside another, no gradient, one soft glow and one shadow (both at the question field). Monospace for numbers,
+dates, the data window, SQL, small uppercase labels and repository names. Radii: containers 16, the question field
+14, buttons and inputs 10, chips 8. `src/styles.css` holds the tokens once for each theme (a test pins them); the
+trends page's template repeats them. The logo's own colours (`public/logo/`, drawn by Jacky: ground `#080A10`, ink
+`#F3F5FA`, cyan `#27D9EE`) stay as drawn.
 
 - **Theme.** `<html data-theme="dark|light">`: the system's setting until the visitor uses the switch in the
   header. The choice is kept in `localStorage` (`fomo-theme`), applied by a small script in `index.html` before
   the first paint, and shared with `trends.html` (the same key; in its frame it is told about a change).
 - **Logo.** `src/logo.js` reads `public/logo/fomosavior_logo_pill_eyes.svg` at build time and the page draws it
   inline (`components/Logo.jsx`), so the two square eyes can move. Nothing of the drawing is restated in code and
-  only plain shapes are taken over. The logo is light on dark, so the header keeps the logo's ground in both
-  themes. `Mascot` is the logo's face: the two "O"s and the M between them. The eyes blink now and then and look
-  around only while a question is on its way (`loading` in `App.jsx`); `prefers-reduced-motion` switches both
-  off. There is no step-by-step progress on the page: it knows that it waits, not which step runs.
+  only plain shapes are taken over. The logo is light on dark, so the header, the mascot and the foot's copy keep
+  the logo's ground in both themes. `Mascot` is the logo's face: the two "O"s and the M between them; it sits on
+  the left inside the question field. The eyes blink now and then and look around only while a question is on its
+  way (`loading` in `App.jsx`); `prefers-reduced-motion` switches both off. There is no step-by-step progress on
+  the page: it knows that it waits, not which step runs.
+- **Header.** The logo, then Areas, Trends, the theme switch and New chat at one height. On a phone Areas and
+  Trends sit behind a menu button (four finger-sized targets and the logo do not fit at 320 px otherwise).
+- **Hero.** The slogan, one supporting line, the question field, the example chips and the data strip, over a
+  static pixel field (`components/PixelField.jsx`: violet noise at 5-30% at both edges, five accent pixels of
+  signal, the middle 60% clear, drawn inline and hidden from assistive technology). At 1440x900 the headline,
+  the field and the chips are on the first screen; on a 390x844 phone the field is.
 - **Icons.** `public/favicon.svg` is the logo's first pill and eye on the logo's ground; `favicon.ico` and
   `apple-touch-icon.png` are renderings of it. Draw them again when the logo changes.
-- **Layout.** Content at most 1240 px wide (`--page-w`), the question box, its examples and the data tiles at
-  most 960 px: header / question box / the answer with its evidence beside it (below it under 1000 px) / the
-  tracked areas, a panel that folds (folded on a phone; open, the whole list is on the page, without a scrollbar
-  of its own) / question trends at the same width / which data the page shows. Nothing may be wider than the
-  window from 320 px up; a wide table or SQL scrolls inside its own frame.
-- **Question box.** A text area that grows with the question, so a long one is never cut off (past 40% of the
-  window it scrolls). Enter asks, Shift+Enter starts a new line, and the Enter that ends an input-method
-  composition (e.g. typing Chinese) does neither.
+- **Layout.** Content at most 1240 px wide (`--page-w`), the question field, its chips and the data strip at
+  most 960 px, 104 px between sections (64 px on a phone), each section an H2 and one line: header / hero /
+  "Every answer shows its work." (before the first question; after it, the answer with its evidence beside it,
+  below it under 1000 px) / Browse areas / Question trends at the same width / the foot. Nothing may be wider
+  than the window from 320 px up; a wide table or SQL scrolls inside its own frame.
+- **Question field.** One surface with the mascot on the left and the Ask button at the bottom right. A text area
+  that grows with the question, so a long one is never cut off (past 40% of the window it scrolls). Enter asks,
+  Shift+Enter starts a new line, and the Enter that ends an input-method composition (e.g. typing Chinese) does
+  neither. On a phone the Ask button shows its arrow only (it is still named "Ask").
+- **Browse areas** (`components/DomainsPanel.jsx`). Category tabs with their counts (arrow keys, Home, End), the
+  first nine areas of the category (four on a phone), "Show all N" and "View all 63 areas"; rows with the count in
+  monospace and a hairline between them; a search over all areas whatever is shown (matches grouped by category
+  and marked; Escape or the clear button bring the view back). Nothing in the section scrolls on its own. A pick
+  fills and focuses the question field and sends nothing.
 - **Answers.** The answer text is laid out by `components/Markdown.jsx` (lists, bold, code, line breaks) as
   React elements built from plain text, so markup or a link inside an answer stays text. Links are made only
   for sources with a plain http(s) address (`links.js`) and for repo names in the result table (to github.com).
-- **Example questions** are four cards, two by two (one column on a phone), each with an icon and the kind of
-  question; a click only fills the question box, and the visitor sends it. The agent's tests read the list in
-  `QuestionBox.jsx` and require an answer for each.
+- **Example questions** are four chips in a row (What is uv? / vLLM vs Ollama / Rising AI agents / Rising Python
+  repos), each named for assistive technology by the whole question it fills in; a click fills and focuses the
+  field, and the visitor sends it. The agent's tests read the list in `QuestionBox.jsx` and require an answer for
+  each.
 - **Data on the page.** Areas, repo counts, dates and the data release come from `src/domains.json`; the trends
   page is `public/trends.html`. Both are generated (below), and a test fails when they were written from
   different snapshots. Metrics and documents can be of different days: the foot of the page says both. The
-  repos tile counts every repo ranked in an area once; an area's own count includes a repo that is also in
-  another area, so the areas' counts add up to more.
+  strip's 2,433 counts every repo ranked in an area once; an area's own count includes a repo that is also in
+  another area, so the areas' counts add up to more (2,715), and the database holds metrics for more repos than
+  the areas list (2,472).
+- **Trends page** (`public/trends.html`, from `training/demand.py`). A ranked view by default (the most asked
+  keywords or areas with neutral bars, what is rising) or a word cloud in neutral steps; beside it the word
+  followed with its line over 30 days (each point a rolling total of the chosen window, every 6 hours) and its
+  repos; the sample posts folded away; a plain "Demo data" note while the questions are simulated.
 
 ### Generated files
 
@@ -102,8 +126,10 @@ npm run lint && npm test && npm run build       # ESLint, Vitest (components, th
 npm run test:e2e                                # Playwright against a running app with the fake LLM (see e2e/)
 ```
 
-`e2e/app.spec.js` holds the user flows, `e2e/layout.spec.js` the layout: phone widths from 320 to 430 px, desktop
-windows from 1366 to 1920 px at 100% zoom (content width, headline and box sizes, the example cards two by two,
-no scrollbar in the areas list), a long question in the box, the theme switch, the logo and icons, the waiting
-state, one request per question, one width for the answer, the areas and the trends page, and one data release
-on both pages.
+`e2e/app.spec.js` holds the user flows, `e2e/layout.spec.js` the layout: phone widths from 320 to 430 px (the
+menu, four areas, the field on the first screen), desktop windows from 1366 to 1920 px at 100% zoom (content
+width, headline and field sizes, one row of chips, the data strip, the default areas at most 560 px), the first
+screens, a long question in the box, every area by keyboard and a search across categories without a request,
+the evidence section, the theme switch, the logo and icons, the waiting state, one request per question, one
+width for the answer, the areas and the trends page, the trends page's views, filters, picks and colours, and one
+data release on both pages. `src/test/visual.test.js` pins the theme tokens, the radii and the one shadow.

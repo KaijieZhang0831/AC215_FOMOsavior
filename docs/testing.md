@@ -191,7 +191,7 @@ Not part of any coverage number, and with no test that runs it:
 | `.github/workflows/deploy.yml` | continuous deployment | linted; its rules are checked by 17 tests that read both workflows as data, and its two gates (is this the newest commit, did the tests pass) are run with bash against a throw-away repository and a stand-in for GitHub's CLI. On GitHub by 10:36 UTC on 2026-12-12: three runs started by a push that rolled their commits out, one started by hand that found nothing to change, and one for an older commit that had to roll out nothing. Never seen there: a run refused because the tests had not passed, and a failing rollout |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
-| `src/frontend` | the React page | 68 Vitest tests and 26 browser tests (Playwright: user flows, phone and desktop widths, theme, logo, waiting state, one data release on both pages); line coverage is not measured |
+| `src/frontend` | the React page | 81 Vitest tests and 30 browser tests (Playwright: user flows, phone and desktop widths, first screens, areas by keyboard and search, the trends page's views and colours, theme, logo, waiting state, one data release on both pages); line coverage is not measured |
 
 ### What no test here can show
 

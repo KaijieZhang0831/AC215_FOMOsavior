@@ -209,11 +209,16 @@ now one centred column instead of the three of the mock-ups. From the top: a hea
 only fill the box; the answer with its evidence beside it (below it on a phone); the tracked areas as a panel
 that folds (folded on a phone); the question trends; and a foot that says which data the page shows. The
 logo's eyes move only while a question is on its way: the page knows that it waits, not which step runs.
-A last polish for desktop windows (the same day): content up to 1240 px wide instead of 1120, a 48–56 px headline,
-a larger header and mascot, a question box that grows with a long question (Enter asks, Shift+Enter starts a new
-line), the four example questions as cards two by two, the data as three tiles (63 areas; 2,433 repos, each
-counted once although some are in two areas; the day of the metrics), the open areas list without a scrollbar of
-its own, and the trends page at the same width and scale.
+A last polish for desktop windows (the same day): content up to 1240 px wide instead of 1120, a larger header,
+and a question box that grows with a long question (Enter asks, Shift+Enter starts a new line). Then the final
+branding (also 2026-12-14): the slogan "Escape the hype. Find the signal." over a static pixel field (violet noise,
+a few cyan pixels of signal, after the pixel pupils of the logo), the logo's animated face inside the question
+field, example chips, the data as one strip (63 areas; 2,433 repos, each counted once although some are in two
+areas; the day of the metrics), "Every answer shows its work." in four plain items (no example answer: anything
+shown there would be made up), Browse areas as category tabs with the first nine areas and a search over all 63
+(the open list had been about 1,720 px tall), one visual system (one accent meaning signal, few boxes, monospace
+for data), the trends page as a ranked view beside the word followed (its line labelled as a rolling total), and a
+foot that states the metrics' day, the documents' older snapshot and the data release.
 
 Two parts that the mock-ups mark as built are simpler in the application than drawn:
 

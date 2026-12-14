@@ -110,10 +110,12 @@ scripts/deploy_gke.sh destroy      # removes what deploy created, and nothing th
 
 ### The page for the showcase
 
-The web page was redesigned for the showcase (2026-12-14): the team's logo, a dark and a light theme, content
-up to 1240 px wide on a desktop, one column on a phone with the question box on the first screen, example
-questions as cards that only fill the box, the 63 tracked areas in a panel that folds, and the question-trends
-page in the same look. It states which data it shows: repo metrics through 2026-12-13
+The web page was redesigned for the showcase (2026-12-14): "Escape the hype. Find the signal." over a static pixel
+field, the team's logo and its animated face inside the question field, a dark and a light theme with one accent,
+content up to 1240 px wide on a desktop, one column on a phone with the question field on the first screen,
+example chips that only fill the field, "Every answer shows its work.", the 63 tracked areas as category tabs
+with a search over all of them, and the question-trends page (a ranked view, the word followed, its repos) in the
+same look. It states which data it shows: repo metrics through 2026-12-13
 (data release `v3-20261213-d8896748`), and project documents from the reviewed snapshot of 2026-10-28, which was
 not refreshed with the metrics. The trends page is drawn from a simulated sample of questions and says so.
 

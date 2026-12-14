@@ -82,10 +82,11 @@ screenshots of the cluster.
 
 | File | What it shows |
 |---|---|
-| [`ui/home_desktop_dark.png`](ui/home_desktop_dark.png) | home page at 1440 px, dark theme: the header with the team's logo, the question box, the four example cards, the three data tiles |
+| [`ui/home_desktop_dark.png`](ui/home_desktop_dark.png) | home page at 1440 px, dark theme: the slogan over the pixel field, the question field with the logo's face, the example chips, the data strip |
 | [`ui/home_desktop_light.png`](ui/home_desktop_light.png) | the same in the light theme (the header keeps the logo's dark ground) |
 | [`ui/answer_desktop_dark.png`](ui/answer_desktop_dark.png) | an answer with its result table, and what it is based on beside it, the SQL opened |
-| [`ui/trends_desktop_dark.png`](ui/trends_desktop_dark.png) | the question-trends page with its "simulated questions" notice |
+| [`ui/trends_desktop_dark.png`](ui/trends_desktop_dark.png) | the question-trends page: the "Demo data" note, the ranked view and the word followed |
+| [`ui/areas_desktop_dark.png`](ui/areas_desktop_dark.png) | Browse areas by default: category tabs and the first nine areas |
 | [`ui/home_mobile_dark.png`](ui/home_mobile_dark.png) | home page on a 390 px phone: logo, introduction and question box on the first screen |
 | [`ui/answer_mobile_dark.png`](ui/answer_mobile_dark.png) | an answer on the phone: one column, the table scrolling inside its frame |
 | [`ui/trends_mobile_light.png`](ui/trends_mobile_light.png) | the trends page on the phone, light theme |
@@ -93,7 +94,9 @@ screenshots of the cluster.
 Checked in the same run at 320, 375, 390 and 430 px and at 1280, 1440, 1536 and 1920 px (desktop windows at
 100% zoom), in 37 page states, a long question in the box included: no page is wider than its window (the main
 page, the trends page and the trends frame), no console error, no failed request, and the box shows the whole
-question. On a desktop window the content is 1240 px wide (1200 px in a 1280 px window), the headline 55–56 px
-and the question box 960 px. The browser tests in
+question. On a desktop window the content is 1240 px wide (1200 px in a 1280 px window) and the question field
+960 px; at 1440x900 the headline, the field and the chips are on the first screen; the default Browse areas
+section is about 390 px tall. A colour check over the main page and the trends page in both themes found only
+neutrals and the accent (the logo, the hero's pixels and the demo dot aside). The browser tests in
 [`src/frontend/e2e/layout.spec.js`](../../src/frontend/e2e/layout.spec.js) repeat these checks in CI against the
 demo stack (fake LLM).
