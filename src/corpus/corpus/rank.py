@@ -11,6 +11,7 @@ Ranking by windowed stars rather than total stars is what every trending system 
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime, timedelta
 
@@ -54,13 +55,23 @@ def rank_areas(con, client: Client, areas: list[Area], now: datetime, top_n: int
         for c in area.seeds:
             if c.lower() not in {h["repo"].lower() for h in hot}:
                 v = velocity(con, client, c, None, now)
-                hot.append({"repo": c, "stars": v.get("stars"), "language": None, "description": None, **v, "seed": True})
+                hot.append({"repo": c, "stars": v.get("stars"), **_known_repo(con, c), **v, "seed": True})
         _write_members(con, area, hot, now)
         filed |= {h["repo"].lower() for h in hot}
         summary[area.name] = len(hot)
         log(f"  {area.name:<22} {len(cands):>4} candidates -> {len(hot)} hot; top: "
             + ", ".join(f"{h['repo']} (+{h['stars_30d']})" for h in hot[:3]))
     return summary
+
+
+def _known_repo(con, full_name: str) -> dict:
+    """Language and description of a seed from its last ingest state (gh_repo cursor): seeds that never show up
+    in the search results would otherwise reach the hot list and repo_trends with both NULL."""
+    row = con.execute("SELECT cursor FROM source_cursor WHERE source = 'gh_repo' AND scope_id = ?",
+                      [full_name.lower()]).fetchone()
+    cur = (json.loads(row[0]) if isinstance(row[0], str) else row[0]) if row else None
+    st = (cur or {}).get("state") or {}
+    return {"language": st.get("language"), "description": (st.get("description") or "")[:200] or None}
 
 
 def _search_candidates(client: Client, area: Area, now: datetime) -> dict[str, dict]:

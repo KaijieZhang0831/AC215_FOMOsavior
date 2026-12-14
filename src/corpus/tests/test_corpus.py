@@ -339,6 +339,19 @@ def test_rank_hot_seed_retained_and_cache(con, monkeypatch):
     assert len(rk.members(con, areas)) == 4
 
 
+def test_seed_gets_language_and_description_from_ingest_state(con, monkeypatch):
+    monkeypatch.setattr(rk, "SEARCH_PAUSE", 0)
+    fake = FakeSession()
+    fake.search_items = []                                   # seeds that search never returns
+    st = {"repo_id": 42, "repo_name": "astral-sh/uv", "language": "Rust", "description": "An extremely fast Python package manager."}
+    con.execute("INSERT INTO source_cursor VALUES ('gh_repo', 'astral-sh/uv', ?, 24, ?, ?, 'ok')", [json.dumps({"state": st}), NOW, NOW])
+    areas = [Area("python-packaging", "", ["packaging"], seeds=["astral-sh/uv", "x/never-ingested"])]
+    rk.rank_areas(con, Client(con, token="", session=fake, budget=100), areas, NOW, log=lambda s: None)
+    rows = {r[0]: r[1:] for r in con.execute("SELECT repo_name, language, description FROM area_member").fetchall()}
+    assert rows["astral-sh/uv"] == ("Rust", "An extremely fast Python package manager.")
+    assert rows["x/never-ingested"] == (None, None)
+
+
 def test_repo_filed_under_first_area(con, monkeypatch):
     monkeypatch.setattr(rk, "SEARCH_PAUSE", 0)
     fake = FakeSession()
@@ -637,6 +650,17 @@ def test_metrics_db_export(con, tmp_path):
     assert m.execute("SELECT story_id, score FROM hn_stories").fetchone() == (777, 120)
     assert m.execute("SELECT count(*) FROM data_breaks").fetchone()[0] == 2
     m.close()
+
+
+def test_stars_daily_null_after_long_gap():
+    import duckdb
+    from corpus.metrics_db import SCHEMA
+    m = duckdb.connect()
+    m.execute(SCHEMA)
+    m.execute("INSERT INTO repo_snapshots (repo_id, fetched_at, stars_total, forks_total) VALUES "
+              "(1, '2026-10-16 08:00', 700, 1), (1, '2026-10-18 08:00', 900, 2), (1, '2026-12-13 08:00', 3000, 9)")
+    rows = m.execute("SELECT CAST(date AS VARCHAR), stars_new, forks_new FROM repo_stars_daily ORDER BY date").fetchall()
+    assert rows == [("2026-10-16", None, None), ("2026-10-18", 200, 1), ("2026-12-13", None, None)]   # 56-day gap: not one day's
 
 
 def test_keyword_search_catches_repos_without_topics(con, monkeypatch):

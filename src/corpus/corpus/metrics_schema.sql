@@ -154,7 +154,9 @@ LEFT JOIN (
 ) s USING (repo_id);
 
 -- Star/fork deltas between consecutive days we have snapshots for.
--- NOTE: if a day is missing, its delta lands on the next day we fetched.
+-- NOTE: if a day or two is missing, its delta lands on the next day we fetched; after a longer gap
+-- (previous snapshot more than 3 days earlier) the delta is NULL (not measured), so e.g. 54 days of
+-- stars are not counted as one day's.
 CREATE OR REPLACE VIEW repo_stars_daily AS
 WITH last_per_day AS (
     SELECT repo_id, CAST(fetched_at AS DATE) AS date,
@@ -163,8 +165,8 @@ WITH last_per_day AS (
     FROM repo_snapshots GROUP BY ALL
 )
 SELECT repo_id, date,
-       stars_total - lag(stars_total) OVER w AS stars_new,
-       forks_total - lag(forks_total) OVER w AS forks_new
+       CASE WHEN lag(date) OVER w >= date - 3 THEN stars_total - lag(stars_total) OVER w END AS stars_new,
+       CASE WHEN lag(date) OVER w >= date - 3 THEN forks_total - lag(forks_total) OVER w END AS forks_new
 FROM last_per_day
 WINDOW w AS (PARTITION BY repo_id ORDER BY date);
 
