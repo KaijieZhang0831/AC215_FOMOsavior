@@ -1,0 +1,73 @@
+# Retraining trigger and promotion gate, offline
+# branch ivy-ms5-ml-workflow on top of commit 5c6f6ab (main), 2026-12-13 02:38:52 UTC, FOMO_LLM=fake
+# No model was called, no pipeline or tuning job was started, nothing in the cloud was read or changed.
+
+$ python -m training.retrain check
+last tuning run: fomo-sft-split_v1-72c0da6c (2026-11-12, code e04eebb)
+  now: sft_train.jsonl  353 examples  sha256 17948be8b717
+  now: sft_validation.jsonl  50 examples  sha256 7aa983f1b8c0
+retraining is due:
+  - sft_train.jsonl: content changed (353 -> 353 examples, sha256 72c0da6c -> 17948be8)
+plan (not started by this command; for an authorised person to run):
+  1. build the training image for this commit: scripts/run_pipeline.sh build
+  2. run the pipeline: scripts/run_pipeline.sh run (build_data -> tune -> evaluate tuned, base and deployed)
+  3. gate the result: python -m training.retrain decide --champion <deployed report> --challenger <tuned report> (two runs, one pair each)
+  4. deploy only on exit code 0, by setting the answer model to the tuned endpoint (the deployment's model setting)
+  5. record the new run: update benchmark/evaluation/last_tuning.json
+(exit code 10)
+
+# The record's train file hash is reproducible: the same build run on commit e04eebb (the image of run 2)
+# gives 72c0da6c51311e8f96009bb6b54a5d26671390e97be88aa2a9d3c16410f2c873, the hash in the run's name.
+# The change found above comes from commit 0d1a0ff (2026-11-12, after run 2's image was built): a stricter
+# content filter and the way result rows are written into the answer prompt (content_filter.py, prompts.py,
+# build_sft.py). Builds on 0d1a0ff, 103aaa0, b3a3f72^ and b3a3f72 all give 17948be8, the hash of today's main.
+# So the deployed agent's answer prompt is no longer the one the tuned model was trained on.
+
+$ python -m training.retrain decide --champion benchmark/evaluation/report_deployed.json --challenger benchmark/evaluation/report_base.json --name run1 --out decision.json
+| criterion | run1 |
+|---|---|
+| 1 better answers | **fail** |
+| 3 red flags not higher | **fail** |
+| 4 valid run | **fail** |
+
+| measure | run1 |
+|---|---|
+| items | 65 paired, 34 both answered |
+| coverage diff [95% CI] | -0.063 [-0.115, -0.012] |
+| behaviour accuracy diff | +0.015 (this run's lower bound -0.046) |
+| answers with a red flag | 29% -> 44% |
+| invalid items (champion / challenger) | 15% / 24% |
+
+Behaviour, pooled over 1 run(s), 65 paired items: +0.015, one-sided 95% lower bound -0.046 (must be above -0.05).
+
+- 1, 3, 4 hold in every run: **fail**
+- 2 behaviour not worse (pooled): pass
+- 5 replicated (at least 2 runs): **fail**
+
+**Decision: keep the champion.**
+(exit code 1)
+
+$ cat decision.json
+{
+ "promote": false,
+ "criteria": {
+  "1, 3, 4 hold in every run": false,
+  "2 behaviour not worse (pooled)": true,
+  "5 replicated (at least 2 runs)": false
+ },
+ "runs": [
+  {
+   "name": "run1",
+   "checks": {
+    "1 better answers": false,
+    "3 red flags not higher": false,
+    "4 valid run": false
+   }
+  }
+ ],
+ "answer_model": null,
+ "action": "keep the deployed answer model; change nothing"
+}
+
+$ cd src/training && uv run --locked --group pipeline pytest -q tests/test_gate.py tests/test_retrain.py
+17 passed in 2.29s

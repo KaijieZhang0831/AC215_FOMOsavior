@@ -9,13 +9,14 @@ here, before any result is looked at (benchmark/evaluation/promotion_gate.md say
 
   1. better answers   rubric coverage, paired over the items both answered: 95% CI lower bound of the
                       difference (challenger - champion) > 0
-  2. no worse         behaviour accuracy, paired over all valid items: one-sided 95% lower bound of the
-     behaviour        difference > -0.05 (non-inferiority, margin 5 points)
+  2. no worse         behaviour accuracy, paired over all valid items of all runs together: one-sided 95%
+     behaviour        lower bound of the difference > -0.05 (non-inferiority, margin 5 points). Pooled, because
+                      planner noise makes one run of 85 items too small for this margin
   3. no more red      share of answers with at least one red flag, same items as 1: challenger <= champion
      flags
   4. valid run        agent errors + judge failures < 5% of the items, in each report; otherwise the run
                       does not count and is rerun
-  5. replicated       criteria 1-4 hold in at least 2 paired runs
+  5. replicated       criteria 1, 3 and 4 hold in each of at least 2 paired runs (2 is pooled over them)
 
 The challenger is promoted only if every criterion holds. Confidence bounds come from a paired bootstrap
 (10,000 resamples, fixed seed), so the same reports always give the same decision.
@@ -53,6 +54,7 @@ class RunResult:
     red_flags: tuple[float, float] | None          # (champion share, challenger share)
     invalid: tuple[float, float]                   # (champion share, challenger share)
     checks: dict[str, bool] = field(default_factory=dict)
+    behaviour_diffs: list[int] = field(default_factory=list, repr=False)   # per item, for pooling
 
     @property
     def passed(self) -> bool:
@@ -89,7 +91,7 @@ def invalid_share(items: dict[str, dict]) -> float:
 
 def compare(champion: dict[str, dict], challenger: dict[str, dict], bar: Bar = Bar(), name: str = "run",
             lenient: bool = False) -> RunResult:
-    """Criteria 1-4 for one paired run."""
+    """Criteria 1, 3 and 4 for one paired run; behaviour (2) is measured here and decided over all runs."""
     ids = sorted(i for i in set(champion) & set(challenger) if not failed(champion[i]) and not failed(challenger[i]))
     beh = [correct(challenger[i], lenient) - correct(champion[i], lenient) for i in ids]
     beh_means = bootstrap_means(beh, bar.reps, bar.seed) if beh else [0.0]
@@ -107,18 +109,29 @@ def compare(champion: dict[str, dict], challenger: dict[str, dict], bar: Bar = B
     inv = (invalid_share(champion), invalid_share(challenger))
     checks = {
         "1 better answers": cov_ci is not None and cov_ci[0] > 0,
-        "2 behaviour not worse": bool(beh) and beh_lower > -bar.behaviour_margin,
         "3 red flags not higher": red is not None and red[1] <= red[0],
         "4 valid run": max(inv) < bar.max_invalid,
     }
     return RunResult(name, len(ids), len(both), cov_diff, cov_ci, sum(beh) / len(beh) if beh else 0.0,
-                     beh_lower, red, inv, checks)
+                     beh_lower, red, inv, checks, beh)
+
+
+def pooled_behaviour(runs: list[RunResult], bar: Bar = Bar()) -> tuple[float, float, int]:
+    """Criterion 2: the behaviour difference over the paired items of all runs together (mean, one-sided 95%
+    lower bound, items)."""
+    diffs = [d for r in runs for d in r.behaviour_diffs]
+    if not diffs:
+        return 0.0, float("-inf"), 0
+    means = bootstrap_means(diffs, bar.reps, bar.seed)
+    return sum(diffs) / len(diffs), means[int(0.05 * len(means))], len(diffs)
 
 
 def decide(runs: list[RunResult], bar: Bar = Bar()) -> tuple[bool, dict[str, bool]]:
-    """Criterion 5 on top of 1-4: enough runs, and every run passes."""
+    """Criteria 1, 3, 4 in every run, 2 over all runs pooled, and 5: enough runs."""
+    _, lower, n = pooled_behaviour(runs, bar)
     overall = {
-        "1-4 hold in every run": bool(runs) and all(r.passed for r in runs),
+        "1, 3, 4 hold in every run": bool(runs) and all(r.passed for r in runs),
+        "2 behaviour not worse (pooled)": n > 0 and lower > -bar.behaviour_margin,
         f"5 replicated (at least {bar.min_runs} runs)": len(runs) >= bar.min_runs,
     }
     return all(overall.values()), overall
@@ -140,7 +153,7 @@ def report(runs: list[RunResult], bar: Bar = Bar()) -> str:
             return "-" if r.coverage_ci is None else (
                 f"{r.coverage_diff:+.3f} [{r.coverage_ci[0]:+.3f}, {r.coverage_ci[1]:+.3f}]")
         if what == "behaviour":
-            return f"{r.behaviour_diff:+.3f} (lower bound {r.behaviour_lower:+.3f})"
+            return f"{r.behaviour_diff:+.3f} (this run's lower bound {r.behaviour_lower:+.3f})"
         if what == "red":
             return "-" if r.red_flags is None else f"{r.red_flags[0]:.0%} -> {r.red_flags[1]:.0%}"
         return f"{r.invalid[0]:.0%} / {r.invalid[1]:.0%}"
@@ -149,7 +162,10 @@ def report(runs: list[RunResult], bar: Bar = Bar()) -> str:
                         ("behaviour accuracy diff", "behaviour"), ("answers with a red flag", "red"),
                         ("invalid items (champion / challenger)", "invalid")]:
         lines.append(f"| {label} | " + " | ".join(cell(r, what) for r in runs) + " |")
-    lines += ["", *[f"- {k}: {mark(v)}" for k, v in overall.items()], "",
+    mean, lower, n = pooled_behaviour(runs, bar)
+    lines += ["", f"Behaviour, pooled over {len(runs)} run(s), {n} paired items: {mean:+.3f}, one-sided 95% lower "
+              f"bound {lower:+.3f} (must be above {-bar.behaviour_margin:+.2f}).",
+              "", *[f"- {k}: {mark(v)}" for k, v in overall.items()], "",
               f"**Decision: {'promote the challenger' if promote else 'keep the champion'}.**"]
     return "\n".join(lines)
 
