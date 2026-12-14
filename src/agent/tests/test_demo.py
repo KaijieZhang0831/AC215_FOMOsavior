@@ -121,12 +121,16 @@ def test_the_demo_answers_the_web_apps_example_questions_through_post_ask(demo_d
     health = client.get("/health").json()
     assert health["db_exists"] and health["llm"] == "fake" and health["retriever"] == "fake"
 
-    replies = {q: client.post("/ask", json={"question": q}).json() for q in frontend_examples()}
-    behaviors = {r["behavior"] for r in replies.values()}
-    assert {"answer", "clarify", "refuse"} <= behaviors and "error" not in behaviors
-    assert any(r["behavior"] == "answer" and r["table"]["rows"] for r in replies.values() if r["table"])
-    assert any(r["behavior"] == "answer" and r["sources"] and not r["table"] for r in replies.values())
-    clarify = next(r for r in replies.values() if r["behavior"] == "clarify")
+    # Every chip is answered: a question a visitor taps should not be asked back or refused. The fake LLM asks
+    # back on the same vague words ("popular", "active", "best", "trending") the planner is told to ask about,
+    # so a chip with one of them fails here. Clarify and refuse are still shown: e2e/app.spec.js asks for them.
+    examples = frontend_examples()
+    replies = {q: client.post("/ask", json={"question": q}).json() for q in examples}
+    assert len(examples) >= 3 and {q: r["behavior"] for q, r in replies.items()} == {q: "answer" for q in examples}
+    assert any(r["table"] and r["table"]["rows"] for r in replies.values())                 # one from the database
+    assert any(r["sources"] and not r["table"] for r in replies.values())                   # one from a document
+    clarify = client.post("/ask", json={"question": "What's the most popular Python package manager?"}).json()
+    assert clarify["behavior"] == "clarify"
     follow_up = client.post("/ask", json={"question": "GitHub stars", "session_id": clarify["session_id"]}).json()
     assert follow_up["behavior"] == "answer" and follow_up["table"]["rows"]
 
