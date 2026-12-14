@@ -1,7 +1,7 @@
 """Offline demand report from /ask log lines: what users ask about, how that changes, where the data falls short.
 
     python -m training.demand report LOG.jsonl [--since 7d] [--min-count 5] [--json]
-                                    [--html OUT.html [--db fomo.duckdb] [--hot hot.json]]
+                                    [--html OUT.html [--db fomo.duckdb] [--hot hot.json] [--projection]]
     python -m training.demand sample OUT.jsonl [--days 30] [--seed 0] [--areas config/areas.yaml]
 
 LOG.jsonl holds one JSON object per line: the agent's own log line (`request_fields` in agent/api.py) or a
@@ -16,7 +16,9 @@ Keywords are made singular again here, so older logs count the same way.
           3 or 7 days, a 30-day timeline (hover a point to see the cloud at that time, click a word to see its
           trend), the most-starred repos for the chosen keyword (from --db, a metrics snapshot opened
           read-only) or the corpus's own hot list for the chosen area (from --hot, the pipeline's hot.json:
-          ranked by stars gained in 30 days), the most cited posts and what is rising
+          ranked by stars gained in 30 days), the most cited posts and what is rising; with --projection,
+          also a switch (off by default) that shows the followed word's questions projected 1, 3 or 7 days
+          ahead (training/forecast.py: statistics computed here, no model)
   sample  writes a made-up log over the corpus's real areas (config/areas.yaml), with feedback on about a
           third of the answers, to try the report on; every entry carries "sample": true
 
@@ -370,10 +372,11 @@ def hot_lists(path: Path | str, top: int = LEADERS) -> dict:
 
 
 def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None = None,
-              hot: Path | str | None = None) -> dict:
+              hot: Path | str | None = None, projection: bool = False) -> dict:
     """What the page needs for a chart of the last `days` days, and nothing else: per question its time
     (seconds), keywords, areas and post numbers; with `db`, the most-starred repos per keyword and area.
-    No behavior, no session, no question text."""
+    No behavior, no session, no question text. With `projection`, also "projection": the statistical forecast of
+    the same rows (training/forecast.py; no model is called)."""
     entries = [normalise(e) for e in entries]
     end = latest(entries)
     if end is None:
@@ -382,7 +385,8 @@ def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None 
     posts: dict[str, int] = {}
     links: list[list[str]] = []
     rows = []
-    kept = sorted(between(entries, end - timedelta(days=days + lead), end), key=lambda e: e["_time"])
+    cut = end - timedelta(days=days + lead)
+    kept = sorted(between(entries, cut, end), key=lambda e: e["_time"])
     for e in kept:
         ids = []
         for p in e.get("posts") or []:
@@ -402,8 +406,15 @@ def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None 
         lists = hot_lists(hot)
         board = {**(board or {"as_of": None, "keywords": {}}), "areas": lists["areas"], "areas_hot": True,
                  "hot_version": lists["data_version"]}
-    return {"end": int(end.timestamp()), "days": days, "sample": any(e.get("sample") for e in kept),
+    data = {"end": int(end.timestamp()), "days": days, "sample": any(e.get("sample") for e in kept),
             "posts": links, "rows": rows, "leaders": board}
+    if projection:
+        from .forecast import page_projection
+        # the log is known to cover the rows from its first question on; from the cut when it goes back further
+        earlier = any(e.get("_time") and e["_time"] <= cut for e in entries)
+        start = int(cut.timestamp()) if earlier else rows[0][0]
+        data["projection"] = page_projection(rows, data["end"], start, data["sample"])
+    return data
 
 
 def page(data: dict) -> str:
@@ -432,6 +443,7 @@ _LOGO = ('<svg class="logo" viewBox="-40 0 1640 340" role="img" aria-label="FOMO
 # Layout: a ranked view by default (the most asked words with neutral bars, what is rising) or a word cloud in
 # neutral steps; beside it the word followed (the one picked, else the most asked) with its line over 30 days, each
 # point a rolling total of the chosen window, and its repos; the cited posts folded away; a plain "demo data" note.
+# With D.projection (report --projection) the panel also has the projection switch, off by default (see below).
 _PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
@@ -541,11 +553,41 @@ details.posts[open] summary::before{content:"\2013"}
 #posts{margin:6px 0 0;padding-left:24px;color:var(--fg-2)}#posts li{margin:6px 0;overflow-wrap:anywhere}#posts a{color:var(--fg)}
 .n{margin-left:6px;color:var(--muted);font-family:var(--mono);font-size:12px;white-space:nowrap}
 .embed .top{display:none}.embed body{background:transparent}.embed main{padding:8px 0 0}
+.proj-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px}
+.switch{display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:0 14px 0 8px;border:1px solid var(--line-2);border-radius:999px;background:transparent;color:var(--fg-2);font-size:14px;font-weight:600;cursor:pointer}
+.switch:hover{background:var(--surface-2);color:var(--fg)}
+.knob{position:relative;flex:none;width:30px;height:18px;border-radius:999px;background:var(--line-2)}
+.knob::after{content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:50%;background:var(--fg-2);transition:transform .15s}
+.switch[aria-checked=true]{border-color:var(--accent);color:var(--fg)}
+.switch[aria-checked=true] .knob{background:var(--accent)}
+.switch[aria-checked=true] .knob::after{transform:translateX(12px);background:var(--accent-ink)}
+#chart .proj{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:6 5}
+#chart .band{fill:var(--accent);opacity:.14}
+#chart .origin{stroke:var(--fg-2);stroke-width:1}
+#chart .dot.pr{fill:var(--surface);stroke:var(--accent);stroke-width:2}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:6px;color:var(--muted);font-size:12px}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{display:inline-block;width:18px;height:0;border-top:2px solid var(--accent)}
+.legend .lg-p i{border-top-style:dashed}
+.legend .lg-b i{height:10px;border:0;background:var(--accent);opacity:.25}
+.proj-sum{display:grid;gap:8px;margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--fg-2);font-size:14px}
+.proj-sum .r{display:grid;grid-template-columns:120px minmax(0,1fr);gap:10px;align-items:baseline}
+.proj-sum .k{color:var(--muted);font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.proj-sum b{color:var(--fg);font-family:var(--mono);font-variant-numeric:tabular-nums}
+.trend{display:inline-block;padding:0 8px;border:1px solid var(--line-2);border-radius:999px;color:var(--fg);font-size:12px;font-weight:600;line-height:20px}
+.why{color:var(--muted);font-size:13px}
+.proj-note{margin:10px 0 0;color:var(--muted);font-size:13px}
+.proj-note p{margin:0}
+details.method{margin-top:4px}
+details.method summary{display:flex;align-items:center;min-height:36px;color:var(--fg-2);font-weight:600;cursor:pointer}
+details.method p{margin:6px 0;color:var(--fg-2);line-height:1.5}
+details.method b{color:var(--fg)}
+.proj-bar[hidden],.seg[hidden],.legend[hidden],.legend [hidden],.proj-sum[hidden],.proj-note[hidden]{display:none}
 @media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:720px){.top-in{padding:10px 14px;gap:8px}.top nav{gap:6px}.logo{height:22px}.navlink{padding:0 10px;font-size:14px}.icon{width:38px;height:38px}main{padding:24px 14px 48px}.embed main{padding:6px 0 0}
-.panel{padding:16px}.bar{gap:8px}.seg{display:flex;width:100%}.seg button{flex:1;padding:0 8px}}
+.panel{padding:16px}.bar{gap:8px}.seg{display:flex;width:100%}.seg button{flex:1;padding:0 8px}.proj-sum .r{grid-template-columns:minmax(0,1fr);gap:2px}}
 @media (max-width:359px){.logo{height:20px}}
-@media (pointer:coarse){.seg button{min-height:44px}.icon{width:44px;height:44px}.navlink{min-height:44px}.row{min-height:48px}.link-btn{min-height:44px}details.posts summary{min-height:44px}}
+@media (pointer:coarse){.seg button{min-height:44px}.icon{width:44px;height:44px}.navlink{min-height:44px}.row{min-height:48px}.link-btn{min-height:44px}details.posts summary{min-height:44px}.switch{min-height:44px}details.method summary{min-height:44px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 </style></head><body>
 <header class="top"><div class="top-in"><a class="brand" href="/">__LOGO__</a><nav aria-label="Site"><a class="navlink" href="/">Ask a question</a><button class="icon" id="theme" type="button" aria-label="Switch theme"></button></nav></div></header>
@@ -572,9 +614,13 @@ details.posts[open] summary::before{content:"\2013"}
     <span class="kicker">Following</span>
     <h2 class="kw" id="kw"></h2>
     <p class="kw-count" id="kw-count"></p>
+    <div class="proj-bar" id="proj-bar" hidden><button type="button" class="switch" id="proj" role="switch" aria-checked="false"><span class="knob" aria-hidden="true"></span>Projection</button><span class="seg" id="hor" role="group" aria-label="Projection horizon" hidden><button type="button" data-v="1" aria-pressed="false" aria-label="Project 1 day ahead">1 day</button><button type="button" data-v="3" aria-pressed="false" aria-label="Project 3 days ahead">3 days</button><button type="button" data-v="7" aria-pressed="true" aria-label="Project 7 days ahead">7 days</button></span></div>
     <div id="timeline">
       <div id="tl-head"><span id="tl-title"></span><span id="tl-note"></span></div>
       <svg id="chart" viewBox="0 0 800 150" preserveAspectRatio="none" role="img" aria-label="Timeline"></svg>
+      <div class="legend" id="legend" hidden><span class="lg-h"><i></i>Historical</span><span class="lg-p"><i></i>Projected</span><span class="lg-b" id="lg-band"><i></i>80% interval</span></div>
+      <div class="proj-sum" id="proj-sum" aria-live="polite" hidden></div>
+      <div class="proj-note" id="proj-note" hidden><p id="proj-disc"></p><details class="method"><summary>How this projection works</summary><div id="proj-method"></div></details></div>
     </div>
     <div class="repos-head"><span id="lead-title">Most-starred repos</span><span>Stars</span><span>30 days</span></div>
     <ol class="repos" id="leaders"></ol>
@@ -616,11 +662,13 @@ function k(n){ return n == null ? "" : n >= 1000 ? (n/1000).toFixed(n >= 10000 ?
 const label = {24:"past 24 hours", 72:"past 3 days", 168:"past 7 days"};
 const span = {24:"24-hour", 72:"3-day", 168:"7-day"};
 const plural = (n, w) => `${n} ${w}${n == 1 ? "" : "s"}`;
-function pick(t){ sel = t; allRepos = false; draw(); }
+function pick(t){ sel = t; allRepos = false; hov = 0; draw(); }
 
-// what is counted now, and the keyword the panel follows: the one picked, else the most asked
+// what is counted now, and the keyword the panel follows: the one picked, else the most asked; with the projection on,
+// the most asked at the last question, so travelling in the past does not swap the word whose projection is shown
 function now(){ const c = count(slice(end, win), IDX[kind]), top = topN(c, 10);
-  return {c, top, word: sel || (top[0] && top[0][0]) || null}; }
+  const lead = proj && P && end !== D.end ? topN(count(slice(D.end, win), IDX[kind]), 1) : top;
+  return {c, top, word: sel || (lead[0] && lead[0][0]) || null}; }
 
 // ---------- ranked: the most asked words, and what is rising ----------
 function drawRanked(s){
@@ -686,7 +734,7 @@ function drawCloud(s){
 // ---------- the keyword followed: its count, its line over 30 days, its repos ----------
 // each point counts the questions in the chosen window (24 hours, 3 or 7 days) up to it, every 6 hours
 const svg = $("#chart"), VH = 150, PAD = 16;
-let VW = 800, pts = [], chartKey = "", x = () => 0, y = () => 0;
+let VW = 800, pts = [], chartKey = "", y = () => 0;
 function series(word){
   // start where the window is full: a log younger than 30 days + the window would otherwise begin with a false climb
   const start = Math.max(D.end - D.days * 86400, T[0] + win * H), step = 6 * H, out = [];
@@ -696,38 +744,89 @@ function series(word){
     out.unshift({t, n: inWin(times, t - win*H, t)});
   return out;
 }
-// The line is drawn again only when the word, the window or the width changes; travelling in time moves the cursor
-// and its dot (nothing under the pointer is replaced while it hovers).
+// ---------- the projection (only when the page was written with --projection, and only when switched on) ----------
+// Every number is computed when the page is written (training/forecast.py: statistics, no model); the page only
+// draws them. It starts at the last question (the forecast origin) and stays there while the past is travelled.
+const P = D.projection || null, DAY = 86400;
+let proj = false, hor = 7, hov = 0, ppts = [], band = false;
+const num = v => (Math.round(v * 10) / 10).toLocaleString("en-US");
+function fmtUTC(t, withHour){ const d = new Date(t*1000); return d.toLocaleDateString("en-US",{month:"short",day:"numeric",timeZone:"UTC"}) +
+  (withHour ? ", " + d.toLocaleTimeString("en-US",{hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"UTC"}) + " UTC" : ""); }
+// the followed word's projection in the chosen window: the latest observed total and, for each day ahead, [expected, low, high, label]
+function projOf(word){
+  if (!P || P.status !== "ok" || !word) return null;
+  const t = (P[kind] || {})[word], w = t && t.w[String(win)];
+  return w ? {n: t.n, fit: t.fit, last: w.last, p: w.p} : null;
+}
+
+// The line is drawn again only when the word, the window, the width or the projection changes; travelling in time
+// moves the cursor and its dot (nothing under the pointer is replaced while it hovers). x is by time, so the
+// projected days take their share of the width after the last question.
+let X = () => 0;
 function drawChart(word){
-  const width = Math.max(240, Math.round(svg.getBoundingClientRect().width) || 800), key = `${word}|${kind}|${win}|${width}`;
+  const width = Math.max(240, Math.round(svg.getBoundingClientRect().width) || 800), f = proj ? projOf(word) : null;
+  const key = `${word}|${kind}|${win}|${width}|${f ? hor : 0}`;
   if (key !== chartKey){
     chartKey = key; VW = width;
     svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
     pts = series(word);
-    const max = Math.max(1, ...pts.map(p => p.n));
-    x = i => PAD + i * (VW - 2*PAD) / Math.max(1, pts.length - 1);
+    ppts = f ? f.p.slice(0, hor).map((q, i) => ({t: D.end + (i + 1) * DAY, n: q[0], lo: q[1], hi: q[2], label: q[3]})) : [];
+    band = ppts.length > 0 && !!P.intervals[kind] && ppts.every(q => q.lo != null && q.hi != null);
+    const t0 = pts[0].t, t1 = ppts.length ? ppts[ppts.length - 1].t : D.end;
+    const max = Math.max(1, ...pts.map(p => p.n), ...ppts.map(q => band ? q.hi : q.n));
+    X = t => PAD + (t - t0) * (VW - 2*PAD) / Math.max(1, t1 - t0);
     y = v => VH - 22 - v * (VH - 40) / max;
-    const line = pts.map((p, i) => `${i?"L":"M"}${x(i).toFixed(1)},${y(p.n).toFixed(1)}`).join("");
-    const grid = [0, 0.5, 1].map(f => { const g = (VH - 22 - f * (VH - 40)).toFixed(1); return `<line class="grid" x1="${PAD}" x2="${VW - PAD}" y1="${g}" y2="${g}" vector-effect="non-scaling-stroke"/>`; }).join("");
-    const ticks = [0, Math.floor(pts.length/2), pts.length-1].map(j => `<text x="${x(j)}" y="${VH-5}" text-anchor="${j?(j===pts.length-1?"end":"middle"):"start"}">${fmt(pts[j].t)}</text>`).join("");
-    svg.innerHTML = `${grid}<path class="area" d="${line}L${x(pts.length-1)},${VH-22}L${x(0)},${VH-22}Z"/>
-      <path class="line" d="${line}" vector-effect="non-scaling-stroke"/>
+    const P2 = (t, v) => `${X(t).toFixed(1)},${y(v).toFixed(1)}`;
+    const line = pts.map((p, i) => `${i?"L":"M"}${P2(p.t, p.n)}`).join("");
+    const grid = [0, 0.5, 1].map(g => { const v = (VH - 22 - g * (VH - 40)).toFixed(1); return `<line class="grid" x1="${PAD}" x2="${VW - PAD}" y1="${v}" y2="${v}" vector-effect="non-scaling-stroke"/>`; }).join("");
+    const last = pts[pts.length - 1];
+    let ticks, extra = "";
+    if (ppts.length){
+      const xo = X(D.end), xe = X(t1), dash = `M${P2(D.end, last.n)}` + ppts.map(q => `L${P2(q.t, q.n)}`).join("");
+      if (band) extra += `<path class="band" d="M${P2(D.end, last.n)}${ppts.map(q => `L${P2(q.t, q.hi)}`).join("")}` +
+        `${ppts.slice().reverse().map(q => `L${P2(q.t, q.lo)}`).join("")}Z"/>`;
+      extra += `<line class="origin" x1="${xo.toFixed(1)}" x2="${xo.toFixed(1)}" y1="6" y2="${VH-22}" vector-effect="non-scaling-stroke"/>` +
+        `<path class="proj" d="${dash}" vector-effect="non-scaling-stroke"/>`;
+      const room = xe - xo >= 90;          // a narrow projection (1 or 3 days) gets no tick of its own at the end
+      ticks = `<text x="${X(t0)}" y="${VH-5}" text-anchor="start">${fmt(t0)}</text>` +
+        `<text x="${xo}" y="${VH-5}" text-anchor="${room ? "middle" : "end"}">${fmt(D.end)}</text>` +
+        (room ? `<text x="${xe}" y="${VH-5}" text-anchor="end">${fmt(t1)}</text>` : "");
+    } else {
+      ticks = [0, Math.floor(pts.length/2), pts.length-1].map(j => `<text x="${X(pts[j].t)}" y="${VH-5}" text-anchor="${j?(j===pts.length-1?"end":"middle"):"start"}">${fmt(pts[j].t)}</text>`).join("");
+    }
+    svg.innerHTML = `${grid}<path class="area" d="${line}L${X(last.t)},${VH-22}L${X(t0)},${VH-22}Z"/>
+      <path class="line" d="${line}" vector-effect="non-scaling-stroke"/>${extra}
       <line class="cursor" y1="10" y2="${VH-22}" vector-effect="non-scaling-stroke"/><circle class="dot" r="4"/>${ticks}`;
     $("#tl-title").innerHTML = `Questions ${word ? `mentioning <b>${esc(word)}</b>` : "in all"}: a rolling ${span[win]} total, every 6 hours`;
-    $("#tl-note").textContent = `Past ${D.days} days · hover or drag to travel in time`;
-    svg.setAttribute("aria-label", `Questions ${word ? "mentioning " + word : ""} in each ${span[win]} window over the past ${D.days} days`);
+    $("#tl-note").textContent = ppts.length ? `Past ${D.days} days, projected ${plural(hor, "day")} ahead · hover or drag`
+      : `Past ${D.days} days · hover or drag to travel in time`;
+    const q = ppts[ppts.length - 1];
+    svg.setAttribute("aria-label", `Questions ${word ? "mentioning " + word : ""} in each ${span[win]} window over the past ${D.days} days` +
+      (q ? `; projected ${plural(hor, "day")} ahead: about ${num(q.n)}` + (band ? ` (${Math.round(P.level * 100)}% interval ${q.lo} to ${q.hi})` : "") : ""));
   }
-  let cur = pts.findIndex(p => p.t >= end - 1); if (cur < 0) cur = pts.length - 1;
   const c = svg.querySelector(".cursor"), d = svg.querySelector(".dot");
-  c.setAttribute("x1", x(cur)); c.setAttribute("x2", x(cur));
-  d.setAttribute("cx", x(cur)); d.setAttribute("cy", y(pts[cur].n));
+  let cx, cy;
+  if (hov && ppts[hov - 1]){ cx = X(ppts[hov - 1].t); cy = y(ppts[hov - 1].n); d.setAttribute("class", "dot pr"); }
+  else { let cur = pts.findIndex(p => p.t >= end - 1); if (cur < 0) cur = pts.length - 1;
+    cx = X(pts[cur].t); cy = y(pts[cur].n); d.setAttribute("class", "dot"); }
+  c.setAttribute("x1", cx); c.setAttribute("x2", cx);
+  d.setAttribute("cx", cx); d.setAttribute("cy", cy);
 }
+// The pointer travels in the past as before; over the projected days it shows a projected value and the rest of the
+// page stays at the last question (nothing is observed there).
 svg.addEventListener("pointermove", ev => {
-  const r = svg.getBoundingClientRect(), f = (ev.clientX - r.left) / r.width;
-  const i = Math.min(pts.length - 1, Math.max(0, Math.round((f * VW - PAD) / (VW - 2*PAD) * (pts.length - 1))));
-  if (pts[i] && pts[i].t !== end){ end = pts[i].t; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+  const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * VW;
+  const t0 = pts[0].t, t1 = ppts.length ? ppts[ppts.length - 1].t : D.end;
+  const t = t0 + (px - PAD) / (VW - 2*PAD) * (t1 - t0);
+  const ahead = ppts.length && t > D.end ? Math.min(ppts.length, Math.round((t - D.end) / DAY)) : 0;
+  if (ahead > 0){
+    if (hov !== ahead || end !== D.end){ hov = ahead; end = D.end; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+    return;
+  }
+  const i = Math.min(pts.length - 1, Math.max(0, Math.round((t - t0) / (6 * H))));
+  if (pts[i] && (pts[i].t !== end || hov)){ hov = 0; end = pts[i].t; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
 });
-svg.addEventListener("pointerleave", () => { end = D.end; draw(); });
+svg.addEventListener("pointerleave", () => { end = D.end; hov = 0; draw(); });
 
 function growth(s30){
   if (s30 == null) return `<span class="g none"><span aria-hidden="true">—</span><span class="sr">no data</span></span>`;
@@ -737,8 +836,13 @@ function growth(s30){
 function drawPanel(s){
   const word = s.word, n = word ? (s.c.get(word) || 0) : 0;
   $("#kw").textContent = word || "—";
-  $("#kw-count").textContent = word ? `${plural(n, "question")} in the ${label[win]} up to ${fmt(end, true)}` : "No questions in this window.";
   drawChart(word);
+  // what the pointer is on, in words: an observed total, or (over the projected days) a projected one
+  const q = hov && ppts[hov - 1];
+  $("#kw-count").textContent = q ? `Projected, not observed: about ${num(q.n)} questions in the ${span[win]} window ending ${fmt(q.t, true)}` +
+      (band ? ` (${Math.round(P.level * 100)}% interval ${q.lo}–${q.hi})` : "")
+    : word ? `${ppts.length ? "Observed: " : ""}${plural(n, "question")} in the ${label[win]} up to ${fmt(end, true)}` : "No questions in this window.";
+  drawProjection(word);
   const L = D.leaders, hotList = kind === "areas" && L && L.areas_hot;
   const rows = L && word ? ((L[kind] || {})[word] || []).filter(([name]) => isRepo(name)) : [];
   $("#lead-title").textContent = hotList ? "Hottest in this area" : "Most-starred repos";
@@ -755,6 +859,78 @@ function drawPanel(s){
 }
 $("#more").onclick = () => { allRepos = !allRepos; drawPanel(now()); };
 
+// the projection's controls, its two numbers and label, the notice and the method (all hidden while it is off)
+const LABEL = {"1": ["Rising", "the latest total is below the projected interval"], "0": ["Stable", "the latest total is inside the projected interval"],
+  "-1": ["Falling", "the latest total is above the projected interval"]};
+function drawProjection(word){
+  if (!P) return;
+  const f = proj ? projOf(word) : null;
+  $("#hor").hidden = !proj; $("#proj-sum").hidden = !proj; $("#proj-note").hidden = !proj;
+  $("#legend").hidden = !ppts.length; $("#lg-band").hidden = !band;
+  if (!proj) return;
+  $("#proj-disc").textContent = P.sample ? "Illustrative forecast based on simulated question activity. Not a prediction of actual user demand."
+    : "A statistical projection of the logged question counts, not a promise of future demand.";
+  const sum = $("#proj-sum"), what = kind === "areas" ? "area" : "keyword";
+  if (P.status !== "ok"){ sum.textContent = P.reason; $("#proj-method").innerHTML = method(null, null); return; }
+  if (!word){ sum.textContent = "No keyword or area is followed in this window."; $("#proj-method").innerHTML = method(null, null); return; }
+  if (!f){
+    const have = ROWS.filter(r => r[0] > P.from && r[0] <= P.origin && r[IDX[kind]].includes(word)).length;
+    sum.textContent = `No projection for ${word}: a ${what} needs at least ${plural(P.min_events, "question")} over ${P.min_days} observed days, ` +
+      `and ${word} has ${have}. Too few to project.`;
+    $("#proj-method").innerHTML = method(word, null); return;
+  }
+  const q = f.p[hor - 1], lvl = Math.round(P.level * 100);
+  const range = band ? ` · ${lvl}% interval <b>${q[1]}–${q[2]}</b>` : "";
+  const label = band && q[3] != null ? `<span class="trend">${LABEL[String(q[3])][0]}</span> <span class="why">${LABEL[String(q[3])][1]}</span>`
+    : `<span class="trend">No trend label</span> <span class="why">${P.intervals[kind] ? "" : `the backtest did not support an interval for ${what}s`}</span>`;
+  sum.innerHTML = `<div class="r"><span class="k">Latest observed</span><span><b>${f.last}</b> ${f.last == 1 ? "question" : "questions"} in the ${span[win]} window to ${fmt(P.origin, true)}</span></div>` +
+    `<div class="r"><span class="k">Projected</span><span>about <b>${num(q[0])}</b> in the ${span[win]} window to ${fmt(P.origin + hor * DAY, true)}${range}</span></div><div>${label}</div>`;
+  $("#proj-method").innerHTML = method(word, f);
+}
+// the method and the data behind the numbers, from the page's own data (nothing is hard-coded here)
+function method(word, f){
+  const B = P.backtest || {}, lvl = Math.round(P.level * 100), hs = (P.horizons || []).join(" / ");
+  const two = a => (a || []).map(v => v == null ? "–" : v.toFixed(2)).join(" / ");
+  const out = [];
+  out.push(`<p><b>What it projects.</b> The chart's rolling ${span[win]} total of questions ` +
+    `${word ? (kind === "areas" ? "in the area " : "mentioning ") + `<b>${esc(word)}</b>` : "about a keyword or area"}, carried 1 to 7 days past the forecast origin, ` +
+    `${fmtUTC(P.origin, true)}: the last question in the log. Solid line: observed; dashed line: projected, never observed. With the projection off the chart is unchanged.</p>`);
+  if (P.status === "ok"){
+    const name = {naive: "repeating the last 24 hours", seasonal_naive: "the same day a week before", moving_average: "the mean of the last 7 days",
+      ses: "simple exponential smoothing", holt_damped: "Holt's damped trend", mean: "the mean of all observed days"};
+    const others = Object.keys(B.score || {}).filter(m => m !== P.method && m !== "naive" && m !== "mean")
+      .map(m => `${name[m]} ${B.score[m].toFixed(2)}`).join(", ");
+    const fit = f && f.fit && f.fit.alpha != null ? ` Its smoothing constant for ${esc(word)} is ${f.fit.alpha.toFixed(2)}, fitted to that history.` : "";
+    out.push(`<p><b>Method.</b> ${esc(P.label)} of the questions in each 24-hour period before the origin; the projection repeats its last level.${fit} ` +
+      `It was chosen by a rolling-origin backtest on this log: at every origin with at least ${P.min_days} observed days before it, each method saw only the days before, ` +
+      `and its total for the next ${hs} days was compared with what followed (${(B.terms || {}).keywords || 0} keywords and ${(B.terms || {}).areas || 0} areas; ` +
+      `${(B.cases && B.cases.all || []).join(" / ")} cases). Mean absolute error: <b>${two(B.mae[P.method])}</b> questions, ` +
+      `against ${two(B.mae.naive)} for ${name.naive}, the baseline. Score (error relative to the baseline, averaged over the three horizons; lower is better): ` +
+      `${B.score[P.method].toFixed(2)}; ${others}.` +
+      (B.score.mean != null ? ` The mean of all observed days scored ${B.score.mean.toFixed(2)}` +
+        (B.score.mean < B.score[P.method] ? `, better on this log${P.sample ? ", because the simulator keeps most topics at a constant rate" : ""}` : "") +
+        `; it cannot follow a change, so it is a reference only.` : "") + `</p>`);
+    const cov = ((B.coverage || {})[kind] || []).filter(v => v != null), what = kind === "areas" ? "area" : "keyword";
+    out.push(`<p><b>Uncertainty and labels.</b> The band is the ${lvl}% interval of a Poisson count around the projection. In the backtest it held ` +
+      `${cov.length ? Math.round(Math.min(...cov) * 100) + "–" + Math.round(Math.max(...cov) * 100) + "%" : "an unknown share"} of the observed ${what} totals over 1 to 7 days, ` +
+      (P.intervals[kind] ? `so it is shown. Rising or falling: the latest observed total lies below or above the projected interval; stable: inside it.`
+        : `below the ${lvl - 5}% it needs at some horizon, so ${kind} get no band and no rising or falling label.`) + `</p>`);
+  }
+  const from = fmtUTC(P.from, true);
+  out.push(`<p><b>Data.</b> ${P.observed} complete 24-hour periods of ${P.sample ? "simulated questions (a made-up log, not visitors)" : "logged questions"}, ` +
+    `${from} to ${fmtUTC(P.origin, true)}. ${kind === "areas" ? "An area" : "A keyword"} is projected only with at least ${P.min_days} observed days and ` +
+    `${plural(P.min_events, "question")}; a period the log did not cover is left out, never counted as zero. No model and no repository metrics are used; ` +
+    `the numbers were computed when this page was written.</p>`);
+  return out.join("");
+}
+if (P){
+  $("#proj-bar").hidden = false;
+  $("#lg-band").lastChild.textContent = `${Math.round(P.level * 100)}% interval`;
+  $("#proj").onclick = () => { proj = !proj; hov = 0; $("#proj").setAttribute("aria-checked", String(proj)); draw(); };
+  document.querySelectorAll("#hor button").forEach(b => b.onclick = () => {
+    document.querySelectorAll("#hor button").forEach(o => o.setAttribute("aria-pressed", String(o === b))); hor = +b.dataset.v; hov = 0; draw(); });
+}
+
 function drawPosts(){
   const ps = topN(count(slice(end, win), 3), 5);
   $("#posts").innerHTML = ps.length ? ps.map(([i, n]) => { const [title, url] = D.posts[i];
@@ -767,7 +943,7 @@ function tip(ev, html){ const t = $("#tip"); if (!ev){ t.style.opacity = 0; retu
 function seg(id, set){ document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
   document.querySelectorAll(`#${id} button`).forEach(o => o.setAttribute("aria-pressed", o === b)); set(b.dataset.v); draw(); }); }
 seg("view", v => { view = v; $("#asked-box").hidden = v !== "ranked"; $("#cloud-box").hidden = v !== "cloud"; });
-seg("kind", v => { kind = v; sel = null; allRepos = false; }); seg("win", v => { win = +v; allRepos = false; });
+seg("kind", v => { kind = v; sel = null; allRepos = false; hov = 0; }); seg("win", v => { win = +v; allRepos = false; hov = 0; });
 function draw(){
   if (!ROWS.length){ $("#asked").innerHTML = '<li class="none">No questions yet.</li>'; return; }
   const s = now();
@@ -885,6 +1061,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--html", type=Path, help="also write the page for users here (last 30 days of the log)")
     r.add_argument("--db", type=Path, help="metrics snapshot (fomo.duckdb, opened read-only) for the repo lists")
     r.add_argument("--hot", type=Path, help="the pipeline's hot.json: each area's hot list, used for the area lists")
+    r.add_argument("--projection", action="store_true",
+                   help="add a projection of question counts to the page (statistics only: training/forecast.py)")
     s = sub.add_parser("sample", help="write a made-up log to try the report on")
     s.add_argument("out", type=Path)
     s.add_argument("--days", type=int, default=30)
@@ -922,7 +1100,8 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({"summary": summary, "trend": trends, "feedback": notes}, indent=2) if args.json
           else report(summary, trends, window, notes))
     if args.html:
-        args.html.write_text(page(page_data(all_entries, db=args.db, hot=args.hot)), encoding="utf-8")
+        args.html.write_text(page(page_data(all_entries, db=args.db, hot=args.hot, projection=args.projection)),
+                             encoding="utf-8")
         print(f"\nwrote {args.html}")
     return 0
 
