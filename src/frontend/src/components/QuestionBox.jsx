@@ -1,29 +1,40 @@
-// (2) Question box + Ask button
-const EXAMPLES = [
-  "Which Rust database projects gained the most stars in the past 30 days?",
-  "What's the most popular Python package manager?",
+// (2) Question box + Ask button, and example questions.
+// An example only fills the box: the visitor sends it, so a tap on a chip never starts a model call by itself.
+// The examples name projects and a metric the data has (uv, vLLM and Ollama are tracked; stars gained in 30 days
+// comes from repo_trends), so the agent can answer them without asking back.
+export const EXAMPLES = [
   "What is uv?",
-  "Which companies use uv in production?",
+  "Compare vLLM and Ollama.",
+  "Which AI agent frameworks gained the most stars in the past 30 days?",
+  "Which Python projects have gained the most stars in the past 30 days?",
 ];
+const MAX = 2000; // the API's limit (src/agent/agent/contracts.py)
 
-export default function QuestionBox({ value, onChange, onSubmit, loading, placeholder }) {
+export default function QuestionBox({ value, onChange, onSubmit, loading, placeholder, inputRef }) {
   return (
-    <div className="card">
+    <div className="ask">
       <div className="ask-row">
         <input
+          ref={inputRef}
           className="ask-input"
-          placeholder={placeholder || "Ask about open-source trends..."}
+          type="text"
+          enterKeyHint="send"
+          autoComplete="off"
+          maxLength={MAX}
+          aria-label="Your question"
+          placeholder={placeholder || "Ask about a project or a trend..."}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && onSubmit()}
         />
-        <button className="btn primary" onClick={onSubmit} disabled={loading}>
+        <button type="button" className="btn primary ask-btn" onClick={onSubmit} disabled={loading}>
           {loading ? "Thinking..." : "Ask"}
         </button>
       </div>
       <div className="examples">
+        <span className="examples-label" aria-hidden="true">Try</span>
         {EXAMPLES.map((q) => (
-          <button key={q} className="chip" onClick={() => onChange(q)}>{q}</button>
+          <button key={q} type="button" className="chip" onClick={() => onChange(q)}>{q}</button>
         ))}
       </div>
     </div>

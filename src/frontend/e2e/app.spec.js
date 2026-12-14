@@ -86,7 +86,7 @@ test("the trends page loads on its own and at the foot of the main page, marked 
   await expect(page.getByRole("note")).toContainText("not real visitor activity");
   await expect(page.locator("#cloud span").first()).toBeVisible();
   await page.goto("/");
-  await page.getByRole("link", { name: /See what other users care about/ }).click();
+  await page.getByRole("link", { name: "Trends" }).click();
   const frame = page.frameLocator("#trends iframe");
   await expect(frame.getByRole("heading", { name: "Question trends" })).toBeVisible();
   await expect(frame.getByRole("note")).toContainText("simulated");

@@ -1,9 +1,18 @@
-// (1) Sidebar: the areas the corpus tracks, grouped as in config/areas.yaml, with a search box.
+// (1) The areas the corpus tracks, grouped as in config/areas.yaml, with a search box. A panel that folds:
+// open on a wide screen, folded on a phone (App decides), so 63 areas never push the question box off the screen.
 // The list is src/domains.json, written offline by `python -m training.domains --db fomo.duckdb`.
 // Clicking an area fills the question box with an example question about it.
 import { useState } from "react";
 
-export default function DomainsPanel({ domains, asOf, selected, onSelect }) {
+const Chevron = () => (
+  <svg className="chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+       strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+);
+
+export default function DomainsPanel({ domains, asOf, selected, onSelect, defaultOpen = true }) {
+  const [open, setOpen] = useState(defaultOpen);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   const shown = q
@@ -16,26 +25,39 @@ export default function DomainsPanel({ domains, asOf, selected, onSelect }) {
     else groups.push({ name: d.group || "", items: [d] });
   }
   return (
-    <nav className="card domains">
-      <h3>Domains <span className="muted small">{domains.length} tracked areas</span></h3>
-      <input className="domain-search" type="search" placeholder="Search areas…" value={query}
-             aria-label="Search areas" onChange={(e) => setQuery(e.target.value)} />
-      <div className="domain-list">
-        {groups.map((g) => (
-          <div key={g.name || "other"}>
-            {g.name && <div className="domain-group">{g.name}</div>}
-            {g.items.map((d) => (
-              <button key={d.id} title={d.description}
-                      className={`domain ${d.id === selected ? "active" : ""}`} onClick={() => onSelect(d)}>
-                <div className="domain-name">{d.name}</div>
-                {d.repo_count != null && <div className="muted small">{d.repo_count} tracked repos</div>}
-              </button>
+    <nav className={`card domains${open ? " is-open" : ""}`} aria-label="Tracked areas">
+      <h2 className="panel-title">
+        <button type="button" className="collapse-toggle" aria-expanded={open} aria-controls="domains-body"
+                onClick={() => setOpen((o) => !o)}>
+          <span className="panel-name">Browse areas</span>
+          <span className="muted small">{domains.length} tracked areas</span>
+          <Chevron />
+        </button>
+      </h2>
+      {open && (
+        <div id="domains-body" className="domains-body">
+          <input className="domain-search" type="search" placeholder="Search areas…" value={query}
+                 aria-label="Search areas" onChange={(e) => setQuery(e.target.value)} />
+          <div className="domain-list">
+            {groups.map((g) => (
+              <div key={g.name || "other"} className="domain-section">
+                {g.name && <div className="domain-group">{g.name}</div>}
+                <div className="domain-grid">
+                  {g.items.map((d) => (
+                    <button key={d.id} type="button" title={d.description}
+                            className={`domain ${d.id === selected ? "active" : ""}`} onClick={() => onSelect(d)}>
+                      <div className="domain-name">{d.name}</div>
+                      {d.repo_count != null && <div className="muted small">{d.repo_count} tracked repos</div>}
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
+            {!shown.length && <p className="muted small">No area matches “{query}”.</p>}
           </div>
-        ))}
-        {!shown.length && <p className="muted small">No area matches “{query}”.</p>}
-      </div>
-      {asOf && <p className="muted small domain-foot">Repo counts as of {asOf}. Click an area for an example question.</p>}
+          {asOf && <p className="muted small domain-foot">Repo counts as of {asOf}. Click an area for an example question.</p>}
+        </div>
+      )}
     </nav>
   );
 }

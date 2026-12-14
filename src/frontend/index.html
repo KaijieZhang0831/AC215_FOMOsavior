@@ -3,10 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="FOMOsavior: ask about open-source projects and trends, and see the query, the data window and the sources behind every answer." />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#080A10" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>FOMOsavior</title>
+    <!-- the theme before the first paint: the visitor's choice (src/theme.js), else the system's setting -->
+    <script>
+      (function () {
+        var t = null;
+        try { t = localStorage.getItem("fomo-theme"); } catch (e) { t = null; }
+        if (t !== "light" && t !== "dark") {
+          t = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        }
+        document.documentElement.setAttribute("data-theme", t);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

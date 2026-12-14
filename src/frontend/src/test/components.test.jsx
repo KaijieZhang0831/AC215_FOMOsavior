@@ -142,7 +142,8 @@ describe("StepTimes and data freshness", () => {
   });
 
   it("says how recent the data is", () => {
-    render(<AnswerCard result={{ behavior: "answer", answer: "a", table: null, data_window: { start: "2026-09-28", end: "2026-10-28" } }} />);
-    expect(screen.getByText("Data up to 2026-10-28")).toBeInTheDocument();
+    render(<AnswerCard result={{ behavior: "answer", answer: "a", table: null, sql: "SELECT 1",
+                                 data_window: { start: "2026-09-28", end: "2026-10-28" } }} />);
+    expect(screen.getByText("Metrics data up to 2026-10-28")).toBeInTheDocument();
   });
 });

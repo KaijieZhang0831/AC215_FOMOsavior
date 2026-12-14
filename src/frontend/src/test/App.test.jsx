@@ -32,9 +32,10 @@ describe("App", () => {
     expect(screen.getByText(/The SQL, metric definition, data window and sources/)).toBeInTheDocument();
   });
 
-  it("shows what other users care about at the foot of the page, linked from the header", () => {
+  it("shows the question trends at the foot of the page, linked from the header", () => {
     const { container } = render(<App />);
-    expect(screen.getByRole("link", { name: /See what other users care about/ })).toHaveAttribute("href", "#trends");
+    expect(screen.getByRole("link", { name: "Trends" })).toHaveAttribute("href", "#trends");
+    expect(screen.queryByText(/other users care about/)).not.toBeInTheDocument();   // the sample is not "users"
     const frame = container.querySelector("#trends iframe");
     expect(frame).toHaveAttribute("src", "/trends.html?embed");
     window.dispatchEvent(new MessageEvent("message", { origin: window.location.origin,
