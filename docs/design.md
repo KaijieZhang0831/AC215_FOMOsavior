@@ -534,7 +534,11 @@ fit in the service's memory. A local `rag index` run indexes everything in `docs
 
 **Figure 8. One question, from the page to the answer.** The steps are in the order the code runs them
 ([`src/agent/agent/workflow.py`](../src/agent/agent/workflow.py)). Retrieval comes first, before the model is
-called. The workflow makes at most three model calls: plan, one optional retry, answer. (The model client may
+called. The workflow makes at most three model calls: plan, one optional retry, answer. A question that one of the
+fixed queries answers ([`fastpath.py`](../src/agent/agent/fastpath.py): the 30-day star ranking of one area or one
+language, or how many repositories an area tracks, by the website's own definitions) skips retrieval and the plan
+call: its SQL goes through the same guard, and the only model call is the answer. Every model call of one question
+ends within 75 seconds (`trace.route` says which path answered). (The model client may
 repeat a call that fails with a retryable error: see [How failures are handled](#how-failures-are-handled).)
 
 The diagram shows the default local stack, where the retriever is an HTTP client for `rag-api`. With `hybrid`,
@@ -661,7 +665,7 @@ corpus has no HTTP API: other components read the files it publishes.
 | `sources` | list of `Chunk` | the retrieved chunks the plan cited: `id`, `text`, `source`, `title`, `url`, `repo`, `score`, `metadata` (other stored fields, such as the area, the document type and the distance) |
 | `data_window` | `{start, end}` | the period the data covers: `start` is the day from which at least half of the repositories have data, `end` the last day with data. Both are null when the database could not be opened |
 | `error` | string or null | technical reason, set only when `behavior` is `error` |
-| `trace` | object | `model`, `llm_calls`, `sql_attempts`, `retrieved_ids`, `retrieval_error`, `answer_error`, `latency_ms`, `steps_ms` (time per step) |
+| `trace` | object | `model`, `llm_calls`, `sql_attempts`, `retrieved_ids`, `retrieval_error`, `answer_error`, `latency_ms`, `steps_ms` (time per step), `route` (`planner`, or the fixed query that answered: `area_ranking`, `language_ranking`, `area_count`) |
 
 #### Conventions that are easy to miss
 
@@ -1169,7 +1173,8 @@ covered by unit tests (`src/agent/tests/test_hybrid.py`) but was not run in Dock
 | the retrieval service is down | the question is still answered; `trace.retrieval_error` holds the reason. The failed lookup added about 4 seconds in the test; the client's socket timeout is 10 seconds | in Docker, 2026-11-24 |
 | the index is empty | `rag-api` is healthy and reports `status: "empty"`; the agent answers without retrieved text | in Docker, 2026-11-24 |
 | one side of hybrid retrieval fails during a request | the other side's results are used and `trace.retrieval_error` records the failure; both failing counts as a retrieval failure | unit tests |
-| a model call fails with 429, 500, 502, 503 or 504 | two more tries, 1 and 2 seconds apart. A call that times out (45 seconds) is not retried | a unit test for 503 and one for the timeout; the other codes are not tested |
+| a model call fails with 429, 500, 502 or 503 | two more tries, 1 and 2 seconds apart, while the question's 75-second budget leaves room for the wait and at least 5 more seconds | unit tests for 503 and 429, and for the budget on a simulated clock (`test_time_budget.py`) |
+| a model call is still running at its deadline: 45 seconds, or what is left of the question's 75 seconds (Vertex answers 504 DEADLINE_EXCEEDED, or the client times out) | no retry (until 2026-12-14 a 504 was tried twice more, up to 138 seconds for one call). No model call of a question is sent after its 75 seconds, so the service stops calling the model, not only the page waiting. A failed plan call ends as `behavior: "error"`; a failed answer call leaves the written-out rows (`trace.answer_error`) | unit tests on a simulated clock (`test_time_budget.py`) |
 | a model call fails with another error, such as 400 or 403 | no retry; a failed plan call ends as `behavior: "error"` | unit tests (a 400 is not retried; a call that raises ends as an error) |
 | the plan call returns no valid JSON, or an unknown behaviour | `behavior: "error"` with the reason | unit tests |
 | the SQL fails or is rejected by the guard | the model gets the error and one more try; a second failure is `behavior: "error"` | unit tests |

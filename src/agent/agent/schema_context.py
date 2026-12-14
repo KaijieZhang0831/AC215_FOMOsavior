@@ -8,6 +8,8 @@ from datetime import timedelta
 
 import duckdb
 
+from . import areas
+
 VIEWS = {
     "repos": "Latest known state of each tracked repo. stars_total/archived are as of column as_of.",
     "repo_daily_metrics": "One row per repo per day with data. stars_new/forks_new = change since "
@@ -105,6 +107,34 @@ def star_coverage_note(con: duckdb.DuckDBPyConnection, sql: str) -> str:
             f"(NULL, not 0), so a total over a longer window counts the measured days only.")
 
 
+AREA_RULES = (
+    "A repo can be tracked in several areas: repo_trends has one row per repo and area. A question that names an "
+    "area (by its name, its id or the words of its description) means repo_trends.area = that one id: do not add "
+    "areas with similar words unless the question asks for them. Repos tracked in an area, as the website counts "
+    "them = count(DISTINCT repo_name) FROM repo_trends WHERE area = '<id>' AND status IN ('hot', 'seed', "
+    "'retained'). repos.domain is only the first area a repo was filed under: never use it to count or filter an "
+    "area. Repos outside these areas are not in the database.")
+
+
+def area_notes(con: duckdb.DuckDBPyConnection, has_trends: bool) -> str:
+    """The areas the data holds (repo_trends.area, repos.domain), each with the name the website shows and its
+    description (config/areas.yaml, areas.py), and how area membership is counted. An id the file does not
+    name (e.g. in a test database) is listed bare."""
+    ids = [r[0] for r in con.execute("SELECT DISTINCT area FROM repo_trends").fetchall()] if has_trends else []
+    ids += [r[0] for r in con.execute("SELECT DISTINCT domain FROM repos WHERE domain IS NOT NULL").fetchall()]
+    known = areas.by_id()
+    order = {a: i for i, a in enumerate(known)}
+    ids = sorted(set(ids), key=lambda a: (order.get(a, len(order)), a))
+    if not ids:
+        return "Areas in the database: (none yet). Repos outside the areas are not in the database."
+    lines = []
+    for a in ids:
+        area = known.get(a)
+        lines.append(f"  {a} = {area.name}" + (f": {area.detail}" if area.detail else "") if area else f"  {a}")
+    return ("Areas in the database (repo_trends.area holds the id; the website shows the name):\n" +
+            "\n".join(lines) + "\n" + AREA_RULES)
+
+
 def describe(con: duckdb.DuckDBPyConnection) -> str:
     parts, present, missing = [], set(), []
     for name, doc in VIEWS.items():
@@ -156,10 +186,7 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
                      f"For stars gained in a window that starts before {star_start}, use repo_trends.stars_30d (the 30 "
                      f"days to its measured_at) or answer partially and say daily star counts start {star_start}; never "
                      f"sum stars_new over earlier days or report them as 0.")
-    # domains come from the data (the corpus's areas), not from code
-    domains = [r[0] for r in con.execute("SELECT DISTINCT domain FROM repos ORDER BY 1").fetchall()]
-    parts.append("Domains in the database (repos.domain): " + (", ".join(domains) or "(none yet)") +
-                 ". Repos outside these are not in the database.")
+    parts.append(area_notes(con, "repo_trends" in present))
     breaks = con.execute("SELECT source, metric, break_date, note FROM data_breaks").fetchall()
     parts.append("Known data breaks:\n" + "\n".join(f"  * {s}.{m} on {d}: {n}" for s, m, d, n in breaks))
     return "\n".join(parts)
