@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>See what other users care about · FOMOsavior</title>
+<title>What our users care about? · FOMOsavior</title>
 <style>
 :root{--bg:#f6f5f1;--fg:#1c2127;--muted:#69717b;--line:#e1dfd8;--card:#fffefb;--accent:#2f5bd3;--accent-soft:rgba(47,91,211,.12);
 --w1:#2f5bd3;--w2:#0e7c72;--w3:#7a3fd1;--w4:#b5560b;--w5:#c0264a;--w6:#3b6b2f;--star:#b7791f;color-scheme:light}
@@ -11,7 +11,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-appl
 main{max-width:1120px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:16px}
 a{color:inherit}.back{font-size:.9rem;color:var(--muted);text-decoration:none}.back:hover{color:var(--fg)}
 h1{font-size:1.7rem;letter-spacing:-.01em;margin:6px 0 0}h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
-.sub{color:var(--muted);margin:4px 0 0}.note{margin:10px 0 0;padding:8px 12px;border:1px solid var(--w4);border-radius:10px;color:var(--fg);background:var(--accent-soft);font-size:.9rem}.note b{color:var(--w4)}
+.sub{color:var(--muted);margin:4px 0 0}.note{display:inline-block;margin:8px 0 0;padding:2px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:.78rem}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
 .bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;background:var(--bg)}
@@ -41,7 +41,7 @@ li a:hover{border-color:var(--accent)}.n{color:var(--muted);font-size:.85rem;mar
 svg text{fill:var(--muted);font-size:11px}
 .embed .back{display:none}.embed main{padding-top:8px}.embed body{background:transparent}
 </style></head><body><main>
-<header><a class="back" href="/">&larr; Back to FOMOsavior</a><h1>See what other users care about</h1>
+<header><a class="back" href="/">&larr; Back to FOMOsavior</a><h1>What our users care about?</h1>
 <p class="sub">What people have been asking FOMOsavior about, and the projects behind it.</p><p class="note" id="sample" role="note" hidden></p></header>
 <section class="card">
   <div class="bar">
@@ -73,14 +73,15 @@ const ROWS = D.rows, T = ROWS.map(r => r[0]), H = 3600;
 const PAL = ["--w1","--w2","--w3","--w4","--w5","--w6"];
 let kind = "keywords", win = 168, end = D.end, sel = null, raf = 0;
 if (D.sample){ const n = $("#sample"); n.hidden = false;
-  n.innerHTML = "<b>Simulated data.</b> The questions and feedback behind this page were generated for the demo; they are not real user activity. The repo lists are real."; }
+  n.textContent = "Demo preview · simulated questions"; }
 
 function lower(t){ let a=0,b=T.length; while(a<b){ const m=(a+b)>>1; if(T[m]<=t) a=m+1; else b=m; } return a; }
 function slice(e, hours){ return ROWS.slice(lower(e - hours*H), lower(e)); }
 function count(rows, i){ const c=new Map(); rows.forEach(r => r[i].forEach(x => c.set(x,(c.get(x)||0)+1))); return c; }
 function topN(c, n){ return [...c].sort((a,b) => b[1]-a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0,n); }
-function fmt(t, withHour){ const d=new Date(t*1000); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"}) +
-  (withHour ? " " + d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}) : ""); }
+// dates in English whatever the browser's language (the rest of the page is English): "Dec 13, 12:11 PM"
+function fmt(t, withHour){ const d=new Date(t*1000); return d.toLocaleDateString("en-US",{month:"short",day:"numeric"}) +
+  (withHour ? ", " + d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}) : ""); }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function color(t){ let h=0; for (const ch of String(t)) h=(h*31+ch.charCodeAt(0))>>>0; return `var(${PAL[h%PAL.length]})`; }
 const isUrl = u => typeof u === "string" && /^https?:\/\/[^\s"'<>`]+$/i.test(u);

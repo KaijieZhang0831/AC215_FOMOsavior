@@ -140,7 +140,7 @@ def test_page_data_keeps_derived_fields_only_and_a_week_before_the_chart():
 def test_page_embeds_the_data_safely_and_loads_nothing():
     out = demand.page(demand.page_data([ask(day=0, keywords=["</script><b>x"])]))
     assert "</script><b>" not in out.split("const D =")[1].split(";\n")[0]
-    assert "See what other users care about" in out and 'href="/"' in out
+    assert "What our users care about?" in out and 'href="/"' in out
     assert "<script src" not in out and "<link" not in out and "fetch(" not in out   # no network: nothing loaded
 
 
@@ -254,6 +254,7 @@ def test_sample_has_feedback_and_report_shows_it(tmp_path, capsys):
 def test_page_has_an_embedded_mode():
     out = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
     assert 'has("embed")' in out and "fomo-trends-height" in out
+    assert "toLocaleDateString(undefined" not in out and 'toLocaleDateString("en-US"' in out      # English dates
 
 
 
@@ -320,4 +321,4 @@ def test_embedded_json_cannot_end_the_script_and_reads_back():
 
 def test_sample_page_says_the_data_is_simulated(tmp_path):
     out = demand.page(demand.page_data([ask(day=1, keywords=["x"], sample=True)]))
-    assert '"sample":true' in out and "Simulated data." in out and "not real user activity" in out
+    assert '"sample":true' in out and "simulated questions" in out

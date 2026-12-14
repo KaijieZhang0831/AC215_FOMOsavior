@@ -13,7 +13,7 @@ export default function TrendsSection() {
   }, []);
   return (
     <section id="trends" className="trends">
-      <iframe title="See what other users care about" src="/trends.html?embed" loading="lazy"
+      <iframe title="What our users care about?" src="/trends.html?embed" loading="lazy"
               style={{ height }} className="trends-frame" />
     </section>
   );

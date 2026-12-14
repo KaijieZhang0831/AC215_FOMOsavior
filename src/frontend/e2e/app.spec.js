@@ -81,13 +81,13 @@ test("the trends page loads on its own and at the foot of the main page, marked 
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/trends.html");
-  await expect(page.getByRole("heading", { name: "See what other users care about" })).toBeVisible();
-  await expect(page.getByRole("note")).toContainText("Simulated data");
+  await expect(page.getByRole("heading", { name: "What our users care about?" })).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("simulated");
   await expect(page.locator("#cloud span").first()).toBeVisible();
   await page.goto("/");
   await page.getByRole("link", { name: /See what other users care about/ }).click();
   const frame = page.frameLocator("#trends iframe");
-  await expect(frame.getByRole("heading", { name: "See what other users care about" })).toBeVisible();
+  await expect(frame.getByRole("heading", { name: "What our users care about?" })).toBeVisible();
   await expect(frame.locator("#cloud span").first()).toBeVisible();
   expect(errors).toEqual([]);
 });
