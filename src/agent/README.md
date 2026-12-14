@@ -21,6 +21,26 @@ continuation. A first question gets no history block, so its prompt is the same 
 `questions_ms3_multiturn.json` grades follow-ups: `evaluate` puts each item's earlier turns into the
 session before asking the last question.
 
+**Fixed queries** ([`fastpath.py`](agent/fastpath.py)): "Which <area or language> projects gained the most stars
+in the past 30 days?" (the homepage's Rising chips, and the question each Browse areas entry fills in) and "How
+many repositories are tracked in the <area> area?" skip retrieval and the plan call. The SQL is the website's own
+definition (the latest ranking, status hot or seed, one row per repo; an area's repos = distinct repos in
+`repo_trends` with status hot, seed or retained, the Browse areas count), runs through `sqlguard` and goes to the
+answer step: one model call instead of two. Only a question that is one of the templates, with exactly one area
+(its website name, its id, or the same words) or one language the data holds, takes this path; anything else,
+including any extra condition, goes to the planner. `trace.route` says which path answered.
+
+**Areas**: the planner sees each area's id, website name and description from `config/areas.yaml`, copied to
+`agent/data/areas.yaml` because the image is built from `src/agent` alone (`tests/test_areas.py` fails when the
+copy is stale: `cp config/areas.yaml src/agent/agent/data/areas.yaml`), and that an area's repos are counted in
+`repo_trends`, never with `repos.domain` (only the first area a repo was filed under).
+
+**Time**: one try of a model call may take 45 s (`llm.TIMEOUT_S`, which the SDK also sends as Vertex's deadline).
+A 504 DEADLINE_EXCEEDED is not retried; 429, 500, 502 and 503 are tried twice more (1 s, then 2 s later). All
+model calls of one question, retries included, end within 75 s (`llm.REQUEST_BUDGET_S`): each try gets at most
+what is left, and none is sent with less than 5 s left (`llm.MIN_CALL_S`). A plan step that runs out ends as an
+error; an answer step that runs out leaves the written-out rows (`trace.answer_error`).
+
 `baseline.py` is the one-call comparison point from the proposal (no retrieval, checks or
 answer step); `workflow.py` is the agent. The benchmarks score both.
 

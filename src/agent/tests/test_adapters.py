@@ -200,8 +200,12 @@ def test_partial_answers_and_passes_the_limits_to_the_answer_step(con):
     assert "partial answer. Say clearly what the data cannot tell: GitHub stars are not usage" in prompts[1]
 
 
-def test_describe_lists_domains_from_the_data(con):
-    assert "Domains in the database (repos.domain): python-packaging, rust-database." in describe(con)
+def test_describe_lists_the_areas_from_the_data(con):
+    # the fake database's two areas are not in config/areas.yaml, so they are listed without a name
+    text = describe(con)
+    assert ("Areas in the database (repo_trends.area holds the id; the website shows the name):\n"
+            "  python-packaging\n  rust-database\n") in text
+    assert "repos.domain is only the first area a repo was filed under" in text
 
 
 def test_data_window_is_not_stretched_by_one_repo_with_old_events(tmp_path):

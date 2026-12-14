@@ -1,0 +1,277 @@
+# Areas the corpus follows. People edit this file; the program decides which projects are in each area.
+#
+# Every day `corpus rank` searches GitHub for repos carrying an area's topics, ranks them by stars gained in
+# the last 30 days and keeps the top N as the area's hot list. Anything that was hot in the last 12 months
+# stays tracked, so "what was hot this spring" is still answerable. Courses, book lists and awesome-lists are
+# excluded; one-day star bursts are flagged, not removed.
+#
+# Fields: description (one line, shown to the agent), topics (GitHub topics used for the search; 3-5),
+# seeds (optional: anchor repos that are always members even when they are not trending).
+# keywords (optional): extra phrases searched in repo names and descriptions, for big projects that set no topics.
+# Order matters only for a repo that qualifies for two areas: it is filed under the first one.
+# Cost: each topic = 2 searches/day; each area measures up to --pool candidates (1 GitHub point each).
+
+areas:
+
+  # ---------- AI and machine learning ----------
+
+  llm-agents:
+    description: AI agents and agent frameworks - autonomous task execution, tool use, multi-agent systems
+    topics: [ai-agents, llm-agent, autonomous-agents, agentic-ai]
+
+  multi-agent:
+    description: Multi-agent systems - frameworks for teams of agents, orchestration, agent-to-agent protocols
+    topics: [multi-agent, multi-agent-systems, multi-agent-framework, agent-orchestration]
+
+  agent-harness:
+    description: Agent harnesses and runtimes - the loop around a model, tool execution, sandboxes, memory, evaluation harnesses
+    topics: [agent-harness, agent-runtime, agent-framework, agentic-coding, sandbox]
+
+  context-engineering:
+    description: Context and loop engineering - prompt/context management, agent loops, workflows, long-horizon planning
+    topics: [context-engineering, prompt-engineering, agentic-workflow, llm-workflow]
+
+  agent-skills-mcp:
+    description: Agent skills and tools - skill packs, MCP servers, tool libraries agents call
+    topics: [agent-skills, mcp, mcp-server, model-context-protocol, claude-skills]
+
+  world-models:
+    description: World models - learned simulators, video prediction, latent dynamics for agents and robots
+    topics: [world-model, world-models, video-prediction, latent-dynamics, model-based-rl]
+
+  coding-assistants:
+    description: AI coding tools - code assistants, coding agents, code generation, IDE copilots
+    topics: [ai-coding, coding-agent, code-assistant, code-generation]
+
+  llm-inference:
+    description: Running and serving LLMs - inference engines, local runtimes, quantization, model servers
+    topics: [llm-inference, llm-serving, local-llm, quantization]
+    seeds: [ggml-org/llama.cpp, vllm-project/vllm, ollama/ollama]
+
+  llm-training:
+    description: Training and fine-tuning LLMs - fine-tuning frameworks, LoRA/PEFT, RLHF, distributed training
+    topics: [fine-tuning, llm-training, lora, rlhf, distributed-training]
+
+  rag-knowledge:
+    description: Retrieval-augmented generation and knowledge systems - RAG frameworks, document parsing, knowledge graphs
+    topics: [rag, retrieval-augmented-generation, knowledge-graph, document-parsing]
+
+  llm-app-frameworks:
+    description: Frameworks for building LLM applications - orchestration, prompt management, LLMOps
+    topics: [llm-framework, llmops, prompt-management, llm-application]
+
+  ai-evaluation-safety:
+    description: Evaluating and securing AI systems - benchmarks, LLM evaluation, guardrails, red teaming, AI safety
+    topics: [llm-evaluation, ai-safety, guardrails, red-teaming]
+
+  multimodal-vision:
+    description: Vision and multimodal models - vision-language models, detection, segmentation, OCR
+    topics: [vision-language-model, multimodal, object-detection, image-segmentation, ocr]
+
+  generative-media:
+    description: Generating images and video - diffusion models, text-to-image, text-to-video, image editing
+    topics: [text-to-image, text-to-video, diffusion-models, stable-diffusion]
+
+  speech-audio:
+    description: Speech and audio AI - text-to-speech, speech recognition, voice cloning, music generation
+    topics: [text-to-speech, speech-recognition, voice-cloning, music-generation]
+
+  rl-embodied:
+    description: Reinforcement learning and embodied AI - RL libraries, robot learning, simulators, imitation learning
+    topics: [reinforcement-learning, robot-learning, embodied-ai, imitation-learning]
+    keywords: [embodied ai, robot learning]
+    seeds: [huggingface/lerobot, google-deepmind/mujoco, Genesis-Embodied-AI/genesis-world]
+
+  robotics-ros:
+    description: Robotics software - ROS, SLAM, motion planning, drones, humanoids
+    topics: [ros2, slam, motion-planning, drone, humanoid-robot]
+
+  autonomous-driving:
+    description: Autonomous driving - perception, planning, simulation, end-to-end driving models
+    topics: [autonomous-driving, self-driving-car, autonomous-vehicles, driving-simulator]
+
+  time-series-forecasting:
+    description: Time series and forecasting - forecasting libraries, foundation models for time series, anomaly detection
+    topics: [time-series, forecasting, anomaly-detection, time-series-forecasting]
+
+  recommender-systems:
+    description: Recommendation and ranking - recommender frameworks, ranking models, personalization
+    topics: [recommender-system, recommendation-system, learning-to-rank, personalization]
+
+  mlops:
+    description: ML operations - experiment tracking, model registries, pipelines, feature stores, model serving
+    topics: [mlops, experiment-tracking, feature-store, model-serving, ml-pipeline]
+
+  edge-ai:
+    description: On-device and edge AI - mobile inference, tiny models, embedded ML
+    topics: [on-device-ai, edge-ai, tinyml, mobile-ai]
+
+  gpu-kernels:
+    description: GPU programming and AI infrastructure - CUDA and Triton kernels, compilers, attention implementations
+    topics: [cuda, triton, gpu-programming, deep-learning-compiler, flash-attention]
+
+  # ---------- data and systems ----------
+
+  data-engines:
+    description: Databases and analytical engines - OLAP, dataframes, vector databases, lakehouse formats
+    topics: [vector-database, olap, dataframe, lakehouse]
+    seeds: [duckdb/duckdb, pola-rs/polars]
+
+  databases-oltp:
+    description: Transactional and distributed databases - SQL and NoSQL engines, Postgres extensions, embedded databases
+    topics: [database, postgresql, distributed-database, embedded-database, nosql]
+
+  streaming-data:
+    description: Streaming and real-time data - stream processing, message queues, change data capture
+    topics: [stream-processing, message-queue, change-data-capture, real-time-data]
+
+  data-pipelines:
+    description: Data pipelines and orchestration - workflow orchestrators, ETL/ELT, transformation tools
+    topics: [data-pipeline, workflow-orchestration, etl, data-engineering]
+
+  search-engines:
+    description: Search and retrieval infrastructure - full-text and vector search engines, indexing
+    topics: [search-engine, full-text-search, vector-search, information-retrieval]
+
+  dev-tooling:
+    description: Developer tooling - package managers, linters and formatters, build tools
+    topics: [package-manager, linter, build-tool, formatter]
+    seeds: [astral-sh/uv, astral-sh/ruff]
+
+  terminal-tools:
+    description: Terminal and shell tools - TUI apps, shells, terminal emulators, command-line utilities
+    topics: [terminal, tui, shell, command-line-tool, terminal-emulator]
+
+  languages-compilers:
+    description: Programming languages and compilers - new languages, compilers, interpreters, JITs, type checkers
+    topics: [programming-language, compiler, interpreter, type-checker, jit]
+
+  web-backend:
+    description: Web backends and APIs - web frameworks, API frameworks, auth, serverless
+    topics: [web-framework, backend-framework, api-framework, serverless]
+
+  frontend-ui:
+    description: Frontend and UI - frontend frameworks, component libraries, design systems, build tooling
+    topics: [frontend-framework, ui-components, design-system, bundler]
+
+  mobile-desktop-apps:
+    description: Building mobile and desktop apps - cross-platform frameworks, native toolkits
+    topics: [cross-platform, flutter, react-native, tauri, desktop-app]
+
+  observability:
+    description: Observability - monitoring, tracing, logging, profiling, OpenTelemetry
+    topics: [observability, opentelemetry, distributed-tracing, profiling, monitoring]
+
+  cloud-native-platform:
+    description: Cloud-native platforms - Kubernetes operators, GitOps, platform engineering, service mesh
+    topics: [kubernetes-operator, gitops, platform-engineering, service-mesh, cloud-native]
+
+  infra-devops:
+    description: Infrastructure and DevOps - infrastructure as code, CI/CD, deployment, containers
+    topics: [infrastructure-as-code, ci-cd, devops-tools, containers]
+
+  security-fuzzing:
+    description: Software security tooling - fuzzing, eBPF runtime security, static analysis, vulnerability scanning
+    topics: [fuzzing, ebpf, security-tools, vulnerability-scanner]
+
+  appsec-supply-chain:
+    description: Application and supply-chain security - SBOM, secrets detection, dependency scanning, SAST
+    topics: [supply-chain-security, sbom, secrets-detection, sast, dependency-scanning]
+
+  privacy-crypto:
+    description: Privacy and cryptography tools - encryption libraries, password managers, zero-knowledge proofs
+    topics: [cryptography, privacy, password-manager, zero-knowledge, end-to-end-encryption]
+
+  networking:
+    description: Networking - proxies, VPNs, tunnels, HTTP stacks, QUIC
+    topics: [proxy, vpn, tunnel, quic, networking]
+
+  wasm-runtimes:
+    description: WebAssembly - runtimes, toolchains, components, WASI
+    topics: [webassembly, wasm, wasi, wasm-runtime]
+
+  local-first-sync:
+    description: Local-first and sync - CRDTs, offline-first apps, sync engines
+    topics: [local-first, crdt, offline-first, sync-engine]
+
+  self-hosted:
+    description: Self-hosted applications - home labs, personal clouds, alternatives to SaaS
+    topics: [self-hosted, selfhosted, homelab, personal-cloud]
+
+  automation-scraping:
+    description: Automation and scraping - browser automation, web crawlers, workflow automation, low-code
+    topics: [browser-automation, web-scraping, workflow-automation, low-code]
+
+  game-dev:
+    description: Game development - game engines, frameworks, modding tools
+    topics: [game-engine, gamedev, game-development, game-framework]
+
+  graphics-3d:
+    description: Graphics and 3D - rendering, Gaussian splatting, NeRF, 3D reconstruction, creative coding
+    topics: [computer-graphics, gaussian-splatting, nerf, 3d-reconstruction, rendering]
+
+  blockchain-web3:
+    description: Blockchain and web3 - L1/L2 clients, smart-contract tooling, zk rollups
+    topics: [blockchain, ethereum, smart-contracts, zk-rollup, solana]
+
+  embedded-iot:
+    description: Embedded systems and IoT - firmware, RTOS, microcontrollers, home automation
+    topics: [embedded, rtos, esp32, firmware, home-automation]
+
+  # ---------- computing for science ----------
+
+  quantum:
+    description: Quantum computing software - SDKs, simulators, compilers, quantum machine learning
+    topics: [quantum-computing, quantum-algorithms, quantum-machine-learning, quantum-simulation]   # bare "quantum" pulls in post-quantum crypto
+
+  computational-biology:
+    description: Computational biology - single-cell and genomics analysis, sequencing pipelines, bioinformatics tools
+    topics: [bioinformatics, single-cell, genomics, sequencing]
+
+  protein-drug-discovery:
+    description: Protein and drug discovery AI - structure prediction, protein design, molecular generation, docking
+    topics: [protein-structure, protein-design, drug-discovery, molecular-docking, cheminformatics]
+
+  materials-chemistry:
+    description: Computational chemistry and materials - molecular dynamics, DFT, materials informatics
+    topics: [computational-chemistry, molecular-dynamics, materials-science, density-functional-theory]
+
+  physics-simulation:
+    description: Physics simulation - CFD, finite elements, multiphysics, particle and plasma codes
+    topics: [cfd, finite-element-methods, physics-simulation, multiphysics, computational-physics]
+
+  scientific-ml:
+    description: AI for science - physics-informed ML, neural operators, differentiable simulation, foundation models for science
+    topics: [scientific-machine-learning, physics-informed-neural-networks, neural-operators, ai-for-science, differentiable-programming]
+
+  math-optimization:
+    description: Mathematics and optimization - solvers, numerical methods, symbolic math, optimization frameworks
+    topics: [optimization, numerical-methods, solver, symbolic-computation, linear-algebra]
+
+  earth-climate:
+    description: Earth and climate computing - climate models and analysis, weather prediction, ocean and atmosphere
+    topics: [climate, climate-science, weather-forecasting, atmospheric-science]
+
+  geospatial:
+    description: Geospatial computing - GIS, remote sensing, earth observation, maps
+    topics: [gis, geospatial, remote-sensing, earth-observation]
+
+  astronomy-space:
+    description: Astronomy and space - astrophysics analysis, telescopes, orbital mechanics, satellites
+    topics: [astronomy, astrophysics, space, orbital-mechanics]
+
+  neuroscience:
+    description: Neuroscience computing - neuroimaging, EEG/BCI, computational neuroscience, animal behaviour analysis
+    topics: [neuroscience, neuroimaging, brain-computer-interface, computational-neuroscience]
+
+  medical-imaging-health:
+    description: Medical imaging and health AI - radiology models, clinical NLP, health records, digital pathology
+    topics: [medical-imaging, healthcare-ai, clinical-nlp, digital-pathology, medical-ai]
+
+  econ-finance:
+    description: Economics and finance computing - causal inference, econometrics, quantitative finance, trading research
+    topics: [causal-inference, econometrics, quantitative-finance, algorithmic-trading]
+
+  social-text-science:
+    description: Computational social science and text analysis - NLP for social science, survey tools, network analysis
+    topics: [computational-social-science, text-analysis, network-analysis, topic-modeling]

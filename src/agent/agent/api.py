@@ -65,7 +65,7 @@ def request_fields(req: AskRequest, resp: AgentResponse, version: str | None, de
     its length; with demand logging on (FOMO_DEMAND_LOG=1, off by default) also a few keywords, repos, SQL areas
     and cited posts (demand_fields.py), for the offline demand report (python -m training.demand)."""
     t = resp.trace
-    fields = {"event": "ask", "session_id": resp.session_id, "behavior": resp.behavior,
+    fields = {"event": "ask", "session_id": resp.session_id, "behavior": resp.behavior, "route": t.route,
             "latency_ms": t.latency_ms, "steps_ms": t.steps_ms, "llm_calls": t.llm_calls,
             "sql_attempts": t.sql_attempts, "retrieved": len(t.retrieved_ids), "model": t.model,
             "data_version": version, "question_chars": len(req.question),

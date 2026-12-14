@@ -1,5 +1,8 @@
 """Agent workflow: question -> retrieve -> plan (LLM) -> guarded SQL -> answer (LLM).
 
+  0. route      a structured question with a fixed, tested query (fastpath.py: the 30-day star ranking of one
+                area or language, the number of repos an area tracks) skips steps 1 and 2: its SQL runs
+                through sqlguard and goes on to step 4, one model call in all
   1. retrieve   top-k chunks from the RAG retriever (optional)
   2. plan       LLM decides answer / partial / clarify / refuse and writes SQL + metric
                 definition (or answers from the retrieved context, e.g. a README); a refusal
@@ -12,6 +15,9 @@
 
 Unlike baseline.py (one call, no checks) this never raises: problems come back as
 behavior "error" with the reason, so the API and the benchmark can show them.
+
+Every model call of one question, retries included, ends within budget_s (llm.time_budget, REQUEST_BUDGET_S):
+a call is not sent with less than llm.MIN_CALL_S left, and each try gets at most what is left.
 """
 from __future__ import annotations
 
@@ -26,7 +32,7 @@ from typing import Callable
 
 import duckdb
 
-from . import prompts, sqlguard
+from . import fastpath, llm as llm_mod, prompts, sqlguard
 from .content_filter import clean_chunk, clean_table
 from .contracts import AgentResponse, Chunk, DataWindow, Table, Trace, jsonable
 from .memory import SessionMemory, Turn
@@ -86,14 +92,47 @@ def fallback_answer(table: Table | None, definition: str, has_sources: bool, top
 def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         retriever: Retriever | None = None, memory: SessionMemory | None = None,
         session_id: str | None = None, today: date | None = None, k: int = 5,
-        model: str = "", answer_llm: LLM | None = None) -> AgentResponse:
-    """answer_llm, if given, writes the step-4 answer (e.g. a fine-tuned model); llm does everything else."""
+        model: str = "", answer_llm: LLM | None = None,
+        budget_s: float | None = llm_mod.REQUEST_BUDGET_S, fast_path: bool = True) -> AgentResponse:
+    """answer_llm, if given, writes the step-4 answer (e.g. a fine-tuned model); llm does everything else.
+    budget_s: seconds within which every model call of this question ends (None: no limit, TIMEOUT_S per try).
+    fast_path: answer the questions of fastpath.py with their fixed query (step 0)."""
+    with llm_mod.time_budget(budget_s):
+        return _run(question, con, llm=llm, retriever=retriever, memory=memory, session_id=session_id,
+                    today=today, k=k, model=model, answer_llm=answer_llm, budget_s=budget_s, fast_path=fast_path)
+
+
+def _route(question: str, con: duckdb.DuckDBPyConnection, trace: Trace):
+    """Step 0: (route, query result) for a question with a fixed query (fastpath.py), else (None, None). A route
+    whose query fails is dropped, so the planner answers as before. Finding and running the query count as the
+    "query" step (a few ms), so the page's step list keeps its names; trace.route says which path answered."""
+    t = time.monotonic()
+    try:
+        route = fastpath.match(question, con)
+        res = sqlguard.run(con, route.sql) if route is not None else None
+    except Exception:  # noqa: BLE001 - never fail a question because of the router (e.g. an older database)
+        route = None
+    if route is None:
+        return None, None
+    trace.steps_ms["query"] = int((time.monotonic() - t) * 1000)
+    trace.route = route.kind
+    return route, res
+
+
+def _run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM, retriever: Retriever | None,
+         memory: SessionMemory | None, session_id: str | None, today: date | None, k: int, model: str,
+         answer_llm: LLM | None, budget_s: float | None, fast_path: bool) -> AgentResponse:
     t0 = time.monotonic()
     session_id = session_id or uuid.uuid4().hex[:12]
     trace = Trace(model=model)
     resp = AgentResponse(session_id=session_id, question=question, behavior="error", answer="", trace=trace)
 
     def call(prompt: str, fn: LLM = llm) -> dict | None:
+        left = llm_mod.time_left()
+        if left is not None and left < llm_mod.MIN_CALL_S:   # also for an LLM function that is not llm.complete
+            resp.error = (f"no model call sent: {max(left, 0.0):.0f} s left of the {budget_s:g} s time budget "
+                          f"for one question")
+            return None
         trace.llm_calls += 1
         try:
             return parse_json(fn(prompt))
@@ -115,9 +154,12 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         resp.answer = f"Sorry, I couldn't answer that: {resp.error}"
         return resp
 
+    # 0. route: a fixed query answers it (no retrieval, no planner), or the planner decides as before
+    route, route_res = _route(question, con, trace) if fast_path else (None, None)
+
     # 1. retrieve
     chunks: list[Chunk] = []
-    if retriever is not None:
+    if retriever is not None and route is None:
         try:
             with timed("retrieve"):
                 chunks = retriever.retrieve(question, k)
@@ -131,13 +173,17 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
     try:
         with timed("schema"):
             start, end = data_window(con)
-            schema = describe(con)
+            schema = describe(con) if route is None else ""
         resp.data_window = DataWindow(start=jsonable(start), end=jsonable(end))
 
-        # 2. plan
-        plan_prompt = prompts.plan(question, schema, start, end, today or date.today(), chunks, history)
-        with timed("plan"):
-            plan = call(plan_prompt)
+        # 2. plan (a routed question has its plan already: the fixed query and its definition)
+        if route is not None:
+            plan = route.plan(Table(columns=route_res.columns, rows=[[jsonable(v) for v in r] for r in route_res.rows],
+                                    truncated=route_res.truncated))
+        else:
+            plan_prompt = prompts.plan(question, schema, start, end, today or date.today(), chunks, history)
+            with timed("plan"):
+                plan = call(plan_prompt)
         if plan is None:
             return fail("the LLM did not return valid JSON")
         behavior = plan.get("behavior")
@@ -164,7 +210,9 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         sql = (plan.get("sql") or "").strip()
         rows: list[list] = []
         if sql:
-            for attempt in (1, 2):
+            if route is not None:   # the fixed query ran in step 0, through sqlguard
+                res, trace.sql_attempts = route_res, 1
+            for attempt in ((1, 2) if route is None else ()):
                 trace.sql_attempts = attempt
                 try:
                     with timed("query"):
@@ -203,8 +251,9 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
         resp.answer = (out or {}).get("answer") or ""
         if not resp.answer:
             trace.answer_error = resp.error or ("no valid JSON from the LLM" if out is None else "no answer in the LLM reply")
-            resp.answer = " ".join(filter(None, [fallback_answer(clean_table(resp.table), resp.definition, bool(resp.sources)),
-                                                 plan.get("message")]))
+            written = (route.written_answer(clean_table(resp.table)) if route is not None else
+                       fallback_answer(clean_table(resp.table), resp.definition, bool(resp.sources)))
+            resp.answer = " ".join(filter(None, [written, plan.get("message")]))
         resp.error = None  # the result stands; trace.answer_error says why the text is a fallback
         return resp
     except duckdb.Error as e:  # e.g. describe() on a database without the expected views
