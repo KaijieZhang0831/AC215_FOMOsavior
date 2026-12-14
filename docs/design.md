@@ -209,6 +209,11 @@ now one centred column instead of the three of the mock-ups. From the top: a hea
 only fill the box; the answer with its evidence beside it (below it on a phone); the tracked areas as a panel
 that folds (folded on a phone); the question trends; and a foot that says which data the page shows. The
 logo's eyes move only while a question is on its way: the page knows that it waits, not which step runs.
+A last polish for desktop windows (the same day): content up to 1240 px wide instead of 1120, a 48–56 px headline,
+a larger header and mascot, a question box that grows with a long question (Enter asks, Shift+Enter starts a new
+line), the four example questions as cards two by two, the data as three tiles (63 areas; 2,433 repos, each
+counted once although some are in two areas; the day of the metrics), the open areas list without a scrollbar of
+its own, and the trends page at the same width and scale.
 
 Two parts that the mock-ups mark as built are simpler in the application than drawn:
 

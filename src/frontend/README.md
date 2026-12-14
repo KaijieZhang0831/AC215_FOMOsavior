@@ -62,17 +62,25 @@ them as CSS variables, once for the dark theme and once for the light one.
   off. There is no step-by-step progress on the page: it knows that it waits, not which step runs.
 - **Icons.** `public/favicon.svg` is the logo's first pill and eye on the logo's ground; `favicon.ico` and
   `apple-touch-icon.png` are renderings of it. Draw them again when the logo changes.
-- **Layout.** One column, at most 1120 px wide: header / question box / the answer with its evidence beside it
-  (below it under 980 px) / the tracked areas, a panel that folds (folded on a phone) / question trends / which
-  data the page shows. Nothing may be wider than the window from 320 px up; a wide table or SQL scrolls inside
-  its own frame.
+- **Layout.** Content at most 1240 px wide (`--page-w`), the question box, its examples and the data tiles at
+  most 960 px: header / question box / the answer with its evidence beside it (below it under 1000 px) / the
+  tracked areas, a panel that folds (folded on a phone; open, the whole list is on the page, without a scrollbar
+  of its own) / question trends at the same width / which data the page shows. Nothing may be wider than the
+  window from 320 px up; a wide table or SQL scrolls inside its own frame.
+- **Question box.** A text area that grows with the question, so a long one is never cut off (past 40% of the
+  window it scrolls). Enter asks, Shift+Enter starts a new line, and the Enter that ends an input-method
+  composition (e.g. typing Chinese) does neither.
 - **Answers.** The answer text is laid out by `components/Markdown.jsx` (lists, bold, code, line breaks) as
   React elements built from plain text, so markup or a link inside an answer stays text. Links are made only
   for sources with a plain http(s) address (`links.js`) and for repo names in the result table (to github.com).
-- **Example questions** only fill the question box; the visitor sends them.
+- **Example questions** are four cards, two by two (one column on a phone), each with an icon and the kind of
+  question; a click only fills the question box, and the visitor sends it. The agent's tests read the list in
+  `QuestionBox.jsx` and require an answer for each.
 - **Data on the page.** Areas, repo counts, dates and the data release come from `src/domains.json`; the trends
   page is `public/trends.html`. Both are generated (below), and a test fails when they were written from
-  different snapshots. Metrics and documents can be of different days: the foot of the page says both.
+  different snapshots. Metrics and documents can be of different days: the foot of the page says both. The
+  repos tile counts every repo ranked in an area once; an area's own count includes a repo that is also in
+  another area, so the areas' counts add up to more.
 
 ### Generated files
 
@@ -94,5 +102,8 @@ npm run lint && npm test && npm run build       # ESLint, Vitest (components, th
 npm run test:e2e                                # Playwright against a running app with the fake LLM (see e2e/)
 ```
 
-`e2e/app.spec.js` holds the user flows, `e2e/layout.spec.js` the layout: phone widths from 320 to 430 px, the
-theme switch, the logo and icons, the waiting state, one request per question, one data release on both pages.
+`e2e/app.spec.js` holds the user flows, `e2e/layout.spec.js` the layout: phone widths from 320 to 430 px, desktop
+windows from 1366 to 1920 px at 100% zoom (content width, headline and box sizes, the example cards two by two,
+no scrollbar in the areas list), a long question in the box, the theme switch, the logo and icons, the waiting
+state, one request per question, one width for the answer, the areas and the trends page, and one data release
+on both pages.
