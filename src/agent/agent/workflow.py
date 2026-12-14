@@ -31,7 +31,7 @@ from .content_filter import clean_chunk, clean_table
 from .contracts import AgentResponse, Chunk, DataWindow, Table, Trace, jsonable
 from .memory import SessionMemory, Turn
 from .retrieval import Retriever, named_repos
-from .schema_context import data_window, describe
+from .schema_context import data_window, describe, star_coverage_note
 
 LLM = Callable[[str], str]
 BEHAVIORS = ("answer", "partial", "clarify", "refuse")
@@ -184,6 +184,11 @@ def run(question: str, con: duckdb.DuckDBPyConnection, *, llm: LLM,
             rows = [[jsonable(v) for v in r] for r in res.rows]
             resp.sql = sql
             resp.table = Table(columns=res.columns, rows=rows, truncated=res.truncated)
+            # a total of daily star changes says which days were measured, whatever the planner wrote
+            # (schema_context.star_coverage_note): the answer step reads the definition and the page shows it
+            note = star_coverage_note(con, sql)
+            if note:
+                resp.definition = f"{resp.definition} {note}".strip()
         elif not resp.sources:
             return fail(f"the LLM chose {behavior!r} but gave neither SQL nor context")
 
