@@ -6,7 +6,7 @@ import pytest
 
 from agent import workflow
 from agent.contracts import Chunk
-from agent.retrieval import HybridRetriever, document_id, get_retriever, to_chunk
+from agent.retrieval import OPENING_CHARS, HybridRetriever, KeywordRetriever, document_id, get_retriever, to_chunk
 
 
 def doc(doc_id: str, text: str = "the start of the document") -> Chunk:
@@ -195,3 +195,87 @@ def test_weights_come_from_the_environment(tmp_path, monkeypatch):
                         ("FOMO_RETRIEVER_URL", "http://rag-api:8001"), ("FOMO_HYBRID_WEIGHTS", "1:4")):
         monkeypatch.setenv(name, value)
     assert get_retriever().weights == (1.0, 4.0)
+
+
+# ---------- a README answered by a later chunk also gets its opening ----------
+
+def indexed(doc_id: str, section: str, index: int | None, doc_type: str = "readme", text: str | None = None) -> Chunk:
+    """A vector hit with its place in the document (chunk_index), as the rag service returns it."""
+    d = {"text": text or f"{section} of {doc_id}", "source": "github", "section": section, "distance": 0.3,
+         "doc_id": doc_id, "doc_type": doc_type, "title": doc_id, "repo_name": "astral-sh/uv"}
+    if index is not None:
+        d["chunk_index"] = index
+    return to_chunk(d)
+
+
+UV_START = "uv\n\nAn extremely fast Python package and project manager, written in Rust."
+FAQ = "Is uv ready for production?\n\nYes, uv is stable and widely used in production."
+
+
+def corpus(*chunks: Chunk) -> KeywordRetriever:
+    return KeywordRetriever(list(chunks), name="corpus")
+
+
+def test_a_later_readme_chunk_gets_the_readme_opening_in_front():
+    """The case seen live: "What is uv?" matched the FAQ chunk, and the opening that says what uv is was left out."""
+    faq = indexed("gh_readme:1", "Is uv ready for production?", 18, text=FAQ)
+    h = HybridRetriever(corpus(doc("gh_readme:1", text=UV_START)), Stub("http", [faq]))
+    (hit,) = h.retrieve("What is uv?")
+    assert hit.text == f"{UV_START}\n\n{FAQ}" and hit.metadata["opening"] is True
+    assert hit.id == faq.id and hit.metadata["section"] == "Is uv ready for production?"   # still the matched chunk
+
+
+def test_the_opening_changes_no_ranking():
+    vector = [indexed("gh_readme:1", "FAQ", 18), indexed("gh_release:1:v1", "Fixes", 3, "release_note")]
+    keyword = [doc("gh_readme:9"), doc("gh_readme:1", text=UV_START)]
+    class WithDocuments(Stub):   # the same keyword hits, plus the lookup of a document's start
+        def document(self, doc_id):
+            return next((c for c in self.chunks if c.id == doc_id), None)
+    with_opening = HybridRetriever(WithDocuments("corpus", keyword), Stub("http", vector)).retrieve("q", k=5)
+    without = HybridRetriever(Stub("corpus", keyword), Stub("http", vector)).retrieve("q", k=5)
+    assert with_opening[0].metadata["opening"] is True   # the README did get its opening
+    assert [c.id for c in with_opening] == [c.id for c in without]
+    assert [c.score for c in with_opening] == [c.score for c in without]
+
+
+@pytest.mark.parametrize("hit", [
+    indexed("gh_readme:1", "uv", 0),                                   # the opening itself
+    indexed("gh_readme:1", "FAQ", None),                               # place in the document unknown
+    indexed("gh_readme:1", "Fixes", 4, doc_type="release_note"),       # not a README
+], ids=["opening", "unknown-index", "release-note"])
+def test_nothing_is_added_when_it_is_not_needed(hit):
+    (out,) = HybridRetriever(corpus(doc("gh_readme:1", text=UV_START)), Stub("http", [hit])).retrieve("q")
+    assert out.text == hit.text and "opening" not in out.metadata
+
+
+def test_without_the_document_start_the_chunk_is_returned_as_before():
+    faq = indexed("gh_readme:1", "FAQ", 18, text=FAQ)
+    for keyword in (Stub("corpus", []), corpus(doc("gh_readme:other"))):   # no document() / document not there
+        (out,) = HybridRetriever(keyword, Stub("http", [faq])).retrieve("q")
+        assert out.text == FAQ
+
+    class Broken(KeywordRetriever):
+        def document(self, doc_id):
+            raise OSError("corpus unreadable")
+    (out,) = HybridRetriever(Broken([], name="corpus"), Stub("http", [faq])).retrieve("q")
+    assert out.text == FAQ
+
+
+def test_the_opening_is_cut_to_its_limit():
+    long_start = "uv " + "word " * 1000
+    faq = indexed("gh_readme:1", "FAQ", 18, text=FAQ)
+    (out,) = HybridRetriever(corpus(doc("gh_readme:1", text=long_start)), Stub("http", [faq])).retrieve("q")
+    opening = out.text[: -len(FAQ) - 2]
+    assert len(opening) <= OPENING_CHARS + 2 and opening.endswith(" …") and out.text.endswith(FAQ)
+
+
+def test_with_two_chunks_per_document_the_opening_is_added_once():
+    parts = [indexed("gh_readme:1", "FAQ", 18, text=FAQ), indexed("gh_readme:1", "Platforms", 17)]
+    h = HybridRetriever(corpus(doc("gh_readme:1", text=UV_START)), Stub("http", parts), per_document=2)
+    first, second = h.retrieve("q", k=5)
+    assert first.text.startswith(UV_START) and not second.text.startswith(UV_START)
+
+
+def test_keyword_retriever_looks_up_a_document_by_id():
+    k = corpus(doc("gh_readme:1"), doc("gh_readme:2", text="two"))
+    assert k.document("gh_readme:2").text == "two" and k.document("missing") is None
