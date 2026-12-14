@@ -1,0 +1,102 @@
+# python -m training.demand sample, then report --since 7d --db --hot --html (first run: branch ms5-demandloop, 2026-12-14;
+# run again the same day on the data release below: the same made-up log, and the same text as here)
+# Simulated questions and feedback, offline: FOMO_LLM=fake, no model and no cloud called. Every entry carries "sample": true.
+# --db / --hot: data release v3-20261213-d8896748 (structured data to 2026-12-13): its fomo.duckdb opened read-only, and the hot.json
+# of the corpus run 23404f279c185388 it was built from.
+$ uv run --project src/training python -m training.demand report sample.jsonl --since 7d --db fomo.duckdb --hot hot.json --html src/frontend/public/trends.html
+122 questions (last 7 days, 2026-12-06 to 2026-12-13)
+behavior: answer 90 (74%), partial 9 (7%), clarify 11 (9%), refuse 12 (10%)
+model calls: 247 in all, 2.02 per question (122 entries)
+
+keywords, most first:
+  vulnerability: 9
+  scanner: 9
+  model: 8
+  fuzzing: 7
+  llm: 7
+  wasm: 7
+  computational: 7
+  neuroscience: 7
+  framework: 7
+  dynamics: 7
+
+posts cited, most first:
+  Sample post 1 about security-fuzzing: 7
+  Sample post 3 about security-fuzzing: 7
+  Sample post 1 about neuroscience: 6
+  Sample post 3 about neuroscience: 4
+  Sample post 2 about neuroscience: 4
+
+areas (asked, refused, partial):
+  security-fuzzing: 13, 0, 1
+  world-models: 10, 0, 2
+  neuroscience: 8, 0, 0
+  (none recorded): 7, 7, 0
+  appsec-supply-chain: 6, 1, 0
+  wasm-runtimes: 6, 0, 1
+  llm-training: 4, 0, 0
+  search-engines: 4, 0, 0
+  agent-skills-mcp: 3, 1, 0
+  ai-evaluation-safety: 3, 0, 0
+  blockchain-web3: 3, 0, 1
+  computational-biology: 3, 0, 1
+  data-engines: 3, 0, 0
+  generative-media: 3, 0, 0
+  languages-compilers: 3, 0, 0
+  materials-chemistry: 3, 1, 2
+  rl-embodied: 3, 0, 0
+  context-engineering: 2, 0, 0
+  databases-oltp: 2, 0, 0
+  geospatial: 2, 0, 0
+  infra-devops: 2, 0, 0
+  llm-agents: 2, 0, 1
+  multi-agent: 2, 0, 0
+  multimodal-vision: 2, 0, 0
+  quantum: 2, 1, 0
+  agent-harness: 1, 1, 0
+  automation-scraping: 1, 0, 0
+  cloud-native-platform: 1, 0, 0
+  coding-assistants: 1, 0, 0
+  dev-tooling: 1, 0, 0
+  earth-climate: 1, 0, 0
+  econ-finance: 1, 0, 0
+  embedded-iot: 1, 0, 0
+  frontend-ui: 1, 0, 0
+  llm-app-frameworks: 1, 0, 0
+  llm-inference: 1, 0, 0
+  math-optimization: 1, 0, 0
+  mobile-desktop-apps: 1, 0, 0
+  protein-drug-discovery: 1, 0, 0
+  rag-knowledge: 1, 0, 0
+  recommender-systems: 1, 0, 0
+  robotics-ros: 1, 0, 0
+  streaming-data: 1, 0, 0
+  terminal-tools: 1, 0, 0
+  time-series-forecasting: 1, 0, 0
+  web-backend: 1, 0, 0
+
+rising: last 7 days (122 questions) against the 7 before (148)
+  keywords: alternative 1->7, video-prediction 0->6 (new), model 3->8, rl 1->6, latent 0->5 (new)
+  areas: world-models 0->10 (new), llm-training 0->4 (new), ai-evaluation-safety 1->3, computational-biology 2->3, data-engines 2->3
+
+feedback: 28 answers rated, 6 not helpful (21%)
+  least helpful areas (at least 3 ratings): wasm-runtimes 1/3, neuroscience 0/4
+  least helpful keywords (at least 3 ratings): video-prediction 1/3, wasm 1/3, computational 1/4, runtime 1/4, neuroscience 0/4
+  - 2026-12-12 [wasm-runtimes] Sample comment: the numbers look out of date.
+  - 2026-12-11 [sequencing, genomics] Sample comment: I wanted a comparison.
+  - 2026-12-11 [appsec-supply-chain] Sample comment: the answer did not say which window it used.
+  - 2026-12-08 [materials-chemistry] Sample comment: the answer did not say which window it used.
+  - 2026-12-07 [video-prediction, world-model] Sample comment: the numbers look out of date.
+
+possible data gaps (areas with at least 5 questions, most refused or partial first):
+  (none recorded): 100% of 7
+  world-models: 20% of 10
+  appsec-supply-chain: 17% of 6
+  wasm-runtimes: 17% of 6
+  security-fuzzing: 8% of 13
+  neuroscience: 0% of 8
+
+Suggestions only: a person decides what goes into config/areas.yaml or the question bank.
+
+wrote src/frontend/public/trends.html
+(exit 0)

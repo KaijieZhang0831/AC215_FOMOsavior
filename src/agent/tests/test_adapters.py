@@ -19,7 +19,7 @@ from agent.evaluate import evaluate
 from agent.fakes import SCHEMA, build_fake_db
 from agent.retrieval import CorpusRetriever, HttpRetriever, RagRetriever, get_retriever, to_chunk
 from agent.rubric import is_rubric
-from agent.schema_context import data_window, describe, star_history_start
+from agent.schema_context import data_window, describe, measured_star_days, star_coverage_note, star_history_start
 from agent.workflow import run
 
 TODAY = date(2026, 10, 15)
@@ -268,6 +268,70 @@ def test_describe_points_to_stars_30d_when_daily_stars_are_not_collected(tmp_pat
     assert "repo_daily_metrics.stars_new" in next(s for s in text.splitlines() if s.startswith("Not collected"))
     hint = next(s for s in text.splitlines() if s.startswith("Daily star counts are not collected"))
     assert "repo_trends.stars_30d" in hint
+
+
+NULL_ON_UNMEASURED_DAYS = """CREATE OR REPLACE VIEW repo_daily_metrics AS
+    SELECT COALESCE(s.repo_id, a.repo_id) AS repo_id, COALESCE(s.date, a.date) AS date,
+           s.stars_new AS stars_new, s.forks_new AS forks_new, COALESCE(a.pushes, 0) AS pushes,
+           COALESCE(a.prs_merged, 0) AS prs_merged, COALESCE(a.releases, 0) AS releases
+    FROM repo_stars_daily s FULL OUTER JOIN repo_activity_daily a ON s.repo_id = a.repo_id AND s.date = a.date"""
+
+
+def with_unmeasured_days(path):
+    """A fake snapshot in the form of exports since 2026-12-14: no star snapshots from 09-25 to 10-05, and
+    repo_daily_metrics keeps stars_new NULL (not 0) on a day without a measurement."""
+    c = duckdb.connect(str(build_fake_db(path)))
+    c.execute("DELETE FROM repo_snapshots WHERE CAST(fetched_at AS DATE) BETWEEN DATE '2026-09-25' AND DATE '2026-10-05'")
+    c.execute(NULL_ON_UNMEASURED_DAYS)
+    return c
+
+
+def test_describe_names_the_measured_star_days_when_unmeasured_days_are_null(tmp_path):
+    # exports since 2026-12-14: stars_new is NULL on every unmeasured day, and the measured days have gaps
+    with with_unmeasured_days(tmp_path / "fomo.duckdb") as c:
+        gap = c.execute("SELECT sum(stars_new) FROM repo_daily_metrics WHERE date BETWEEN '2026-09-26' AND '2026-10-05'")
+        assert gap.fetchone()[0] is None                            # not measured: NULL, not 0
+        runs, text = measured_star_days(c), describe(c)
+    assert len(runs) == 2 and runs[0][1] < date(2026, 9, 25) and runs[1][0] > date(2026, 10, 5)
+    note = next(s for s in text.splitlines() if "are measured only on" in s)
+    assert f"{runs[0][0]}..{runs[0][1]}" in note and f"{runs[1][0]}..{runs[1][1]}" in note
+    assert "Never COALESCE" in note and "count(stars_new)" in note and "repo_trends.stars_30d" in note
+    assert "reads 0 because nothing was measured" not in text and text.count("repo_daily_metrics.forks_new") <= 1
+
+
+def test_a_star_total_says_which_days_were_measured_whatever_the_planner_wrote(con, tmp_path):
+    # What describe() tells the planner is guidance, not a check: a planner can still sum stars_new across
+    # unmeasured days, and SUM skips NULLs. The result then carries the measured days in its definition, which
+    # the answer step reads and the page shows.
+    across = ("SELECT repo_id, sum(stars_new) AS stars, count(stars_new) AS days FROM repo_daily_metrics "
+              "WHERE date BETWEEN DATE '2026-09-20' AND DATE '2026-10-10' GROUP BY repo_id ORDER BY stars DESC NULLS LAST")
+    unmeasured = "SELECT sum(stars_new) AS stars FROM repo_daily_metrics WHERE date BETWEEN DATE '2026-09-26' AND DATE '2026-10-05'"
+    stated = "stars gained = SUM(stars_new), 2026-09-20..2026-10-10"
+    prompts = []
+
+    def planner(sql):
+        def llm(prompt):
+            prompts.append(prompt)
+            return json.dumps({"behavior": "answer", "sql": sql, "definition": stated, "message": "", "context_ids": []}
+                              if prompt.startswith("TASK: plan") else {"answer": "ok"})
+        return llm
+
+    with with_unmeasured_days(tmp_path / "fomo.duckdb") as c:
+        runs = measured_star_days(c)
+        r = run("Which repos gained the most stars from 2026-09-20 to 2026-10-10?", c, llm=planner(across), today=TODAY)
+        assert r.behavior == "answer" and 0 < max(row[2] for row in r.table.rows) < 21     # 21 days asked, fewer summed
+        note = star_coverage_note(c, across)
+        assert f"{runs[0][0]}..{runs[0][1]}" in note and f"{runs[1][0]}..{runs[1][1]}" in note and "not measured" in note
+        assert r.definition == f"{stated} {note}" and f"Definition used: {stated} {note}" in prompts[-1]
+        r = run("How many stars from 2026-09-26 to 2026-10-05?", c, llm=planner(unmeasured), today=TODAY)
+        assert r.table.rows == [[None]] and "- stars=None" in prompts[-1] and note in r.definition   # never a 0
+        r = run("Which repos have the most stars?", c, llm=planner("SELECT repo_name, stars_total FROM repos"), today=TODAY)
+        assert r.definition == stated                               # a query that does not read stars_new: no note
+        c.execute("DELETE FROM repo_snapshots")                     # no measured day at all
+        assert "not measured on any day" in star_coverage_note(c, across)
+    assert star_coverage_note(con, across) == ""                    # older exports fill 0: describe() has their note
+    with duckdb.connect() as empty:
+        assert star_coverage_note(empty, across) == ""              # no such view
 
 
 def test_star_history_start_without_star_snapshots():

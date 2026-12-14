@@ -1,0 +1,6 @@
+{"timestamp": "2026-12-10T09:00:00.123456789Z", "jsonPayload": {"event": "ask", "behavior": "answer", "llm_calls": 2, "keywords": ["agents"], "areas": ["llm-agents"], "repos": ["langchain-ai/langgraph"]}, "severity": "INFO"}
+{"event": "ask", "behavior": "refuse", "llm_calls": 1, "areas": ["world-models"], "timestamp": "2026-12-12T10:00:00Z"}
+{"event": "ask", "behavior": "partial", "llm_calls": 2}
+{"event": "startup"}
+not json
+

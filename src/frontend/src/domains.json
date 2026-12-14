@@ -1,0 +1,516 @@
+{
+ "as_of": "2026-12-13",
+ "data_version": "v3-20261213-d8896748",
+ "repos": 2433,
+ "docs": {
+  "data_version": "fa1124059b1db141",
+  "generated_at": "2026-10-28",
+  "n_docs": 80863
+ },
+ "domains": [
+  {
+   "id": "llm-agents",
+   "name": "AI agents and agent frameworks",
+   "description": "AI agents and agent frameworks - autonomous task execution, tool use, multi-agent systems",
+   "group": "AI and machine learning",
+   "repo_count": 57,
+   "example": "Which projects in AI agents and agent frameworks gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "multi-agent",
+   "name": "Multi-agent systems",
+   "description": "Multi-agent systems - frameworks for teams of agents, orchestration, agent-to-agent protocols",
+   "group": "AI and machine learning",
+   "repo_count": 37,
+   "example": "Which projects in Multi-agent systems gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "agent-harness",
+   "name": "Agent harnesses and runtimes",
+   "description": "Agent harnesses and runtimes - the loop around a model, tool execution, sandboxes, memory, evaluation harnesses",
+   "group": "AI and machine learning",
+   "repo_count": 41,
+   "example": "Which projects in Agent harnesses and runtimes gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "context-engineering",
+   "name": "Context and loop engineering",
+   "description": "Context and loop engineering - prompt/context management, agent loops, workflows, long-horizon planning",
+   "group": "AI and machine learning",
+   "repo_count": 35,
+   "example": "Which projects in Context and loop engineering gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "agent-skills-mcp",
+   "name": "Agent skills and tools",
+   "description": "Agent skills and tools - skill packs, MCP servers, tool libraries agents call",
+   "group": "AI and machine learning",
+   "repo_count": 29,
+   "example": "Which projects in Agent skills and tools gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "world-models",
+   "name": "World models",
+   "description": "World models - learned simulators, video prediction, latent dynamics for agents and robots",
+   "group": "AI and machine learning",
+   "repo_count": 40,
+   "example": "Which projects in World models gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "coding-assistants",
+   "name": "AI coding tools",
+   "description": "AI coding tools - code assistants, coding agents, code generation, IDE copilots",
+   "group": "AI and machine learning",
+   "repo_count": 57,
+   "example": "Which projects in AI coding tools gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "llm-inference",
+   "name": "Running and serving LLMs",
+   "description": "Running and serving LLMs - inference engines, local runtimes, quantization, model servers",
+   "group": "AI and machine learning",
+   "repo_count": 53,
+   "example": "Which projects in Running and serving LLMs gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "llm-training",
+   "name": "Training and fine-tuning LLMs",
+   "description": "Training and fine-tuning LLMs - fine-tuning frameworks, LoRA/PEFT, RLHF, distributed training",
+   "group": "AI and machine learning",
+   "repo_count": 42,
+   "example": "Which projects in Training and fine-tuning LLMs gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "rag-knowledge",
+   "name": "Retrieval-augmented generation and knowledge systems",
+   "description": "Retrieval-augmented generation and knowledge systems - RAG frameworks, document parsing, knowledge graphs",
+   "group": "AI and machine learning",
+   "repo_count": 42,
+   "example": "Which projects in Retrieval-augmented generation and knowledge systems gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "llm-app-frameworks",
+   "name": "Frameworks for building LLM applications",
+   "description": "Frameworks for building LLM applications - orchestration, prompt management, LLMOps",
+   "group": "AI and machine learning",
+   "repo_count": 43,
+   "example": "Which projects in Frameworks for building LLM applications gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "ai-evaluation-safety",
+   "name": "Evaluating and securing AI systems",
+   "description": "Evaluating and securing AI systems - benchmarks, LLM evaluation, guardrails, red teaming, AI safety",
+   "group": "AI and machine learning",
+   "repo_count": 47,
+   "example": "Which projects in Evaluating and securing AI systems gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "multimodal-vision",
+   "name": "Vision and multimodal models",
+   "description": "Vision and multimodal models - vision-language models, detection, segmentation, OCR",
+   "group": "AI and machine learning",
+   "repo_count": 43,
+   "example": "Which projects in Vision and multimodal models gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "generative-media",
+   "name": "Generating images and video",
+   "description": "Generating images and video - diffusion models, text-to-image, text-to-video, image editing",
+   "group": "AI and machine learning",
+   "repo_count": 44,
+   "example": "Which projects in Generating images and video gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "speech-audio",
+   "name": "Speech and audio AI",
+   "description": "Speech and audio AI - text-to-speech, speech recognition, voice cloning, music generation",
+   "group": "AI and machine learning",
+   "repo_count": 37,
+   "example": "Which projects in Speech and audio AI gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "rl-embodied",
+   "name": "Reinforcement learning and embodied AI",
+   "description": "Reinforcement learning and embodied AI - RL libraries, robot learning, simulators, imitation learning",
+   "group": "AI and machine learning",
+   "repo_count": 49,
+   "example": "Which projects in Reinforcement learning and embodied AI gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "robotics-ros",
+   "name": "Robotics software",
+   "description": "Robotics software - ROS, SLAM, motion planning, drones, humanoids",
+   "group": "AI and machine learning",
+   "repo_count": 47,
+   "example": "Which projects in Robotics software gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "autonomous-driving",
+   "name": "Autonomous driving",
+   "description": "Autonomous driving - perception, planning, simulation, end-to-end driving models",
+   "group": "AI and machine learning",
+   "repo_count": 40,
+   "example": "Which projects in Autonomous driving gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "time-series-forecasting",
+   "name": "Time series and forecasting",
+   "description": "Time series and forecasting - forecasting libraries, foundation models for time series, anomaly detection",
+   "group": "AI and machine learning",
+   "repo_count": 33,
+   "example": "Which projects in Time series and forecasting gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "recommender-systems",
+   "name": "Recommendation and ranking",
+   "description": "Recommendation and ranking - recommender frameworks, ranking models, personalization",
+   "group": "AI and machine learning",
+   "repo_count": 39,
+   "example": "Which projects in Recommendation and ranking gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "mlops",
+   "name": "ML operations",
+   "description": "ML operations - experiment tracking, model registries, pipelines, feature stores, model serving",
+   "group": "AI and machine learning",
+   "repo_count": 46,
+   "example": "Which projects in ML operations gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "edge-ai",
+   "name": "On-device and edge AI",
+   "description": "On-device and edge AI - mobile inference, tiny models, embedded ML",
+   "group": "AI and machine learning",
+   "repo_count": 49,
+   "example": "Which projects in On-device and edge AI gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "gpu-kernels",
+   "name": "GPU programming and AI infrastructure",
+   "description": "GPU programming and AI infrastructure - CUDA and Triton kernels, compilers, attention implementations",
+   "group": "AI and machine learning",
+   "repo_count": 52,
+   "example": "Which projects in GPU programming and AI infrastructure gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "data-engines",
+   "name": "Databases and analytical engines",
+   "description": "Databases and analytical engines - OLAP, dataframes, vector databases, lakehouse formats",
+   "group": "data and systems",
+   "repo_count": 39,
+   "example": "Which projects in Databases and analytical engines gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "databases-oltp",
+   "name": "Transactional and distributed databases",
+   "description": "Transactional and distributed databases - SQL and NoSQL engines, Postgres extensions, embedded databases",
+   "group": "data and systems",
+   "repo_count": 34,
+   "example": "Which projects in Transactional and distributed databases gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "streaming-data",
+   "name": "Streaming and real-time data",
+   "description": "Streaming and real-time data - stream processing, message queues, change data capture",
+   "group": "data and systems",
+   "repo_count": 52,
+   "example": "Which projects in Streaming and real-time data gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "data-pipelines",
+   "name": "Data pipelines and orchestration",
+   "description": "Data pipelines and orchestration - workflow orchestrators, ETL/ELT, transformation tools",
+   "group": "data and systems",
+   "repo_count": 50,
+   "example": "Which projects in Data pipelines and orchestration gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "search-engines",
+   "name": "Search and retrieval infrastructure",
+   "description": "Search and retrieval infrastructure - full-text and vector search engines, indexing",
+   "group": "data and systems",
+   "repo_count": 41,
+   "example": "Which projects in Search and retrieval infrastructure gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "dev-tooling",
+   "name": "Developer tooling",
+   "description": "Developer tooling - package managers, linters and formatters, build tools",
+   "group": "data and systems",
+   "repo_count": 34,
+   "example": "Which projects in Developer tooling gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "terminal-tools",
+   "name": "Terminal and shell tools",
+   "description": "Terminal and shell tools - TUI apps, shells, terminal emulators, command-line utilities",
+   "group": "data and systems",
+   "repo_count": 37,
+   "example": "Which projects in Terminal and shell tools gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "languages-compilers",
+   "name": "Programming languages and compilers",
+   "description": "Programming languages and compilers - new languages, compilers, interpreters, JITs, type checkers",
+   "group": "data and systems",
+   "repo_count": 41,
+   "example": "Which projects in Programming languages and compilers gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "web-backend",
+   "name": "Web backends and APIs",
+   "description": "Web backends and APIs - web frameworks, API frameworks, auth, serverless",
+   "group": "data and systems",
+   "repo_count": 49,
+   "example": "Which projects in Web backends and APIs gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "frontend-ui",
+   "name": "Frontend and UI",
+   "description": "Frontend and UI - frontend frameworks, component libraries, design systems, build tooling",
+   "group": "data and systems",
+   "repo_count": 44,
+   "example": "Which projects in Frontend and UI gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "mobile-desktop-apps",
+   "name": "Building mobile and desktop apps",
+   "description": "Building mobile and desktop apps - cross-platform frameworks, native toolkits",
+   "group": "data and systems",
+   "repo_count": 44,
+   "example": "Which projects in Building mobile and desktop apps gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "observability",
+   "name": "Observability",
+   "description": "Observability - monitoring, tracing, logging, profiling, OpenTelemetry",
+   "group": "data and systems",
+   "repo_count": 39,
+   "example": "Which projects in Observability gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "cloud-native-platform",
+   "name": "Cloud-native platforms",
+   "description": "Cloud-native platforms - Kubernetes operators, GitOps, platform engineering, service mesh",
+   "group": "data and systems",
+   "repo_count": 44,
+   "example": "Which projects in Cloud-native platforms gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "infra-devops",
+   "name": "Infrastructure and DevOps",
+   "description": "Infrastructure and DevOps - infrastructure as code, CI/CD, deployment, containers",
+   "group": "data and systems",
+   "repo_count": 48,
+   "example": "Which projects in Infrastructure and DevOps gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "security-fuzzing",
+   "name": "Software security tooling",
+   "description": "Software security tooling - fuzzing, eBPF runtime security, static analysis, vulnerability scanning",
+   "group": "data and systems",
+   "repo_count": 46,
+   "example": "Which projects in Software security tooling gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "appsec-supply-chain",
+   "name": "Application and supply-chain security",
+   "description": "Application and supply-chain security - SBOM, secrets detection, dependency scanning, SAST",
+   "group": "data and systems",
+   "repo_count": 47,
+   "example": "Which projects in Application and supply-chain security gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "privacy-crypto",
+   "name": "Privacy and cryptography tools",
+   "description": "Privacy and cryptography tools - encryption libraries, password managers, zero-knowledge proofs",
+   "group": "data and systems",
+   "repo_count": 52,
+   "example": "Which projects in Privacy and cryptography tools gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "networking",
+   "name": "Networking",
+   "description": "Networking - proxies, VPNs, tunnels, HTTP stacks, QUIC",
+   "group": "data and systems",
+   "repo_count": 37,
+   "example": "Which projects in Networking gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "wasm-runtimes",
+   "name": "WebAssembly",
+   "description": "WebAssembly - runtimes, toolchains, components, WASI",
+   "group": "data and systems",
+   "repo_count": 38,
+   "example": "Which projects in WebAssembly gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "local-first-sync",
+   "name": "Local-first and sync",
+   "description": "Local-first and sync - CRDTs, offline-first apps, sync engines",
+   "group": "data and systems",
+   "repo_count": 60,
+   "example": "Which projects in Local-first and sync gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "self-hosted",
+   "name": "Self-hosted applications",
+   "description": "Self-hosted applications - home labs, personal clouds, alternatives to SaaS",
+   "group": "data and systems",
+   "repo_count": 48,
+   "example": "Which projects in Self-hosted applications gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "automation-scraping",
+   "name": "Automation and scraping",
+   "description": "Automation and scraping - browser automation, web crawlers, workflow automation, low-code",
+   "group": "data and systems",
+   "repo_count": 41,
+   "example": "Which projects in Automation and scraping gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "game-dev",
+   "name": "Game development",
+   "description": "Game development - game engines, frameworks, modding tools",
+   "group": "data and systems",
+   "repo_count": 33,
+   "example": "Which projects in Game development gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "graphics-3d",
+   "name": "Graphics and 3D",
+   "description": "Graphics and 3D - rendering, Gaussian splatting, NeRF, 3D reconstruction, creative coding",
+   "group": "data and systems",
+   "repo_count": 53,
+   "example": "Which projects in Graphics and 3D gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "blockchain-web3",
+   "name": "Blockchain and web3",
+   "description": "Blockchain and web3 - L1/L2 clients, smart-contract tooling, zk rollups",
+   "group": "data and systems",
+   "repo_count": 37,
+   "example": "Which projects in Blockchain and web3 gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "embedded-iot",
+   "name": "Embedded systems and IoT",
+   "description": "Embedded systems and IoT - firmware, RTOS, microcontrollers, home automation",
+   "group": "data and systems",
+   "repo_count": 31,
+   "example": "Which projects in Embedded systems and IoT gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "quantum",
+   "name": "Quantum computing software",
+   "description": "Quantum computing software - SDKs, simulators, compilers, quantum machine learning",
+   "group": "computing for science",
+   "repo_count": 41,
+   "example": "Which projects in Quantum computing software gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "computational-biology",
+   "name": "Computational biology",
+   "description": "Computational biology - single-cell and genomics analysis, sequencing pipelines, bioinformatics tools",
+   "group": "computing for science",
+   "repo_count": 44,
+   "example": "Which projects in Computational biology gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "protein-drug-discovery",
+   "name": "Protein and drug discovery AI",
+   "description": "Protein and drug discovery AI - structure prediction, protein design, molecular generation, docking",
+   "group": "computing for science",
+   "repo_count": 42,
+   "example": "Which projects in Protein and drug discovery AI gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "materials-chemistry",
+   "name": "Computational chemistry and materials",
+   "description": "Computational chemistry and materials - molecular dynamics, DFT, materials informatics",
+   "group": "computing for science",
+   "repo_count": 43,
+   "example": "Which projects in Computational chemistry and materials gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "physics-simulation",
+   "name": "Physics simulation",
+   "description": "Physics simulation - CFD, finite elements, multiphysics, particle and plasma codes",
+   "group": "computing for science",
+   "repo_count": 41,
+   "example": "Which projects in Physics simulation gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "scientific-ml",
+   "name": "AI for science",
+   "description": "AI for science - physics-informed ML, neural operators, differentiable simulation, foundation models for science",
+   "group": "computing for science",
+   "repo_count": 40,
+   "example": "Which projects in AI for science gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "math-optimization",
+   "name": "Mathematics and optimization",
+   "description": "Mathematics and optimization - solvers, numerical methods, symbolic math, optimization frameworks",
+   "group": "computing for science",
+   "repo_count": 48,
+   "example": "Which projects in Mathematics and optimization gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "earth-climate",
+   "name": "Earth and climate computing",
+   "description": "Earth and climate computing - climate models and analysis, weather prediction, ocean and atmosphere",
+   "group": "computing for science",
+   "repo_count": 50,
+   "example": "Which projects in Earth and climate computing gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "geospatial",
+   "name": "Geospatial computing",
+   "description": "Geospatial computing - GIS, remote sensing, earth observation, maps",
+   "group": "computing for science",
+   "repo_count": 29,
+   "example": "Which projects in Geospatial computing gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "astronomy-space",
+   "name": "Astronomy and space",
+   "description": "Astronomy and space - astrophysics analysis, telescopes, orbital mechanics, satellites",
+   "group": "computing for science",
+   "repo_count": 57,
+   "example": "Which projects in Astronomy and space gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "neuroscience",
+   "name": "Neuroscience computing",
+   "description": "Neuroscience computing - neuroimaging, EEG/BCI, computational neuroscience, animal behaviour analysis",
+   "group": "computing for science",
+   "repo_count": 41,
+   "example": "Which projects in Neuroscience computing gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "medical-imaging-health",
+   "name": "Medical imaging and health AI",
+   "description": "Medical imaging and health AI - radiology models, clinical NLP, health records, digital pathology",
+   "group": "computing for science",
+   "repo_count": 40,
+   "example": "Which projects in Medical imaging and health AI gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "econ-finance",
+   "name": "Economics and finance computing",
+   "description": "Economics and finance computing - causal inference, econometrics, quantitative finance, trading research",
+   "group": "computing for science",
+   "repo_count": 35,
+   "example": "Which projects in Economics and finance computing gained the most stars in the past 30 days?"
+  },
+  {
+   "id": "social-text-science",
+   "name": "Computational social science and text analysis",
+   "description": "Computational social science and text analysis - NLP for social science, survey tools, network analysis",
+   "group": "computing for science",
+   "repo_count": 43,
+   "example": "Which projects in Computational social science and text analysis gained the most stars in the past 30 days?"
+  }
+ ]
+}

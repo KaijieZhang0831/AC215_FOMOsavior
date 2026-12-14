@@ -3,6 +3,7 @@ metric definitions. Raw tables (repo_events, repo_snapshots, ...) stay hidden.
 """
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 import duckdb
@@ -10,7 +11,8 @@ import duckdb
 VIEWS = {
     "repos": "Latest known state of each tracked repo. stars_total/archived are as of column as_of.",
     "repo_daily_metrics": "One row per repo per day with data. stars_new/forks_new = change since "
-                          "the previous snapshot day; pushes = PushEvents; prs_merged = merged PRs; "
+                          "the previous snapshot day; NULL (or, in older exports, 0) on a day without a "
+                          "measurement, see the notes below; pushes = PushEvents; prs_merged = merged PRs; "
                           "releases = published releases. Only covers days since collection started.",
     "hn_stories": "Hacker News stories linking to a repo. score = points at fetch time.",
     "packages": "PyPI package name -> repo_id.",
@@ -51,6 +53,58 @@ def star_history_start(con: duckdb.DuckDBPyConnection):
         return None
 
 
+def measured_star_days(con: duckdb.DuckDBPyConnection) -> list[tuple]:
+    """Runs (first, last) of days with a measured daily star change, oldest first; [] without repo_stars_daily.
+
+    Exports since 2026-12-14 keep stars_new NULL on every day without a measurement (a gap in the snapshots, or a
+    snapshot that is not one day after the previous one), so the measured days can be several separate runs."""
+    try:
+        days = [d for (d,) in con.execute(
+            "SELECT date FROM repo_stars_daily WHERE stars_new IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()]
+    except duckdb.Error:
+        return []
+    runs: list[tuple] = []
+    for d in days:
+        if runs and d == runs[-1][1] + timedelta(days=1):
+            runs[-1] = (runs[-1][0], d)
+        else:
+            runs.append((d, d))
+    return runs
+
+
+def unmeasured_days_are_null(con: duckdb.DuckDBPyConnection) -> bool:
+    """True when repo_daily_metrics keeps stars_new NULL on a day without a measurement (exports since
+    2026-12-14); older exports fill those days with 0 and never hold a NULL. False without the view."""
+    try:
+        return bool(con.execute("SELECT count(*) FILTER (WHERE stars_new IS NULL) > 0 FROM repo_daily_metrics").fetchone()[0])
+    except duckdb.Error:
+        return False
+
+
+def _spans(runs: list[tuple]) -> str:
+    return ", ".join(str(a) if a == b else f"{a}..{b}" for a, b in runs)
+
+
+_DAILY_STARS = re.compile(r"\bstars_new\b", re.IGNORECASE)
+
+
+def star_coverage_note(con: duckdb.DuckDBPyConnection, sql: str) -> str:
+    """For a query that reads the daily star change on a database with unmeasured (NULL) days: a sentence
+    naming the days that were measured. "" for any other query, and for older exports (describe() has their note).
+
+    describe() asks the planner not to sum across unmeasured days, but that is guidance: nothing checks the
+    window a query uses, and SUM skips NULLs, so a window with a gap returns the total of its measured days
+    only. workflow.run adds this sentence to the definition of every such result, whatever the planner wrote,
+    so the answer step and the reader (the definition is shown with the answer) are told what the number covers."""
+    if not sql or not _DAILY_STARS.search(sql) or not unmeasured_days_are_null(con):
+        return ""
+    runs = measured_star_days(con)
+    if not runs:
+        return "Daily star counts (stars_new) were not measured on any day in this database."
+    return (f"Daily star counts (stars_new) were measured only on {_spans(runs)}; every other day is not measured "
+            f"(NULL, not 0), so a total over a longer window counts the measured days only.")
+
+
 def describe(con: duckdb.DuckDBPyConnection) -> str:
     parts, present, missing = [], set(), []
     for name, doc in VIEWS.items():
@@ -73,6 +127,7 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
                            " FROM repo_daily_metrics").fetchone()
         missing += [f"repo_daily_metrics.{c}" for c, s in zip(METRIC_COLUMNS, seen) if not s]
     # a metric the data source does not collect (yet) would otherwise read as 0, NULL or "no rows"
+    missing = list(dict.fromkeys(missing))      # a column NULL on every row is found by both checks above
     if missing:
         parts.append("Not collected in this database (no rows, or NULL or 0 on every row): " + ", ".join(missing) +
                      ". Refuse questions that need them and say they are not collected; never report them as 0.")
@@ -80,9 +135,21 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
         parts.append("Daily star counts are not collected, but stars gained recently are: for stars gained in the past "
                      "30 days (or 'recently', 'this month', 'trending') use repo_trends.stars_30d and say it covers the 30 "
                      "days to its measured_at; for a shorter window (e.g. last week) say daily star counts are not available.")
-    # stars_new reads 0 (not NULL) on days before star snapshots began, so a sum over them looks like "no stars"
     start, star_start = data_window(con)[0], star_history_start(con)
-    if start and star_start and star_start > start + timedelta(days=STAR_GAP_DAYS) and \
+    runs = measured_star_days(con) if "repo_daily_metrics.stars_new" not in missing and unmeasured_days_are_null(con) else []
+    if runs:
+        # newer exports: NULL = not measured, and the measured days can have gaps between them
+        spans = _spans(runs)
+        both = "repo_daily_metrics.forks_new" not in missing
+        parts.append(f"repo_daily_metrics.stars_new{' and forks_new are' if both else ' is'} measured only on {spans}; "
+                     f"on every other day {'they are' if both else 'it is'} NULL: not measured, not zero (Known data "
+                     f"breaks below say why). Never COALESCE or IFNULL {'them' if both else 'it'} to 0, and never report "
+                     f"a NULL day as 0 or as 'no stars'. Sum stars_new over a window "
+                     f"only when every day of it is measured (count(stars_new) equals the number of days); otherwise "
+                     f"use repo_trends.stars_30d for recent growth (the 30 days to its measured_at), or answer "
+                     f"partially: give the measured days and say the others were not measured.")
+    # older exports: stars_new reads 0 (not NULL) before star snapshots began, so a sum over them looks like "no stars"
+    elif start and star_start and star_start > start + timedelta(days=STAR_GAP_DAYS) and \
             "repo_daily_metrics.stars_new" not in missing:
         parts.append(f"repo_daily_metrics.stars_new is only measured from {star_start} (daily star snapshots began "
                      f"then); on every earlier day it reads 0 because nothing was measured, not because nobody starred. "
