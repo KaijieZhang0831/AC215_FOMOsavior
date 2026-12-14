@@ -45,6 +45,8 @@ from urllib.parse import urlsplit
 from agent.content_filter import WITHHELD, blocked_repo, flagged
 from agent.demand_fields import keywords, singular
 
+from .domains import snapshot_version
+
 BEHAVIORS = ("answer", "partial", "clarify", "refuse", "error")
 KINDS = ("keywords", "repos", "areas")
 NONE = "(none recorded)"   # entries without areas: older logs, or questions outside every area
@@ -308,17 +310,24 @@ def leaders(db: Path | str, words: list[str], areas: list[str], top: int = LEADE
 
     A keyword matches a repo whose name, description or area contains it as a word (plural and "-", "_", "/"
     or a space between the parts allowed). Repos the content filter blocks are left out, and so are the
-    descriptions it flags. Returns {"as_of", "keywords": {word: rows}, "areas": {area: rows}}, each row
-    [repo, stars, stars gained in 30 days, description]."""
+    descriptions it flags. Returns {"as_of", "data_version", "keywords": {word: rows}, "areas": {area: rows}},
+    each row [repo, stars, stars gained in 30 days, description]: stars is the repo's latest total
+    (repos.stars_total), and the 30-day count is today's only (a hot or seed row), None for a repo that is
+    listed from an earlier day (a retained row keeps the count of the day it was last hot). data_version is
+    the release the snapshot says it is (export_meta), so the page and the Domains list can be told apart
+    from ones written from another snapshot."""
     import duckdb
 
     con = duckdb.connect(str(db), read_only=True)
     try:
-        base = ("WITH r AS (SELECT repo_name, max(stars) AS stars, max(stars_30d) AS s30, "
-                "any_value(description) AS d, string_agg(DISTINCT area, ' ') AS a FROM repo_trends "
-                "WHERE status IN ('hot', 'seed', 'retained') GROUP BY repo_name) "
+        base = ("WITH r AS (SELECT t.repo_name, coalesce(max(p.stars_total), max(t.stars)) AS stars, "   # today's total
+                "max(t.stars_30d) FILTER (WHERE t.status IN ('hot', 'seed')) AS s30, "   # retained rows keep a stale 30-day count
+                "any_value(t.description) AS d, string_agg(DISTINCT t.area, ' ') AS a FROM repo_trends t "
+                "LEFT JOIN repos p USING (repo_id) "
+                "WHERE t.status IN ('hot', 'seed', 'retained') GROUP BY t.repo_name) "
                 "SELECT repo_name, stars, s30, d FROM r WHERE {} ORDER BY stars DESC NULLS LAST, repo_name LIMIT ?")
         as_of = con.execute("SELECT max(measured_at) FROM repo_trends").fetchone()[0]
+        version = snapshot_version(con)
 
         def rows(where: str, arg: str) -> list[list]:
             out = []
@@ -339,7 +348,7 @@ def leaders(db: Path | str, words: list[str], areas: list[str], top: int = LEADE
                 found["areas"][a] = r
     finally:
         con.close()
-    return {"as_of": as_of.date().isoformat() if as_of else None, **found}
+    return {"as_of": as_of.date().isoformat() if as_of else None, "data_version": version, **found}
 
 
 def hot_lists(path: Path | str, top: int = LEADERS) -> dict:

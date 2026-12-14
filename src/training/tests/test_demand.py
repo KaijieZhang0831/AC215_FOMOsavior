@@ -196,6 +196,26 @@ def test_leaders_rank_matching_repos_by_stars(tmp_path):
     assert stars > 0 and s30 > 0 and desc.startswith("pdm-project/pdm")
 
 
+def test_leaders_never_show_a_stale_30_day_count_from_a_retained_row(tmp_path):
+    # a repo hot today can also have a "retained" row from months ago, whose stars_30d is from then
+    import duckdb
+    from agent.fakes import build_fake_db
+    db = build_fake_db(tmp_path / "fomo.duckdb", schema=SCHEMA)
+    with duckdb.connect(str(db)) as con:
+        rid, s30 = con.execute("SELECT repo_id, stars_30d FROM repo_trend WHERE status = 'hot' AND stars_30d > 0 "
+                               "ORDER BY repo_id LIMIT 1").fetchone()
+        con.execute("INSERT INTO repo_trend SELECT repo_id, 'stale-area', 'retained', NULL, stars, stars_30d * 100, burst, "
+                    "language, description, measured_at - INTERVAL 60 DAY FROM repo_trend WHERE repo_id = ? AND status = 'hot' "
+                    "LIMIT 1", [rid])
+        con.execute("INSERT INTO repo_meta VALUES (999, 'only/retained', 'stale-area', 'Rust', NULL, now())")
+        con.execute("INSERT INTO repo_trend VALUES (999, 'stale-area', 'retained', NULL, 5, 4000, false, 'Rust', 'x', "
+                    "TIMESTAMP '2026-08-01')")
+    rows = {r[0]: r for r in demand.leaders(db, [], ["stale-area"])["areas"]["stale-area"]}
+    hot_name = next(n for n, r in rows.items() if n != "only/retained")
+    assert rows[hot_name][2] == s30                                 # today's count, not the retained row's 100x
+    assert rows["only/retained"][2] is None                         # no current count: nothing shown
+
+
 def test_main_html_with_db(tmp_path, capsys):
     from agent.fakes import build_fake_db
     db = build_fake_db(tmp_path / "fomo.duckdb", schema=SCHEMA)
@@ -322,3 +342,14 @@ def test_embedded_json_cannot_end_the_script_and_reads_back():
 def test_sample_page_says_the_data_is_simulated(tmp_path):
     out = demand.page(demand.page_data([ask(day=1, keywords=["x"], sample=True)]))
     assert '"sample":true' in out and "simulated questions" in out
+
+
+def test_leaders_name_the_snapshots_data_release(tmp_path):
+    import duckdb
+    from agent.fakes import build_fake_db
+    db = build_fake_db(tmp_path / "fomo.duckdb", schema=SCHEMA)
+    assert demand.leaders(db, [], [])["data_version"] is None         # a synthetic snapshot names no release
+    with duckdb.connect(str(db)) as con:
+        con.execute("INSERT INTO export_meta VALUES (TIMESTAMP '2026-12-14', 'v3-x', '')")
+    assert demand.leaders(db, [], [])["data_version"] == "v3-x"
+    assert demand.page_data([ask(day=1, keywords=["poetry"])], db=db)["leaders"]["data_version"] == "v3-x"
