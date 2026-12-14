@@ -106,12 +106,14 @@ trends page's template repeats them. The logo's own colours (`public/logo/`, dra
   keywords or areas with neutral bars, what is rising) or a word cloud in neutral steps; beside it the word
   followed with its line over 30 days (each point a rolling total of the chosen window, every 6 hours) and its
   repos; the sample posts folded away; a plain "Demo data" note while the questions are simulated. Since
-  2026-12-14 (after the showcase) the panel has a **Projection** switch, off by default: the word's rolling total
-  carried 1, 3 or 7 days past the last question, dashed after a boundary, with an 80% band only where the backtest
-  supports one, the latest and the projected value, a rising/falling/stable label, the method, and the notice
-  "Illustrative forecast based on simulated question activity. Not a prediction of actual user demand." The numbers
-  are computed when the page is written (`training/forecast.py`, statistics only); the page draws them and asks no
-  server. Hovering the past still travels in time; the projection stays at the last question.
+  2026-12-14 (built after the showcase, in response to the professor's feedback) the panel has a **Projection**
+  switch, off by default: the word's rolling total carried 1, 3 or 7 days past the last question, dashed after a
+  boundary, with a nominal 80% band only where the backtest supports one, the latest and the projected value, a
+  rising/falling/stable label (the projected change from the latest observed total, not a detected trend), the
+  method, and the notice "Illustrative forecast based on simulated question activity. Not a prediction of actual
+  user demand." The numbers are computed when the page is written (`training/forecast.py`, statistics only, no
+  model); the page draws them and asks no server. Hovering the past still travels in time; the projection stays at
+  the last question.
 
 ### Generated files
 
@@ -138,6 +140,7 @@ npm run test:e2e                                # Playwright against a running a
 menu, four areas, the field on the first screen), desktop windows from 1366 to 1920 px at 100% zoom (content
 width, headline and field sizes, one row of chips, the data strip, the default areas at most 560 px), the first
 screens, a long question in the box, every area by keyboard and a search across categories without a request,
-the evidence section, the theme switch, the logo and icons, the waiting state, one request per question, one
-width for the answer, the areas and the trends page, the trends page's views, filters, picks and colours, and one
-data release on both pages. `src/test/visual.test.js` pins the theme tokens, the radii and the one shadow.
+the evidence section, the theme switch, the logo and icons, the waiting state (and, with reduced motion, nothing
+moving in it), one request per question, one width for the answer, the areas and the trends page, the trends page's
+views, filters, picks and colours, and one data release on both pages. `e2e/projection.spec.js` holds the trends
+page's projection. `src/test/visual.test.js` pins the theme tokens, the radii and the one shadow.

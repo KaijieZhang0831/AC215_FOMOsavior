@@ -118,9 +118,22 @@ with a search over all of them, and the question-trends page (a ranked view, the
 same look. It states which data it shows: repo metrics through 2026-12-13
 (data release `v3-20261213-d8896748`), and project documents from the reviewed snapshot of 2026-10-28, which was
 not refreshed with the metrics. The trends page is drawn from a simulated sample of questions and says so.
-After the showcase, following the professor's suggestion there, the trends page gained an optional projection of
-question counts (a switch, off by default; statistics computed offline, no model; labelled as an illustrative
-forecast on simulated questions): see [design](docs/design.md#projection-of-question-counts-prototype-added-after-the-showcase).
+
+**Projection of question counts (forecasting prototype, built after the showcase).** In response to the
+professor's feedback at the live showcase, the trends page gained an optional projection, added afterwards and not
+part of the demonstration: a switch, off by default, that carries a followed keyword's or area's rolling question
+count 1, 3 or 7 days ahead.
+- The question activity is simulated. The repository metrics on the page are real, but they are not inputs to the
+  projection.
+- The method is simple exponential smoothing, computed when the page is written: zero LLM calls.
+- In a rolling-origin backtest on the simulated activity, it reduced the mean absolute error of the next-7-days
+  total from 6.302 questions (naive forecast: repeat the last 24 hours) to 2.680.
+- The long-run mean of all observed days had a lower error at every horizon. SES was selected because the
+  projection must respond to recent change, a product decision made after that backtest.
+- A nominal 80% band appears only where the backtest's coverage supported it (keywords, not areas).
+- Real-world predictive accuracy remains unvalidated.
+
+Details: [design](docs/design.md#projection-of-question-counts-prototype-added-after-the-showcase).
 
 <table>
 <tr>
