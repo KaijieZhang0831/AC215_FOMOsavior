@@ -28,8 +28,8 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
 - What Milestone 4 added and where it is: [Milestone 4](#milestone-4-what-was-added-and-where-it-is)
 - The two addresses below are the Cloud Run deployment of Milestones 3 and 4. It runs the code of November 21,
   without the request limits added since, and it is **not** the Milestone 5 address: that one is the
-  Kubernetes deployment's, which runs since 2026-12-12 and is not announced yet
-  ([status](#milestone-5-kubernetes-cicd-and-one-command-deployment)).
+  Kubernetes deployment's, http://35.237.93.38 (plain HTTP, running since 2026-12-12), which the team's QR
+  code for the showcase leads to ([status](#milestone-5-kubernetes-cicd-and-one-command-deployment)).
 - Web app (Cloud Run, public): https://fomo-frontend-ob5msenqia-ue.a.run.app
 - API (Cloud Run, public): https://fomo-agent-api-ob5msenqia-ue.a.run.app, interactive docs at
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
@@ -66,9 +66,11 @@ infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md
 > `rag-api` have disruption budgets since ([what was seen](docs/deployment.md#10-what-was-tested-where)).
 > **It answers with the real Gemini base model** (`gemini-3.8-flash` on Vertex AI, the untuned model the
 > promotion gate kept), since the cluster was switched for the showcase. Until then it answered with the offline
-> fake LLM, and the GKE evidence files of 2026-12-12 are from that time. Its address is in the
-> [evidence](docs/ms5_evidence/) and is **not announced as the showcase address** until the team has decided
-> about the model. The indexed content was reviewed on 2026-12-12
+> fake LLM, and the GKE evidence files of 2026-12-12 are from that time. Its address is
+> http://35.237.93.38 (plain HTTP, no domain), and the QR code for the showcase
+> ([`fomosavior_qr.png`](slides_n_screenshots/fomosavior_qr.png)) leads to it. The address is the frontend
+> Service's load balancer's own and is not reserved: it stays while that Service exists and would change if
+> the Service were deleted and created again. The indexed content was reviewed on 2026-12-12
 > ([result](src/rag/README.md#review-of-the-indexed-content)). The cluster costs money while it
 > exists and is to be torn down after the showcase. Where a line says "local", read it as that and no more.
 
@@ -106,6 +108,29 @@ scripts/deploy_gke.sh deploy       # creates the cluster and deploys; asks first
 scripts/deploy_gke.sh destroy      # removes what deploy created, and nothing that existed before
 ```
 
+### The page for the showcase
+
+The web page was redesigned for the showcase (2026-12-14): the team's logo, a dark and a light theme, one
+column on a phone with the question box on the first screen, the 63 tracked areas in a panel that folds, and
+the question-trends page in the same look. It states which data it shows: repo metrics through 2026-12-13
+(data release `v3-20261213-d8896748`), and project documents from the reviewed snapshot of 2026-10-28, which was
+not refreshed with the metrics. The trends page is drawn from a simulated sample of questions and says so.
+
+<table>
+<tr>
+<td width="62%"><img src="docs/ms5_evidence/ui/home_desktop_dark.png" alt="The redesigned home page, dark theme, local preview with the fake LLM"></td>
+<td width="38%"><img src="docs/ms5_evidence/ui/home_mobile_dark.png" alt="The redesigned home page on a 390 px phone, local preview with the fake LLM"></td>
+</tr>
+<tr>
+<td align="center"><b>Local preview — Fake LLM.</b> Home page at 1440 px, dark theme</td>
+<td align="center"><b>Local preview — Fake LLM.</b> The same page on a 390 px phone</td>
+</tr>
+</table>
+
+These are screenshots of a local run (fake LLM, data release as above, keyword search over the reviewed
+documents), not of the cluster: [more of them and how they were made](docs/ms5_evidence/README.md#the-page-for-the-showcase-local-preview)
+· [how the page is built](src/frontend/README.md#design).
+
 ### Milestone 5 requirements, item by item
 
 Requirements as the [course page](https://harvard-iacs.github.io/2026-AC215/milestone5/) states them, read
@@ -126,8 +151,8 @@ team chose to add, after the Milestone 4 review asked why deploying took several
 | 10 | ML workflow: evaluation | Jacky | `evaluate` step; `agent evaluate` with the circuit breaker and the caps of December 11 | reports in [`benchmark/evaluation/`](benchmark/evaluation/) | TEAMMATE DEPENDENCY: historical runs; no new evaluation with a real model | as 9 |
 | 11 | Automated retraining and deployment, triggered by new data or code | Ivy | `python -m training.retrain check`: rebuilds the tuning files offline and compares their sha256 with the last run's ([`last_tuning.json`](benchmark/evaluation/last_tuning.json)); new data or a changed prompt makes retraining due and prints the plan ([how](benchmark/evaluation/promotion_gate.md#automated-retraining-and-the-deployment-decision-milestone-5)) | [`local_retrain.txt`](docs/ms5_evidence/local_retrain.txt): retraining is due since commit `0d1a0ff`; its tests | IMPLEMENTED AS OFFLINE CHANGE DETECTION; VERIFIED LOCALLY. NOT triggered by CI/CD: a person runs the check and decides; no workflow starts training or evaluation, by the team's rules | an authorised run of the plan, if the team decides to retrain |
 | 12 | Only models that meet the thresholds are deployed; metrics and thresholds documented | Ivy, Jacky | [`gate.py`](src/training/training/gate.py) (five criteria; behaviour pooled over runs), `python -m training.retrain decide` writes the decision and exits 0 only to promote; metrics and thresholds in [`promotion_gate.md`](benchmark/evaluation/promotion_gate.md) | [`local_retrain.txt`](docs/ms5_evidence/local_retrain.txt); its tests; the Milestone 3 result (the tuned model did not beat the base model, so the base model serves) | IMPLEMENTED AS A DECISION; VERIFIED LOCALLY. The gate writes promote or keep and the model setting to apply; it is NOT connected to automatic deployment. Criterion 2 is pooled over runs since Milestone 5. Decision unchanged: keep the base model, which GKE serves (`gemini-3.8-flash`) | a person applies a decision to the cluster's model setting (`LLM_ANSWER_MODEL`); no automatic step |
-| 13 | The app is hosted on GCP or AWS and reachable at a public URL | Zun, Ivy | the frontend Service's address on GKE | [`gke_verify.txt`](docs/ms5_evidence/gke_verify.txt) | IMPLEMENTED: reachable over HTTP since 2026-12-12; answered with the fake LLM until the switch for the showcase, now with the real base model `gemini-3.8-flash`. NOT ANNOUNCED | the decision about the model (Nick, team); a domain if HTTPS is wanted. The indexed content was reviewed on 2026-12-12 (Monica): 397 of 139,307 chunks are withheld by the content filter ([result](src/rag/README.md#review-of-the-indexed-content), [report](docs/ms5_evidence/index_audit.json)) |
-| 14 | QR code to the application | Ivy | follows 13 | none | TEAMMATE DEPENDENCY | the address is verified; the code waits for the announcement decision of 13 |
+| 13 | The app is hosted on GCP or AWS and reachable at a public URL | Zun, Ivy | the frontend Service's address on GKE | [`gke_verify.txt`](docs/ms5_evidence/gke_verify.txt) | IMPLEMENTED: http://35.237.93.38, reachable over HTTP since 2026-12-12; answered with the fake LLM until the switch for the showcase, now with the real base model `gemini-3.8-flash`. The showcase's QR code leads to it (item 14) | a domain if HTTPS is wanted; the address is the load balancer's own, not a reserved one. The indexed content was reviewed on 2026-12-12 (Monica): 397 of 139,307 chunks are withheld by the content filter ([result](src/rag/README.md#review-of-the-indexed-content), [report](docs/ms5_evidence/index_audit.json)) |
+| 14 | QR code to the application | Ivy | [`fomosavior_qr.png`](slides_n_screenshots/fomosavior_qr.png), [`.svg`](slides_n_screenshots/fomosavior_qr.svg) | decoded on 2026-12-14: both files hold `http://35.237.93.38` | IMPLEMENTED: the code leads to the address of item 13 | it has to be made again if that address changes (the Service created anew, or a domain) |
 | 15 | README: prerequisites, setup, deployment, usage, known issues | all | this file, [`docs/deployment.md`](docs/deployment.md), [`k8s/README.md`](k8s/README.md) | | PARTIALLY IMPLEMENTED: the infrastructure part is written, and the retrieval part ([`src/rag/README.md`](src/rag/README.md#milestone-5-retrieval-on-kubernetes-and-a-review-of-what-is-indexed)) | the other owners' parts; the address |
 | 16 | Six-minute video | team | | | TEAMMATE DEPENDENCY | |
 | 17 | Blog post, 600 to 800 words | team | | | TEAMMATE DEPENDENCY | |

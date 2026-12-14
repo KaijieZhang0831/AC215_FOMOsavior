@@ -66,7 +66,31 @@ To repeat them: `scripts/k8s_local.sh up`, then the command in each file's third
 | File | Command | What it shows |
 |---|---|---|
 | [`demand_sample.txt`](demand_sample.txt) | `python -m training.demand sample`, then `report --since 7d --db --hot --html` | the developers' report on a made-up 30-day log over the corpus's areas: counts for the last 7 days, refusals and partial answers, the terms rising against the 7 days before (world-models 0 -> 10), and the feedback: which areas and keywords got unhelpful answers, with the latest comments, possible data gaps |
-| [`../../src/frontend/public/trends.html`](../../src/frontend/public/trends.html) | the same command's `--html` | the page for users that the main page links to: keyword or area cloud over the past 24 hours, 3 or 7 days; a 30-day timeline to hover through; a word's trend and its most-starred repos on click; the most cited posts |
+| [`../../src/frontend/public/trends.html`](../../src/frontend/public/trends.html) | the same command's `--html` | the page for users ("Question trends") that the main page shows at its foot: keyword or area cloud over the past 24 hours, 3 or 7 days; a 30-day timeline to hover through; a word's trend and its most-starred repos on click; the most cited posts |
 
-No model and no cloud were called; the repo lists come from the refreshed data of 2026-12-13 (data version `23404f279c185388`: `fomo.duckdb` opened read-only, and the pipeline's `hot.json`); the log is made up (`"sample": true` on every entry), so these files show
+No model and no cloud were called; the repo lists come from data release `v3-20261213-d8896748` (structured data to 2026-12-13: its `fomo.duckdb` opened read-only, and the `hot.json` of the corpus run `23404f279c185388` it was built from); the log is made up (`"sample": true` on every entry), so these files show
 that the report works, not what real users ask ([design](../design.md#demand-feedback-loop-milestone-5-designed-partly-built)).
+
+## The page for the showcase (local preview)
+
+Screenshots of the redesigned page, taken on 2026-12-14 with headless Chromium from a local run: the agent with
+the **fake LLM** (`FOMO_LLM=fake`; its answers start with `[fake LLM]` and no real model was called), the metrics
+of data release `v3-20261213-d8896748`, and keyword search over the reviewed documents of 2026-10-28
+(`FOMO_RETRIEVER=corpus`). The vector index (`rag-api`) was not running, so retrieval in this run is weaker than
+the cluster's hybrid retrieval: the pictures show the page's layout, not answer quality, and they are not
+screenshots of the cluster.
+
+| File | What it shows |
+|---|---|
+| [`ui/home_desktop_dark.png`](ui/home_desktop_dark.png) | home page at 1440 px, dark theme: the header with the team's logo, the question box, the example questions, the line about the data |
+| [`ui/home_desktop_light.png`](ui/home_desktop_light.png) | the same in the light theme (the header keeps the logo's dark ground) |
+| [`ui/answer_desktop_dark.png`](ui/answer_desktop_dark.png) | an answer with its result table, and what it is based on beside it, the SQL opened |
+| [`ui/trends_desktop_dark.png`](ui/trends_desktop_dark.png) | the question-trends page with its "simulated questions" notice |
+| [`ui/home_mobile_dark.png`](ui/home_mobile_dark.png) | home page on a 390 px phone: logo, introduction and question box on the first screen |
+| [`ui/answer_mobile_dark.png`](ui/answer_mobile_dark.png) | an answer on the phone: one column, the table scrolling inside its frame |
+| [`ui/trends_mobile_light.png`](ui/trends_mobile_light.png) | the trends page on the phone, light theme |
+
+Checked in the same run at 320, 375, 390 and 430 px and at 1440 px, in 31 page states: no page is wider than
+its window (the main page, the trends page and the trends frame), no console error, no failed request. The
+browser tests in [`src/frontend/e2e/layout.spec.js`](../../src/frontend/e2e/layout.spec.js) repeat these checks
+in CI against the demo stack (fake LLM).

@@ -201,17 +201,28 @@ Built in Milestone 5 (all in `src/frontend`, tested with Vitest): a time-per-ste
 (from `trace.steps_ms`), the date the data reaches under each answer, a "Try again" button after an error, a
 seconds counter while a question runs (it counts time; it does not know which step is running), a "Was this
 answer helpful?" row with a comment box when the answer was not (`POST /feedback`), and at the foot of the page
-what other users ask about ([demand feedback loop](#demand-feedback-loop-milestone-5-designed-partly-built)).
+the question trends ([demand feedback loop](#demand-feedback-loop-milestone-5-designed-partly-built)).
+
+Redesigned for the showcase (2026-12-14, [`src/frontend/README.md`](../src/frontend/README.md#design)): the layout is
+now one centred column instead of the three of the mock-ups. From the top: a header on the logo's dark ground
+(the team's logo, "Trends", "New chat", a light / dark switch); the question box with example questions that
+only fill the box; the answer with its evidence beside it (below it on a phone); the tracked areas as a panel
+that folds (folded on a phone); the question trends; and a foot that says which data the page shows. The
+logo's eyes move only while a question is on its way: the page knows that it waits, not which step runs.
 
 Two parts that the mock-ups mark as built are simpler in the application than drawn:
 
 - The "Domains" list (Milestone 5) holds the corpus's 63 areas in the groups of `config/areas.yaml`, with a
   search box and each area's repo count. It is a file written offline (`python -m training.domains --db
   fomo.duckdb` writes `src/frontend/src/domains.json`), so the counts are those of the snapshot it was run on
-  (2026-12-13 now, data version `23404f279c185388`) and change only when it runs again. Clicking an area fills the question box with an example
+  (2026-12-13 now, data release `v3-20261213-d8896748`) and change only when it runs again. The file also names that release,
+  the number of repos in the areas and, with `--docs-manifest`, the day of the documents served next to the snapshot
+  (2026-10-28), and the page states all of it from the file. Clicking an area fills the question box with an example
   question; the area is not sent to the API.
-- The answer card has no line for the metric and the time window. The definition and the data window are shown in
-  the evidence panel.
+- The answer card has no line for the metric and the time window. The definition ("Measured as") and the metrics'
+  dates are shown in the evidence panel. For a total of daily star changes on a database with unmeasured days the
+  agent adds the measured days to the definition itself (`star_coverage_note` in `schema_context.py`), whatever the
+  planner wrote: the planner is asked not to sum across unmeasured days, but that is guidance and no check on its SQL.
 
 These and the other gaps in what is built are listed under [Known limitations](#known-limitations).
 
@@ -1240,14 +1251,16 @@ with one refusal in two questions also says little, so the report ranks only are
 | `POST /feedback` (helpful or not, a comment of at most 500 characters with addresses replaced and flagged text withheld; 20 a minute per client; no model call; records only with `FOMO_DEMAND_LOG=1`), its route in the cluster's nginx, and the row under each answer | built in this change; unit tests, an integration test from the API through the log to the report and the page (`test_demand_integration.py`), and browser tests against the demo stack (`e2e/app.spec.js`) |
 | feedback in the developers' report: each rating joined to the last question of its session, "not helpful" rates per area and keyword, the latest comments | built in this change, tested on made-up logs only |
 | report for developers: `python -m training.demand report LOG.jsonl [--since 7d]`, counts for the whole log or the last N days, refusals and partial answers, the terms rising against the period before, possible data gaps | built in this change, tested on made-up logs only |
-| page for users, "What our users care about?" (`--html`, with `--db` for the repo lists): a keyword or area cloud for the past 24 hours, 3 or 7 days, word size proportional to the number of questions; a 30-day timeline where hovering a point shows the cloud at that time and clicking a word shows its trend in the same window; the most-starred tracked repos for the chosen keyword (from the metrics snapshot, opened read-only) or, for an area, the pipeline's own hot list (`--hot hot.json`, ranked by stars gained in 30 days); the most cited posts and what is rising. It holds only the derived fields, no behavior or session. One static file, no network. The main page links to it (`src/frontend/public/trends.html`, served by the frontend's nginx at `/trends.html`) | built in this change; now holds made-up questions, and says so on the page |
+| page for users, "Question trends" (`--html`, with `--db` for the repo lists): a keyword or area cloud for the past 24 hours, 3 or 7 days, word size proportional to the number of questions; a 30-day timeline where hovering a point shows the cloud at that time and clicking a word shows its trend in the same window; the most-starred tracked repos for the chosen keyword (from the metrics snapshot, opened read-only) or, for an area, the pipeline's own hot list (`--hot hot.json`, ranked by stars gained in 30 days); the most cited posts and what is rising. It holds only the derived fields, no behavior or session. One static file, no network. The main page links to it (`src/frontend/public/trends.html`, served by the frontend's nginx at `/trends.html`) | built in this change; now holds made-up questions, and says so on the page |
 | retrain check that notices a changed question bank (`python -m training.retrain check`) | built in the ML-workflow pull request |
 | a log sink that exports the log to a bucket or BigQuery | planned; creates a cloud resource, so it needs authorisation |
 | a review step for each output | planned; done by hand for now |
 
-The loop has not run on real traffic. The cluster serves the fake model for now, so its log would describe test
-requests, not real demand; `python -m training.demand sample` writes a made-up log, marked `"sample": true`,
-whose post titles say they are samples, and the page then says under its title "Demo preview · simulated questions". The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
+The loop has not run on real traffic. The cluster answers with the real model since 2026-12-13, but demand logging
+is off there (no manifest sets `FOMO_DEMAND_LOG`), so nothing about visitors' questions is recorded and there is no
+real log to report on; `python -m training.demand sample` writes a made-up log, marked `"sample": true`,
+whose post titles say they are samples, and the page then says so in a notice under its title: "Demo preview ·
+simulated questions. The questions and cited posts on this page are generated samples, not real visitor activity." The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
 
 ### Known limitations
 

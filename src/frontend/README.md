@@ -38,7 +38,61 @@ cd src/frontend && npm install && npm run dev   # http://localhost:3000
 | File | Purpose |
 |---|---|
 | `src/App.jsx` | page layout, state, which card to show |
+| `src/theme.js`, `src/logo.js` | the light / dark theme; the logo read from `public/logo/` as shapes |
+| `src/domains.json`, `public/trends.html` | generated: the tracked areas with the data they were counted from; the question-trends page |
 | `src/api.js` | calls to the agent API |
-| `src/components/` | one component per block of the Milestone 1 wireframe |
+| `src/components/` | one component per block of the page (question box, answer card, evidence, areas, logo, ...) |
 | `src/styles.css` | theme (CSS variables) and layout |
 | `Dockerfile` | build with Node, serve the static files with nginx |
+
+## Design
+
+Dark tech with a cyan accent, taken from the logo. Three colours are the logo's own (`public/logo/`, drawn by
+Jacky): the ground `#080A10`, the ink `#F3F5FA` and the cyan `#27D9EE`. `src/styles.css` builds the rest around
+them as CSS variables, once for the dark theme and once for the light one.
+
+- **Theme.** `<html data-theme="dark|light">`: the system's setting until the visitor uses the switch in the
+  header. The choice is kept in `localStorage` (`fomo-theme`), applied by a small script in `index.html` before
+  the first paint, and shared with `trends.html` (the same key; in its frame it is told about a change).
+- **Logo.** `src/logo.js` reads `public/logo/fomosavior_logo_pill_eyes.svg` at build time and the page draws it
+  inline (`components/Logo.jsx`), so the two square eyes can move. Nothing of the drawing is restated in code and
+  only plain shapes are taken over. The logo is light on dark, so the header keeps the logo's ground in both
+  themes. `Mascot` is the logo's face: the two "O"s and the M between them. The eyes blink now and then and look
+  around only while a question is on its way (`loading` in `App.jsx`); `prefers-reduced-motion` switches both
+  off. There is no step-by-step progress on the page: it knows that it waits, not which step runs.
+- **Icons.** `public/favicon.svg` is the logo's first pill and eye on the logo's ground; `favicon.ico` and
+  `apple-touch-icon.png` are renderings of it. Draw them again when the logo changes.
+- **Layout.** One column, at most 1120 px wide: header / question box / the answer with its evidence beside it
+  (below it under 980 px) / the tracked areas, a panel that folds (folded on a phone) / question trends / which
+  data the page shows. Nothing may be wider than the window from 320 px up; a wide table or SQL scrolls inside
+  its own frame.
+- **Answers.** The answer text is laid out by `components/Markdown.jsx` (lists, bold, code, line breaks) as
+  React elements built from plain text, so markup or a link inside an answer stays text. Links are made only
+  for sources with a plain http(s) address (`links.js`) and for repo names in the result table (to github.com).
+- **Example questions** only fill the question box; the visitor sends them.
+- **Data on the page.** Areas, repo counts, dates and the data release come from `src/domains.json`; the trends
+  page is `public/trends.html`. Both are generated (below), and a test fails when they were written from
+  different snapshots. Metrics and documents can be of different days: the foot of the page says both.
+
+### Generated files
+
+```bash
+# from the repo root; fomo.duckdb, hot.json and docs.manifest.json are those of the data release that is served
+uv run --project src/training python -m training.domains --db fomo.duckdb --docs-manifest docs.manifest.json
+uv run --project src/training python -m training.demand sample sample.jsonl     # a made-up log, marked as one
+uv run --project src/training python -m training.demand report sample.jsonl --since 7d \
+    --db fomo.duckdb --hot hot.json --html src/frontend/public/trends.html
+```
+
+The look of `trends.html` is the template in `src/training/training/demand.py`: change it there and write the
+page again, never the generated file.
+
+## Tests
+
+```bash
+npm run lint && npm test && npm run build       # ESLint, Vitest (components, the page, the logo), a production build
+npm run test:e2e                                # Playwright against a running app with the fake LLM (see e2e/)
+```
+
+`e2e/app.spec.js` holds the user flows, `e2e/layout.spec.js` the layout: phone widths from 320 to 430 px, the
+theme switch, the logo and icons, the waiting state, one request per question, one data release on both pages.

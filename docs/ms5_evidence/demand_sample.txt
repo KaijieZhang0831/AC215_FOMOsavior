@@ -1,6 +1,8 @@
-# python -m training.demand sample, then report --since 7d --db --hot --html (branch ms5-demandloop, uncommitted, 2026-12-14)
+# python -m training.demand sample, then report --since 7d --db --hot --html (first run: branch ms5-demandloop, 2026-12-14;
+# run again the same day on the data release below: the same made-up log, and the same text as here)
 # Simulated questions and feedback, offline: FOMO_LLM=fake, no model and no cloud called. Every entry carries "sample": true.
-# --db / --hot: the refreshed data of 2026-12-13 (data version 23404f279c185388): fomo.duckdb opened read-only, and the pipeline's hot.json.
+# --db / --hot: data release v3-20261213-d8896748 (structured data to 2026-12-13): its fomo.duckdb opened read-only, and the hot.json
+# of the corpus run 23404f279c185388 it was built from.
 $ uv run --project src/training python -m training.demand report sample.jsonl --since 7d --db fomo.duckdb --hot hot.json --html src/frontend/public/trends.html
 122 questions (last 7 days, 2026-12-06 to 2026-12-13)
 behavior: answer 90 (74%), partial 9 (7%), clarify 11 (9%), refuse 12 (10%)
