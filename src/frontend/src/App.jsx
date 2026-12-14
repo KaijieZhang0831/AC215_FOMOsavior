@@ -174,7 +174,7 @@ export default function App() {
                   <div className="card progress" role="status">
                     <Mascot busy size="sm" />
                     <div>
-                      <div className="progress-text">Working on it… <span aria-hidden="true">{elapsed} s</span></div>
+                      <div className="progress-text">Working on it<span className="dots"><span>.</span><span>.</span><span>.</span></span> <span aria-hidden="true">{elapsed} s</span></div>
                       <div className="muted small">One request to the agent. This usually takes about 20 seconds.</div>
                     </div>
                   </div>

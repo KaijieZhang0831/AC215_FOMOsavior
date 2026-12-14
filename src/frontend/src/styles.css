@@ -223,6 +223,11 @@ td a:hover, td a:focus-visible { text-decoration: underline; }
 .error .btn { margin-top: 4px; }
 .progress { display: flex; align-items: center; gap: 14px; padding: 16px 20px; }
 .progress-text { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* "Working on it." -> ".." -> "...": the dots keep their space, so the seconds never move */
+.progress-text .dots span:nth-child(2) { animation: fomo-dot2 1.2s infinite; }
+.progress-text .dots span:nth-child(3) { animation: fomo-dot3 1.2s infinite; }
+@keyframes fomo-dot2 { 0%, 33.3% { opacity: 0; } 33.4%, 100% { opacity: 1; } }
+@keyframes fomo-dot3 { 0%, 66.6% { opacity: 0; } 66.7%, 100% { opacity: 1; } }
 
 .feedback { padding: 2px; font-size: 15px; }
 .feedback-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
@@ -394,6 +399,6 @@ details[open] > summary::before { content: "\2013"; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .logo-eye, .mascot, .mascot.is-busy { animation: none; }
+  .logo-eye, .mascot, .mascot.is-busy, .progress-text .dots span { animation: none; }
   *, *::before, *::after { transition: none !important; }
 }

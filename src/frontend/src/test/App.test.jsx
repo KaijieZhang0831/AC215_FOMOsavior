@@ -137,7 +137,7 @@ describe("App", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { answer = resolve; })));
     render(<App />);
     await ask("slow question");
-    expect(screen.getByRole("status")).toHaveTextContent(/Working on it… 0 s/);
+    expect(screen.getByRole("status")).toHaveTextContent(/Working on it\.\.\. 0 s/);
     answer({ ok: true, status: 200, json: () => Promise.resolve(ANSWER) });
     expect(await screen.findByText("Turso gained the most stars.")).toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
