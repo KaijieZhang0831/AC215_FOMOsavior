@@ -39,7 +39,23 @@ def test_areas_come_from_the_sql():
     assert d.areas("") == [] and d.areas("SELECT 1") == []
 
 
-def test_ask_log_holds_keywords_not_the_question(db_path, caplog):
+def test_demand_logging_is_off_by_default(db_path, caplog, monkeypatch):
+    monkeypatch.delenv("FOMO_DEMAND_LOG", raising=False)
+    client = TestClient(create_app(db_path=db_path, llm=get_llm("fake"), retriever=FakeRetriever()))
+    assert client.get("/health").json()["demand_log"] is False
+    with caplog.at_level(logging.INFO, logger="agent.api"):
+        client.post("/ask", json={"question": "Which robotics repos have the most stars?"})
+        r = client.post("/feedback", json={"session_id": "s", "helpful": False, "comment": "missing"})
+    assert r.status_code == 200 and r.json() == {"ok": True, "recorded": False}
+    (rec,) = [x for x in caplog.records if x.name == "agent.api"]          # the /ask line only, no feedback line
+    assert rec.fields["event"] == "ask" and not {"keywords", "repos", "areas", "posts"} & set(rec.fields)
+    for value in ("0", "", "no", "off"):
+        monkeypatch.setenv("FOMO_DEMAND_LOG", value)
+        assert not d.enabled()
+
+
+def test_ask_log_holds_keywords_not_the_question(db_path, caplog, monkeypatch):
+    monkeypatch.setenv("FOMO_DEMAND_LOG", "1")
     client = TestClient(create_app(db_path=db_path, llm=get_llm("fake"), retriever=FakeRetriever()))
     question = "Which robotics repos have the most stars?"
     with caplog.at_level(logging.INFO, logger="agent.api"):
@@ -86,11 +102,13 @@ def test_feedback_comment_is_cleaned_for_the_log():
                                                        "comment": "slow"}
 
 
-def test_feedback_endpoint_logs_and_limits(db_path, caplog):
+def test_feedback_endpoint_logs_and_limits(db_path, caplog, monkeypatch):
+    monkeypatch.setenv("FOMO_DEMAND_LOG", "true")
     client = TestClient(create_app(db_path=db_path, llm=get_llm("fake"), retriever=FakeRetriever()))
     with caplog.at_level(logging.INFO, logger="agent.api"):
         r = client.post("/feedback", json={"session_id": "abc_1", "helpful": False, "comment": "Missing repo a@b.co"})
-    assert r.status_code == 200 and r.json() == {"ok": True}
+    assert r.status_code == 200 and r.json() == {"ok": True, "recorded": True}
+    assert client.get("/health").json()["demand_log"] is True
     (rec,) = [x for x in caplog.records if x.name == "agent.api"]
     assert rec.fields == {"event": "feedback", "session_id": "abc_1", "helpful": False, "comment": "Missing repo [address]"}
     assert client.post("/feedback", json={"session_id": "bad id!", "helpful": True}).status_code == 422

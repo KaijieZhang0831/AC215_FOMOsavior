@@ -1,7 +1,7 @@
 """Offline demand report from /ask log lines: what users ask about, how that changes, where the data falls short.
 
     python -m training.demand report LOG.jsonl [--since 7d] [--min-count 5] [--json]
-                                    [--html OUT.html [--db fomo.duckdb]]
+                                    [--html OUT.html [--db fomo.duckdb] [--hot hot.json]]
     python -m training.demand sample OUT.jsonl [--days 30] [--seed 0] [--areas config/areas.yaml]
 
 LOG.jsonl holds one JSON object per line: the agent's own log line (`request_fields` in agent/api.py) or a
@@ -14,8 +14,9 @@ Keywords are made singular again here, so older logs count the same way.
           answers, the terms rising against the period before, possible data gaps. --html also writes the
           page for users, "See what other users care about": a keyword or area cloud for the past 24 hours,
           3 or 7 days, a 30-day timeline (hover a point to see the cloud at that time, click a word to see its
-          trend), the most-starred repos for the chosen word (from --db, a metrics snapshot opened read-only),
-          the most cited posts and what is rising
+          trend), the most-starred repos for the chosen keyword (from --db, a metrics snapshot opened
+          read-only) or the corpus's own hot list for the chosen area (from --hot, the pipeline's hot.json:
+          ranked by stars gained in 30 days), the most cited posts and what is rising
   sample  writes a made-up log over the corpus's real areas (config/areas.yaml), with feedback on about a
           third of the answers, to try the report on; every entry carries "sample": true
 
@@ -39,7 +40,9 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from agent.content_filter import blocked_repo, flagged
+from urllib.parse import urlsplit
+
+from agent.content_filter import WITHHELD, blocked_repo, flagged
 from agent.demand_fields import keywords, singular
 
 BEHAVIORS = ("answer", "partial", "clarify", "refuse", "error")
@@ -49,6 +52,8 @@ PAGE_DAYS = 30
 LEADERS = 10
 AREAS_YAML = Path(__file__).resolve().parents[3] / "config" / "areas.yaml"
 _FRACTION = re.compile(r"(\.\d{6})\d+")
+_REPO_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
+_AREA_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
 _SINCE = re.compile(r"^(\d+)d$")
 
 
@@ -82,9 +87,33 @@ def post_titles(value) -> list[str]:
     return list(dict.fromkeys(t for t in titles if isinstance(t, str) and t))
 
 
+def safe_url(value) -> str:
+    """The URL if it is a plain http(s) address, else "": no javascript:, data: or other schemes reach the page."""
+    if not isinstance(value, str) or not value or any(c in value for c in ' "<>\'\\`') or len(value) > 500:
+        return ""
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return ""
+    return value if parts.scheme in ("http", "https") and parts.netloc else ""
+
+
 def normalise(e: dict) -> dict:
-    """Singular keywords (logs from before the agent made them singular)."""
-    return {**e, "keywords": list(dict.fromkeys(singular(w.lower()) for w in names(e.get("keywords"))))}
+    """One entry made safe to count and show, whatever wrote it: singular keywords; no keyword, post title or
+    comment the content filter flags (a flagged comment becomes its notice); no repo it blocks; repos and areas
+    only in their usual form; post links only plain http(s). Applying it twice changes nothing."""
+    words = [w for w in dict.fromkeys(singular(w.lower()) for w in names(e.get("keywords"))) if not flagged(w)]
+    repos = [r for r in names(e.get("repos")) if _REPO_NAME.match(r) and not blocked_repo(r)]
+    areas = [a for a in names(e.get("areas")) if _AREA_ID.match(a)]
+    posts = []
+    for p in e.get("posts") or [] if isinstance(e.get("posts"), list) else []:
+        title = p.get("title") if isinstance(p, dict) else p
+        if isinstance(title, str) and title and not flagged(title):
+            posts.append({"title": title[:200], "url": safe_url(p.get("url")) if isinstance(p, dict) else ""})
+    out = {**e, "keywords": words, "repos": repos, "areas": areas, "posts": posts}
+    if isinstance(e.get("comment"), str) and flagged(e["comment"]):
+        out["comment"] = WITHHELD
+    return out
 
 
 def read_entries(path: Path | str, event: str = "ask") -> list[dict]:
@@ -130,6 +159,7 @@ def summarize(entries: list[dict], min_count: int = 5, top: int = 10) -> dict:
 
     gap_rate = (refused + partial) / asked. `gaps` keeps the areas with at least `min_count`
     questions, highest gap_rate first: a rate from two questions says little."""
+    entries = [normalise(e) for e in entries]
     total = len(entries)
     behaviors = Counter(e.get("behavior") if e.get("behavior") in BEHAVIORS else "other" for e in entries)
     calls = [e["llm_calls"] for e in entries
@@ -172,6 +202,7 @@ def trend(entries: list[dict], days: int = 7, now: datetime | None = None, min_c
 
     rising: count now >= min_count and more than before, largest increase first. A term going from 1 to 3
     is noise, which is what min_count is for. `new` marks a term not seen at all in the period before."""
+    entries = [normalise(e) for e in entries]
     now = now or latest(entries)
     if now is None:
         return {"days": days, "now": None, "current": 0, "previous": 0, "rising": {k: [] for k in KINDS}}
@@ -192,6 +223,7 @@ def feedback_summary(asks: list[dict], feedback: list[dict], min_count: int = 3,
 
     unhelpful_rate per area and keyword over the rated questions that carry it; only terms with at least
     `min_count` ratings are ranked. `comments`: the latest comments on unhelpful answers, for a person to read."""
+    asks, feedback = [normalise(a) for a in asks], [normalise(f) for f in feedback]
     sessions: dict[str, list[dict]] = {}
     for a in sorted((a for a in asks if a.get("session_id")), key=lambda a: a.get("_time") or datetime.min.replace(tzinfo=timezone.utc)):
         sessions.setdefault(a["session_id"], []).append(a)
@@ -291,7 +323,7 @@ def leaders(db: Path | str, words: list[str], areas: list[str], top: int = LEADE
         def rows(where: str, arg: str) -> list[list]:
             out = []
             for name, stars, s30, desc in con.execute(base.format(where), [arg, top * 2]).fetchall():
-                if blocked_repo(name):
+                if not _REPO_NAME.match(name or "") or blocked_repo(name):
                     continue
                 out.append([name, stars, s30, "" if not desc or flagged(desc) else desc[:100]])
             return out[:top]
@@ -310,10 +342,25 @@ def leaders(db: Path | str, words: list[str], areas: list[str], top: int = LEADE
     return {"as_of": as_of.date().isoformat() if as_of else None, **found}
 
 
-def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None = None) -> dict:
+def hot_lists(path: Path | str, top: int = LEADERS) -> dict:
+    """Area -> the pipeline's hot list (hot.json, written with the data version), as leader rows:
+    [repo, stars, stars gained in 30 days, description], in its rank order, the content filter applied."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    out = {}
+    for area, rows in (data.get("hot") or {}).items():
+        ranked = sorted(rows, key=lambda r: (r.get("rank") is None, r.get("rank") or 0))
+        out[area] = [[r["repo_name"], r.get("stars"), r.get("stars_30d"),
+                      "" if not r.get("description") or flagged(r["description"]) else r["description"][:100]]
+                     for r in ranked if _REPO_NAME.match(r.get("repo_name") or "") and not blocked_repo(r["repo_name"])][:top]
+    return {"data_version": data.get("data_version"), "generated_at": data.get("generated_at"), "areas": out}
+
+
+def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None = None,
+              hot: Path | str | None = None) -> dict:
     """What the page needs for a chart of the last `days` days, and nothing else: per question its time
     (seconds), keywords, areas and post numbers; with `db`, the most-starred repos per keyword and area.
     No behavior, no session, no question text."""
+    entries = [normalise(e) for e in entries]
     end = latest(entries)
     if end is None:
         return {"end": None, "days": days, "sample": False, "posts": [], "rows": [], "leaders": None}
@@ -330,20 +377,33 @@ def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None 
                 continue
             if title not in posts:
                 posts[title] = len(links)
-                links.append([title, (p.get("url") or "") if isinstance(p, dict) else ""])
+                links.append([title, safe_url(p.get("url")) if isinstance(p, dict) else ""])
             ids.append(posts[title])
         rows.append([int(e["_time"].timestamp()), names(e.get("keywords")), names(e.get("areas")),
                      list(dict.fromkeys(ids))])
     board = None
     if db:
         board = leaders(db, sorted({w for r in rows for w in r[1]}), sorted({a for r in rows for a in r[2]}))
+    if hot:
+        lists = hot_lists(hot)
+        board = {**(board or {"as_of": None, "keywords": {}}), "areas": lists["areas"], "areas_hot": True,
+                 "hot_version": lists["data_version"]}
     return {"end": int(end.timestamp()), "days": days, "sample": any(e.get("sample") for e in kept),
             "posts": links, "rows": rows, "leaders": board}
 
 
 def page(data: dict) -> str:
     """A self-contained HTML page (no network) with `page_data` embedded as JSON."""
-    return _PAGE.replace("__DATA__", json.dumps(data, separators=(",", ":")).replace("</", "<\\/"))
+    return _PAGE.replace("__DATA__", embed_json(data))
+
+
+def embed_json(data) -> str:
+    """JSON that is safe inside <script>: no "<", ">" or "&" (so no </script> or <!-- can end it early) and no
+    U+2028/U+2029 line separators; all of them as \\u escapes, which JSON.parse and JavaScript read back."""
+    text = json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+    for ch, esc in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
+        text = text.replace(ch, esc)
+    return text
 
 
 _PAGE = r"""<!doctype html>
@@ -359,7 +419,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-appl
 main{max-width:1120px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:16px}
 a{color:inherit}.back{font-size:.9rem;color:var(--muted);text-decoration:none}.back:hover{color:var(--fg)}
 h1{font-size:1.7rem;letter-spacing:-.01em;margin:6px 0 0}h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
-.sub{color:var(--muted);margin:4px 0 0}.note{color:var(--muted);font-size:.85rem;margin:2px 0 0;font-style:italic}
+.sub{color:var(--muted);margin:4px 0 0}.note{margin:10px 0 0;padding:8px 12px;border:1px solid var(--w4);border-radius:10px;color:var(--fg);background:var(--accent-soft);font-size:.9rem}.note b{color:var(--w4)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
 .bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;background:var(--bg)}
@@ -390,7 +450,7 @@ svg text{fill:var(--muted);font-size:11px}
 .embed .back{display:none}.embed main{padding-top:8px}.embed body{background:transparent}
 </style></head><body><main>
 <header><a class="back" href="/">&larr; Back to FOMOsavior</a><h1>See what other users care about</h1>
-<p class="sub">What people have been asking FOMOsavior about, and the projects behind it.</p><p class="note" id="sample" hidden></p></header>
+<p class="sub">What people have been asking FOMOsavior about, and the projects behind it.</p><p class="note" id="sample" role="note" hidden></p></header>
 <section class="card">
   <div class="bar">
     <span class="seg" id="kind"><button data-v="keywords" aria-pressed="true">Keywords</button><button data-v="areas" aria-pressed="false">Areas</button></span>
@@ -420,7 +480,8 @@ const $ = s => document.querySelector(s);
 const ROWS = D.rows, T = ROWS.map(r => r[0]), H = 3600;
 const PAL = ["--w1","--w2","--w3","--w4","--w5","--w6"];
 let kind = "keywords", win = 168, end = D.end, sel = null, raf = 0;
-if (D.sample){ const n = $("#sample"); n.hidden = false; n.textContent = "A preview built from sample questions; real ones will show here as people use FOMOsavior."; }
+if (D.sample){ const n = $("#sample"); n.hidden = false;
+  n.innerHTML = "<b>Simulated data.</b> The questions and feedback behind this page were generated for the demo; they are not real user activity. The repo lists are real."; }
 
 function lower(t){ let a=0,b=T.length; while(a<b){ const m=(a+b)>>1; if(T[m]<=t) a=m+1; else b=m; } return a; }
 function slice(e, hours){ return ROWS.slice(lower(e - hours*H), lower(e)); }
@@ -428,8 +489,10 @@ function count(rows, i){ const c=new Map(); rows.forEach(r => r[i].forEach(x => 
 function topN(c, n){ return [...c].sort((a,b) => b[1]-a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0,n); }
 function fmt(t, withHour){ const d=new Date(t*1000); return d.toLocaleDateString(undefined,{month:"short",day:"numeric"}) +
   (withHour ? " " + d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"}) : ""); }
-function esc(s){ return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function color(t){ let h=0; for (const ch of String(t)) h=(h*31+ch.charCodeAt(0))>>>0; return `var(${PAL[h%PAL.length]})`; }
+const isUrl = u => typeof u === "string" && /^https?:\/\/[^\s"'<>`]+$/i.test(u);
+const isRepo = n => typeof n === "string" && /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/.test(n);
 function k(n){ return n == null ? "" : n >= 1000 ? (n/1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n); }
 const label = {24:"past 24 hours", 72:"past 3 days", 168:"past 7 days"};
 function pick(t){ sel = sel === t ? null : t; draw(); }
@@ -518,15 +581,17 @@ svg.addEventListener("mouseleave", () => { end = D.end; draw(); });
 function drawLists(){
   const word = sel || (shown[0] && shown[0][0]);
   const L = D.leaders, rows = L && word ? (L[kind] || {})[word] : null;
-  $("#lead-title").textContent = word ? `Most-starred repos: ${word}` : "Most-starred repos";
-  $("#leaders").innerHTML = rows && rows.length ? rows.map(([name, stars, s30, desc]) =>
-      `<li><a href="https://github.com/${esc(name)}" target="_blank" rel="noopener">${esc(name)}</a><span class="stars">&#9733; ${k(stars)}</span>` +
+  const hotList = kind === "areas" && L && L.areas_hot;
+  $("#lead-title").textContent = word ? (hotList ? `Hottest in ${word}` : `Most-starred repos: ${word}`) : "Most-starred repos";
+  $("#leaders").innerHTML = rows && rows.length ? rows.filter(([name]) => isRepo(name)).map(([name, stars, s30, desc]) =>
+      `<li><a href="https://github.com/${encodeURI(name)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a><span class="stars">&#9733; ${k(stars)}</span>` +
       (s30 ? `<span class="n">+${k(s30)} in 30 days</span>` : "") + (desc ? `<span class="desc">${esc(desc)}</span>` : "") + `</li>`).join("")
     : `<li class="muted">${L ? "No tracked repo matches this word." : "Star counts are not included in this build."}</li>`;
-  $("#lead-foot").textContent = L && L.as_of ? `Click a word to change the list. Stars as of ${L.as_of}.` : "";
+  $("#lead-foot").textContent = hotList ? "The corpus's hot list: ranked by stars gained in the last 30 days." + (L.as_of ? ` Stars as of ${L.as_of}.` : "")
+    : L && L.as_of ? `Click a word to change the list. Stars as of ${L.as_of}.` : "";
   const ps = topN(count(slice(end, win), 3), 5);
   $("#posts").innerHTML = ps.length ? ps.map(([i, n]) => { const [title, url] = D.posts[i];
-    return `<li>${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(title)}</a>` : esc(title)}<span class="n">${n}&times;</span></li>`; }).join("")
+    return `<li>${isUrl(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>` : esc(title)}<span class="n">${n}&times;</span></li>`; }).join("")
     : `<li class="muted">No posts cited in this window.</li>`;
   const now = count(slice(end, win), IDX[kind]), before = count(slice(end - win*H, win), IDX[kind]);
   const up = [...now].map(([t, n]) => [t, n, before.get(t) || 0]).filter(([, n, b]) => n >= 3 && n > b)
@@ -640,6 +705,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--json", action="store_true", help="print the summary and trend as JSON")
     r.add_argument("--html", type=Path, help="also write the page for users here (last 30 days of the log)")
     r.add_argument("--db", type=Path, help="metrics snapshot (fomo.duckdb, opened read-only) for the repo lists")
+    r.add_argument("--hot", type=Path, help="the pipeline's hot.json: each area's hot list, used for the area lists")
     s = sub.add_parser("sample", help="write a made-up log to try the report on")
     s.add_argument("out", type=Path)
     s.add_argument("--days", type=int, default=30)
@@ -653,8 +719,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {len(rows)} made-up entries to {args.out}")
         return 0
 
-    if args.db and not args.db.exists():
-        p.error(f"--db: no such file {args.db}")
+    for flag, path in (("--db", args.db), ("--hot", args.hot)):
+        if path and not path.exists():
+            p.error(f"{flag}: no such file {path}")
     all_entries = read_entries(args.log)
     entries, window = all_entries, "whole log"
     if args.since:
@@ -676,7 +743,7 @@ def main(argv: list[str] | None = None) -> int:
     print(json.dumps({"summary": summary, "trend": trends, "feedback": notes}, indent=2) if args.json
           else report(summary, trends, window, notes))
     if args.html:
-        args.html.write_text(page(page_data(all_entries, db=args.db)), encoding="utf-8")
+        args.html.write_text(page(page_data(all_entries, db=args.db, hot=args.hot)), encoding="utf-8")
         print(f"\nwrote {args.html}")
     return 0
 

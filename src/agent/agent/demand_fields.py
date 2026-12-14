@@ -1,5 +1,7 @@
 """Demand signals for the /ask log line: a few keywords, the repos named, the areas the SQL filtered on.
 
+Off by default (enabled(): FOMO_DEMAND_LOG=1 turns it on). With it off nothing below is logged.
+
 The log never holds the question itself. These fields keep only words that say what a question is about,
 so `training.demand` can show what users ask about and how that changes over time:
 
@@ -19,9 +21,16 @@ Plain string rules: no model is called.
 """
 from __future__ import annotations
 
+import os
 import re
 
 from . import content_filter
+
+
+def enabled() -> bool:
+    """Demand logging is off unless FOMO_DEMAND_LOG is 1 (or true/yes/on): with it off, the /ask log line has none
+    of the fields below and POST /feedback records nothing. Turned on per deployment, by a team decision."""
+    return os.environ.get("FOMO_DEMAND_LOG", "").strip().lower() in ("1", "true", "yes", "on")
 
 MAX_KEYWORDS = 8
 

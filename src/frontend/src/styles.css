@@ -105,3 +105,9 @@ details { margin-top: 8px; }
 .domain-list > div { display: flex; flex-direction: column; gap: 6px; }
 .domain-group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 8px 0 0; }
 .domain-foot { margin: 4px 0 0; }
+
+/* evidence panel: cited documents first, then the data's dates, the SQL, and the details folded */
+.retrieval-note { margin: 6px 0 0; }
+.data-cover { margin: 12px 0; display: flex; gap: 10px; align-items: baseline; font-size: 14px; }
+.data-cover .label { margin: 0; }
+.evidence details { margin-top: 10px; }

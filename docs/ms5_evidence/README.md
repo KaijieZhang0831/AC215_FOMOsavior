@@ -64,8 +64,8 @@ To repeat them: `scripts/k8s_local.sh up`, then the command in each file's third
 
 | File | Command | What it shows |
 |---|---|---|
-| [`demand_sample.txt`](demand_sample.txt) | `python -m training.demand sample`, then `report --since 7d --db --html` | the developers' report on a made-up 30-day log over the corpus's areas: counts for the last 7 days, refusals and partial answers, the terms rising against the 7 days before (world-models 0 -> 10), and the feedback: which areas and keywords got unhelpful answers, with the latest comments, possible data gaps |
+| [`demand_sample.txt`](demand_sample.txt) | `python -m training.demand sample`, then `report --since 7d --db --hot --html` | the developers' report on a made-up 30-day log over the corpus's areas: counts for the last 7 days, refusals and partial answers, the terms rising against the 7 days before (world-models 0 -> 10), and the feedback: which areas and keywords got unhelpful answers, with the latest comments, possible data gaps |
 | [`../../src/frontend/public/trends.html`](../../src/frontend/public/trends.html) | the same command's `--html` | the page for users that the main page links to: keyword or area cloud over the past 24 hours, 3 or 7 days; a 30-day timeline to hover through; a word's trend and its most-starred repos on click; the most cited posts |
 
-No model and no cloud were called; the repo lists come from a local copy of the metrics snapshot (2026-10-28), opened read-only; the log is made up (`"sample": true` on every entry), so these files show
+No model and no cloud were called; the repo lists come from the refreshed data of 2026-12-13 (data version `23404f279c185388`: `fomo.duckdb` opened read-only, and the pipeline's `hot.json`); the log is made up (`"sample": true` on every entry), so these files show
 that the report works, not what real users ask ([design](../design.md#demand-feedback-loop-milestone-5-designed-partly-built)).

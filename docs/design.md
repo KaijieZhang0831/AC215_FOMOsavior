@@ -208,7 +208,7 @@ Two parts that the mock-ups mark as built are simpler in the application than dr
 - The "Domains" list (Milestone 5) holds the corpus's 63 areas in the groups of `config/areas.yaml`, with a
   search box and each area's repo count. It is a file written offline (`python -m training.domains --db
   fomo.duckdb` writes `src/frontend/src/domains.json`), so the counts are those of the snapshot it was run on
-  (2026-10-28 now) and change only when it runs again. Clicking an area fills the question box with an example
+  (2026-12-13 now, data version `23404f279c185388`) and change only when it runs again. Clicking an area fills the question box with an example
   question; the area is not sent to the API.
 - The answer card has no line for the metric and the time window. The definition and the data window are shown in
   the evidence panel.
@@ -1200,13 +1200,31 @@ GitHub, and `docs.jsonl` keeps a single writer, the corpus pipeline, with versio
 published. Both properties keep answers fast and reproducible and keep the evaluation fingerprint meaningful. So
 the log is read by an offline report, and changes reach the data only through the next corpus run.
 
-**Privacy.** The log does not hold the question. `request_fields` in [`api.py`](../src/agent/agent/api.py)
-records its length and the fields from [`demand_fields.py`](../src/agent/agent/demand_fields.py): up to eight
-keywords (lower-cased, singular, without stop words, numbers, e-mail or web addresses; a few two-word terms such
-as `world-model` kept together), the repos written as
-`owner/name`, the areas the generated SQL filtered on, and the titles of the Hacker News posts the answer cited
-(public data). When the content filter flags a question, no keyword or repo is kept at all. Keywords are still words a user typed, so they stay in Cloud Logging under its retention
-and are read only by the offline report. No model is called for any of it: plain string rules.
+**Privacy: off by default.** Demand logging is opt-in per deployment: unless `FOMO_DEMAND_LOG=1` is set on
+agent-api, the `/ask` log line is what it was before (the question's length, never its text) and `POST /feedback`
+answers `{"ok": true, "recorded": false}` and records nothing; the page then says that feedback is not recorded.
+`GET /health` reports the setting as `demand_log`. No manifest in `k8s/` sets it, so the cluster runs with it off
+until the team decides otherwise.
+
+With it on, `request_fields` in [`api.py`](../src/agent/agent/api.py) adds the fields of
+[`demand_fields.py`](../src/agent/agent/demand_fields.py), still without the question:
+
+- up to eight keywords (lower-cased, singular, without stop words, numbers, e-mail or web addresses; a few
+  two-word terms such as `world-model` kept together); none at all when the content filter flags the question;
+- repos written as `owner/name` (none the content filter blocks), the areas the generated SQL filtered on, and
+  the titles and links of the Hacker News posts the answer cited (public data);
+- for `POST /feedback`: the session id, helpful or not, and a comment of at most 500 characters with e-mail and
+  web addresses replaced by `[address]`; a comment the content filter flags is replaced by its notice.
+
+Keywords and comments are still words a user typed. They stay in Cloud Logging under the project's log
+retention (30 days in the default bucket) and are read only by the offline report; the comment box asks people
+to leave out personal details. Nothing is sent anywhere else, and no model is called: plain string rules.
+
+What reaches the report and the page is filtered again when it is read (`normalise` in `training/demand.py`),
+whatever wrote the log: no flagged keyword, post title or comment, no blocked repo, repos and areas only in
+their usual form, links only plain `http(s)` addresses. The page embeds its data as JSON with `<`, `>`, `&` and
+the line separators escaped, so no value can end the script, and builds a link only from an `http(s)` address
+or a repo name of the form `owner/name`. Feedback is never shown on the page, only in the developers' report.
 
 **A person reviews both outputs.** The report suggests areas to add or widen and questions that could become
 benchmark items, but it changes neither `config/areas.yaml` nor the question bank. A few users, or a burst of
@@ -1219,17 +1237,17 @@ with one refusal in two questions also says little, so the report ranks only are
 |---|---|
 | one JSON log line per `/ask` (`FOMO_LOG_FORMAT=json` in `k8s/base/agent-api.env`), read by Cloud Logging | built |
 | `keywords`, `repos`, `areas` and cited `posts` in that line (`demand_fields.py`) | built in this change, tested with the fake model |
-| `POST /feedback` (helpful or not, a comment of at most 500 characters with addresses replaced and flagged text withheld; 20 a minute per client; no model call), its route in the cluster's nginx, and the row under each answer | built in this change, tested with the fake model and Vitest; the nginx route by the same checks as the other routes |
+| `POST /feedback` (helpful or not, a comment of at most 500 characters with addresses replaced and flagged text withheld; 20 a minute per client; no model call; records only with `FOMO_DEMAND_LOG=1`), its route in the cluster's nginx, and the row under each answer | built in this change; unit tests, an integration test from the API through the log to the report and the page (`test_demand_integration.py`), and browser tests against the demo stack (`e2e/app.spec.js`) |
 | feedback in the developers' report: each rating joined to the last question of its session, "not helpful" rates per area and keyword, the latest comments | built in this change, tested on made-up logs only |
 | report for developers: `python -m training.demand report LOG.jsonl [--since 7d]`, counts for the whole log or the last N days, refusals and partial answers, the terms rising against the period before, possible data gaps | built in this change, tested on made-up logs only |
-| page for users, "See what other users care about" (`--html`, with `--db` for the repo lists): a keyword or area cloud for the past 24 hours, 3 or 7 days, word size proportional to the number of questions; a 30-day timeline where hovering a point shows the cloud at that time and clicking a word shows its trend in the same window; the most-starred tracked repos for the chosen word (from the metrics snapshot, opened read-only); the most cited posts and what is rising. It holds only the derived fields, no behavior or session. One static file, no network. The main page links to it (`src/frontend/public/trends.html`, served by the frontend's nginx at `/trends.html`) | built in this change; now holds made-up questions, and says so on the page |
+| page for users, "See what other users care about" (`--html`, with `--db` for the repo lists): a keyword or area cloud for the past 24 hours, 3 or 7 days, word size proportional to the number of questions; a 30-day timeline where hovering a point shows the cloud at that time and clicking a word shows its trend in the same window; the most-starred tracked repos for the chosen keyword (from the metrics snapshot, opened read-only) or, for an area, the pipeline's own hot list (`--hot hot.json`, ranked by stars gained in 30 days); the most cited posts and what is rising. It holds only the derived fields, no behavior or session. One static file, no network. The main page links to it (`src/frontend/public/trends.html`, served by the frontend's nginx at `/trends.html`) | built in this change; now holds made-up questions, and says so on the page |
 | retrain check that notices a changed question bank (`python -m training.retrain check`) | built in the ML-workflow pull request |
 | a log sink that exports the log to a bucket or BigQuery | planned; creates a cloud resource, so it needs authorisation |
 | a review step for each output | planned; done by hand for now |
 
 The loop has not run on real traffic. The cluster serves the fake model for now, so its log would describe test
 requests, not real demand; `python -m training.demand sample` writes a made-up log, marked `"sample": true`,
-whose post titles say they are samples, and the page then shows a one-line note that it is a preview from sample questions. The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
+whose post titles say they are samples, and the page then says at the top, in a framed note, that the data is simulated and not real user activity (the repo lists are real). The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
 
 ### Known limitations
 

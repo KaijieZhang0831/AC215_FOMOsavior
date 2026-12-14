@@ -21,7 +21,7 @@ test("asking a question shows the answer, the result table and how it was measur
   await expect(page.getByText("Answer", { exact: true })).toBeVisible();
   await expect(page.getByText(/\[fake LLM\] The query returned/)).toBeVisible();
   await expect(page.getByRole("table")).toBeVisible();
-  await expect(page.getByText("How this was measured")).toBeVisible();
+  await expect(page.getByText("What this answer is based on")).toBeVisible();
   await page.getByText("Show SQL").click();
   await expect(page.locator("pre.sql")).toContainText("SELECT");
 });
@@ -54,4 +54,40 @@ test("New chat clears the page", async ({ page }) => {
   await page.getByRole("button", { name: "New chat" }).click();
   await expect(page.getByText("Answer", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("textbox")).toHaveValue("");
+});
+
+test("an answer asks for feedback, and POST /feedback is accepted through the page's API address", async ({ page }) => {
+  await page.goto("/");
+  await ask(page, "Which Rust database projects gained the most stars in the past 30 days?");
+  await expect(page.getByText("Was this answer helpful?")).toBeVisible();
+  await page.getByRole("button", { name: "No", exact: true }).click();
+  await page.getByLabel(/What was missing or wrong/).fill("End-to-end test comment");
+  const sent = page.waitForResponse((r) => r.url().endsWith("/feedback") && r.request().method() === "POST");
+  await page.getByRole("button", { name: "Send" }).click();
+  expect((await sent).status()).toBe(200);
+  // recorded or not depends on FOMO_DEMAND_LOG (off by default); the page says which
+  await expect(page.getByText(/Thanks/)).toBeVisible();
+});
+
+test("the feedback endpoint refuses what the contract does not allow", async ({ request }) => {
+  const bad = await request.post(`${API_URL}/feedback`, { data: { session_id: "not an id!", helpful: true } });
+  expect(bad.status()).toBe(422);
+  const ok = await request.post(`${API_URL}/feedback`, { data: { session_id: "e2e_1", helpful: true } });
+  expect(ok.status()).toBe(200);
+  expect(await ok.json()).toMatchObject({ ok: true });
+});
+
+test("the trends page loads on its own and at the foot of the main page, marked as simulated", async ({ page }) => {
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/trends.html");
+  await expect(page.getByRole("heading", { name: "See what other users care about" })).toBeVisible();
+  await expect(page.getByRole("note")).toContainText("Simulated data");
+  await expect(page.locator("#cloud span").first()).toBeVisible();
+  await page.goto("/");
+  await page.getByRole("link", { name: /See what other users care about/ }).click();
+  const frame = page.frameLocator("#trends iframe");
+  await expect(frame.getByRole("heading", { name: "See what other users care about" })).toBeVisible();
+  await expect(frame.locator("#cloud span").first()).toBeVisible();
+  expect(errors).toEqual([]);
 });

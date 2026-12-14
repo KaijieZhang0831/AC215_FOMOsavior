@@ -83,6 +83,14 @@ describe("App", () => {
     expect(await screen.findByText(/Could not send the feedback/)).toBeInTheDocument();
   });
 
+  it("says so when the server does not record feedback (the default)", async () => {
+    vi.stubGlobal("fetch", vi.fn((url) => (url.endsWith("/ask") ? reply(ANSWER) : reply({ ok: true, recorded: false }))));
+    render(<App />);
+    await ask("q");
+    await userEvent.click(await screen.findByRole("button", { name: "Yes" }));
+    expect(await screen.findByText(/not recorded on this server/)).toBeInTheDocument();
+  });
+
   it("tries the same question again after a failure", async () => {
     const fetch = vi.fn()
       .mockImplementationOnce(() => Promise.reject(new Error("Failed to fetch")))

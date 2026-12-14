@@ -67,6 +67,23 @@ describe("EvidencePanel", () => {
     expect(screen.getByText("SELECT 1")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "uv README" })).toHaveAttribute("href", "https://github.com/astral-sh/uv");
   });
+
+  it("links only plain http(s) sources", () => {
+    render(<EvidencePanel result={{ sources: [
+      { id: "1", source: "hn_story", title: "Bad link", url: "javascript:alert(1)" },
+      { id: "2", source: "readme", title: "Good link", url: "https://github.com/a/b" }] }} />);
+    expect(screen.queryByRole("link", { name: "Bad link" })).not.toBeInTheDocument();
+    expect(screen.getByText("Bad link")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Good link" })).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("says when no document was cited, and how many were retrieved", () => {
+    render(<EvidencePanel result={{ sql: "SELECT 1", sources: [], data_window: { end: "2026-10-28" },
+      trace: { latency_ms: 10, model: "fake", retrieved_ids: ["a", "b", "c"], retrieval_error: null } }} />);
+    expect(screen.getByText(/comes from the metrics database only/)).toBeInTheDocument();
+    expect(screen.getByText(/3 documents retrieved, 0 cited/)).toBeInTheDocument();
+    expect(screen.getByText("up to 2026-10-28")).toBeInTheDocument();
+  });
 });
 
 describe("DomainsPanel", () => {

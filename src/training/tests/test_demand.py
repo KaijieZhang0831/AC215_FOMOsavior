@@ -254,3 +254,70 @@ def test_sample_has_feedback_and_report_shows_it(tmp_path, capsys):
 def test_page_has_an_embedded_mode():
     out = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
     assert 'has("embed")' in out and "fomo-trends-height" in out
+
+
+
+def test_hot_lists_follow_the_pipelines_rank_and_the_content_filter(tmp_path, capsys):
+    hot = tmp_path / "hot.json"
+    hot.write_text(json.dumps({"data_version": "v2", "generated_at": "2026-12-13", "hot": {"world-models": [
+        {"rank": 2, "repo_name": "b/two", "stars": 50, "stars_30d": 9, "description": "second"},
+        {"rank": 1, "repo_name": "a/one", "stars": 10, "stars_30d": 30, "description": "an nsfw thing"},
+        {"rank": None, "repo_name": "c/seed", "stars": 999, "stars_30d": 1, "description": None},
+        {"rank": 3, "repo_name": "x/nsfw-prompts", "stars": 5, "stars_30d": 5, "description": "d"}]}}))
+    lists = demand.hot_lists(hot)
+    assert lists["data_version"] == "v2"
+    assert lists["areas"]["world-models"] == [["a/one", 10, 30, ""], ["b/two", 50, 9, "second"], ["c/seed", 999, 1, ""]]
+    data = demand.page_data([ask(day=0, areas=["world-models"])], hot=hot)
+    assert data["leaders"]["areas_hot"] and data["leaders"]["keywords"] == {}
+    log = write_log(tmp_path, [{"event": "ask", "timestamp": "2026-12-01T00:00:00Z", "areas": ["world-models"]}])
+    assert demand.main(["report", str(log), "--html", str(tmp_path / "p.html"), "--hot", str(hot)]) == 0
+    assert "b/two" in (tmp_path / "p.html").read_text()
+    with pytest.raises(SystemExit):
+        demand.main(["report", str(log), "--html", str(tmp_path / "p.html"), "--hot", str(tmp_path / "none.json")])
+
+
+
+# ---------- what reaches the page is filtered and safe ----------
+
+def test_normalise_drops_filtered_terms_bad_names_and_unsafe_links():
+    e = demand.normalise({"keywords": ["nsfw", "Agents", "jailbreak"], "repos": ["ok/repo", "x/nsfw-gen", "not a repo"],
+                          "areas": ["world-models", "<b>x</b>"], "comment": "this is porn",
+                          "posts": [{"title": "Show HN: fine", "url": "javascript:alert(1)"},
+                                    {"title": "uncensored model", "url": "https://x.io"},
+                                    {"title": "Good", "url": "https://news.ycombinator.com/item?id=1"}, 7]})
+    assert e["keywords"] == ["agent"] and e["repos"] == ["ok/repo"] and e["areas"] == ["world-models"]
+    assert e["posts"] == [{"title": "Show HN: fine", "url": ""},
+                          {"title": "Good", "url": "https://news.ycombinator.com/item?id=1"}]
+    assert e["comment"] == demand.WITHHELD and demand.normalise(e) == e                 # twice changes nothing
+
+
+def test_filtered_content_never_reaches_the_report_or_the_page():
+    entries = [ask(day=1, keywords=["nsfw", "genie"], areas=["world-models"], posts=["NSFW post", "Fine post"],
+                   session_id="s")] * 5
+    s = demand.summarize(entries)
+    assert s["top_keywords"] == [("genie", 5)] and s["top_posts"] == [("Fine post", 5)]
+    notes = demand.feedback_summary(entries, [fb(False, "s", 2, "porn everywhere")])
+    assert notes["comments"][0]["comment"] == demand.WITHHELD
+    out = demand.page(demand.page_data(entries))
+    assert "nsfw" not in out.lower() and "genie" in out
+
+
+def test_safe_url_accepts_only_plain_http_addresses():
+    assert demand.safe_url("https://github.com/a/b") == "https://github.com/a/b"
+    for bad in ("javascript:alert(1)", "data:text/html,x", "//evil.io", "https://x.io/\"onmouseover=1", "ftp://x", None, 3):
+        assert demand.safe_url(bad) == ""
+
+
+def test_embedded_json_cannot_end_the_script_and_reads_back():
+    data = {"t": "</script><script>alert(1)</script> & <!-- \u2028 \u2029 ' \""}
+    text = demand.embed_json(data)
+    assert not set("<>&") & set(text) and "\u2028" not in text and "\u2029" not in text
+    assert json.loads(text) == data
+    page = demand.page({"end": None, "days": 30, "sample": False, "posts": [["</script>", "javascript:x"]],
+                        "rows": [], "leaders": None})
+    assert page.count("</script>") == 1                                                 # only the page's own
+
+
+def test_sample_page_says_the_data_is_simulated(tmp_path):
+    out = demand.page(demand.page_data([ask(day=1, keywords=["x"], sample=True)]))
+    assert '"sample":true' in out and "Simulated data." in out and "not real user activity" in out
