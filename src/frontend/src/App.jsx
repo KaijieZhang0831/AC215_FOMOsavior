@@ -7,13 +7,15 @@
 // The API is the agent's POST /ask (src/agent/agent/api.py). Every response has a
 // `behavior`: answer | partial | clarify | refuse | error (see src/agent/agent/contracts.py).
 //
-// Layout, top to bottom: header (logo, Trends, New chat, theme) / hero with the question box / the answer with
-// its evidence / the tracked areas (folded on a phone) / question trends / where the data comes from.
+// Layout, top to bottom: header (logo, Areas, Trends, theme, New chat) / the hero: headline, the question field
+// with the logo's face and the example chips, the data in three numbers / the answer with its evidence / the
+// tracked areas (folded on a phone) / question trends / where the data comes from.
 import { useEffect, useRef, useState } from "react";
 import { ask, forgetSession } from "./api.js";
 import { useTheme } from "./theme.js";
-import Logo, { Mascot } from "./components/Logo.jsx";
-import ThemeToggle from "./components/ThemeToggle.jsx";
+import { Mascot } from "./components/Logo.jsx";
+import SiteHeader from "./components/SiteHeader.jsx";
+import PixelField from "./components/PixelField.jsx";
 import DomainsPanel from "./components/DomainsPanel.jsx";
 import QuestionBox from "./components/QuestionBox.jsx";
 import ClarifyRow from "./components/ClarifyRow.jsx";
@@ -59,7 +61,7 @@ export default function App() {
   const [answers, setAnswers] = useState(0);             // counts responses, so each gets a fresh feedback row
   const [elapsed, setElapsed] = useState(0);             // seconds since the question was sent
   const [theme, toggleTheme] = useTheme();
-  const [narrow] = useState(isNarrow);
+  const [areasOpen, setAreasOpen] = useState(() => !isNarrow());   // the areas panel: open on a wide screen
   const sending = useRef(false);                         // true from the click until the response: one request at a time
   const askBox = useRef(null);
 
@@ -118,106 +120,96 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="site-header">
-        <div className="site-header-inner">
-          <a className="brand" href="/"><Logo busy={loading} /></a>
-          <span className="tagline">Know what&apos;s actually trending before you jump in</span>
-          <nav className="site-nav" aria-label="Site">
-            <a className="nav-link" href="#trends">Trends</a>
-            <button type="button" className="btn nav-btn" onClick={newChat} aria-label="New chat">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.4"
-                   strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
-              <span className="nav-btn-text">New chat</span>
-            </button>
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          </nav>
-        </div>
-      </header>
+      <SiteHeader busy={loading} theme={theme} onToggleTheme={toggleTheme} onNewChat={newChat}
+                  onAreas={() => setAreasOpen(true)} />
 
-      <main className="page">
-        <section className={`hero${started ? " is-compact" : ""}`}>
-          {!started && (
-            <div className="hero-intro">
-              <Mascot />
-              <h1>Find your next great <span className="hl">open-source</span> project.</h1>
+      <main className="main">
+        <section className={`hero${started ? " is-compact" : ""}`} aria-labelledby="hero-title">
+          {!started && <PixelField />}
+          <div className="hero-inner">
+            {/* the page's one H1; after the first question it stays for screen readers only */}
+            <h1 id="hero-title" className={started ? "sr-only" : undefined}>
+              <span className="h1-line">Escape the hype.</span>{" "}
+              <span className="h1-line">Find the <span className="hl">signal</span>.</span>
+            </h1>
+            {!started && (
               <p className="lede">
-                Explore open-source projects, compare technologies, and discover emerging trends with AI-powered insights.
+                Ask anything about open-source projects and trends. Answers are built from tracked GitHub metrics and
+                project docs, with evidence you can verify.
               </p>
+            )}
+            <div ref={askBox} className="ask-wrap">
+              <QuestionBox
+                value={question}
+                onChange={setQuestion}
+                onSubmit={() => submit()}
+                loading={loading}
+                placeholder={behavior === "clarify" ? "Type your answer to the question above..." : undefined}
+              />
             </div>
-          )}
-          <div ref={askBox} className="ask-wrap">
-            <QuestionBox
-              value={question}
-              onChange={setQuestion}
-              onSubmit={() => submit()}
-              loading={loading}
-              placeholder={behavior === "clarify" ? "Type your answer to the question above..." : undefined}
-            />
+            {!started && (
+              <>
+                {/* "repos" is every repo ranked in an area (repo_trends), counted once even when it is in two areas;
+                    the counts in "Browse areas" count it in each (training.domains). All three come from domains.json. */}
+                <dl className="stats">
+                  <div className="stat"><dt>tracked areas</dt><dd>{DOMAINS.domains.length}</dd></div>
+                  {repos != null && (
+                    <div className="stat"><dt>unique repos in these areas</dt><dd>{repos.toLocaleString("en-US")}</dd></div>
+                  )}
+                  {DOMAINS.as_of && (
+                    <div className="stat"><dt>repo metrics through</dt><dd>{longDate(DOMAINS.as_of)}</dd></div>
+                  )}
+                </dl>
+                <p className="muted small hero-note">
+                  Every answer shows its work. The SQL, metric definition, data window and sources behind each answer
+                  show up next to it.
+                </p>
+              </>
+            )}
           </div>
-          {!started && (
-            <>
-              {/* "repos" is every repo ranked in an area (repo_trends), counted once even when it is in two areas;
-                  the counts in "Browse areas" count it in each (training.domains) */}
-              <ul className="facts" aria-label="What the data covers">
-                <li className="fact"><b className="fact-value">{DOMAINS.domains.length}</b> <span className="fact-label">areas tracked</span></li>
-                {repos != null && (
-                  <li className="fact">
-                    <b className="fact-value">{repos.toLocaleString("en-US")}</b> <span className="fact-label">repos in these areas</span>
-                  </li>
-                )}
-                {DOMAINS.as_of && (
-                  <li className="fact fact-date">
-                    <span className="fact-label">repo metrics through</span> <b className="fact-value">{longDate(DOMAINS.as_of)}</b>
-                  </li>
-                )}
-              </ul>
-              <p className="muted small hero-note">
-                Every answer shows its work. The SQL, metric definition, data window and sources behind each answer
-                show up next to it.
-              </p>
-            </>
-          )}
         </section>
 
-        {started && (
-          <section className={`results${isAnswer ? " has-evidence" : ""}`}>
-            <div className="results-main">
-              {loading && (
-                <div className="card progress" role="status">
-                  <Mascot busy size="sm" />
-                  <div>
-                    <div className="progress-text">Working on it… <span aria-hidden="true">{elapsed} s</span></div>
-                    <div className="muted small">One request to the agent. This usually takes about 20 seconds.</div>
+        <div className="page">
+          {started && (
+            <section className={`results${isAnswer ? " has-evidence" : ""}`}>
+              <div className="results-main">
+                {loading && (
+                  <div className="card progress" role="status">
+                    <Mascot busy size="sm" />
+                    <div>
+                      <div className="progress-text">Working on it… <span aria-hidden="true">{elapsed} s</span></div>
+                      <div className="muted small">One request to the agent. This usually takes about 20 seconds.</div>
+                    </div>
                   </div>
-                </div>
+                )}
+                {error && (
+                  <div className="card error" role="alert">
+                    <p className="error-text">{error}</p>
+                    {asked && <div><button type="button" className="btn small" onClick={() => submit(asked)}>Try again</button></div>}
+                  </div>
+                )}
+
+                {/* Show a different card depending on behavior */}
+                {behavior === "clarify" && <ClarifyRow message={result.answer} />}
+                {isAnswer && <AnswerCard result={result} />}
+                {behavior === "refuse" && <RefusalCard result={result} />}
+                {behavior === "error" && <ErrorCard result={result} onRetry={asked ? () => submit(asked) : undefined} />}
+                {(isAnswer || behavior === "refuse") && !loading && <Feedback key={answers} sessionId={result.session_id} />}
+              </div>
+
+              {isAnswer && (
+                <aside className="results-side">
+                  <EvidencePanel key={answers} result={result} />
+                </aside>
               )}
-              {error && (
-                <div className="card error" role="alert">
-                  <p className="error-text">{error}</p>
-                  {asked && <div><button type="button" className="btn small" onClick={() => submit(asked)}>Try again</button></div>}
-                </div>
-              )}
+            </section>
+          )}
 
-              {/* Show a different card depending on behavior */}
-              {behavior === "clarify" && <ClarifyRow message={result.answer} />}
-              {isAnswer && <AnswerCard result={result} />}
-              {behavior === "refuse" && <RefusalCard result={result} />}
-              {behavior === "error" && <ErrorCard result={result} onRetry={asked ? () => submit(asked) : undefined} />}
-              {(isAnswer || behavior === "refuse") && !loading && <Feedback key={answers} sessionId={result.session_id} />}
-            </div>
+          <DomainsPanel domains={DOMAINS.domains} asOf={DOMAINS.as_of} selected={domain} onSelect={pickDomain}
+                        open={areasOpen} onOpenChange={setAreasOpen} />
 
-            {isAnswer && (
-              <aside className="results-side">
-                <EvidencePanel key={answers} result={result} />
-              </aside>
-            )}
-          </section>
-        )}
-
-        <DomainsPanel domains={DOMAINS.domains} asOf={DOMAINS.as_of} selected={domain} onSelect={pickDomain}
-                      defaultOpen={!narrow} />
-
-        <TrendsSection theme={theme} />
+          <TrendsSection theme={theme} />
+        </div>
       </main>
 
       <footer className="site-footer">

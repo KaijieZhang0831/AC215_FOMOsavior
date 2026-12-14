@@ -1,8 +1,8 @@
 // Layout, theme and data in a real browser, for the visitors who arrive by QR code on a phone: nothing wider than
 // the window at phone widths, the question box on the first screen, the areas folded, the theme switch, the logo,
 // the waiting state, one request per question, and one data release on both pages. On a desktop window at 100%
-// zoom: wide content, a large headline, a wide question box that keeps a long question whole, example cards two by
-// two, and one width for the answer, the areas and the trends page.
+// zoom: wide content, a large headline, a wide question field (with the logo's face) that keeps a long question
+// whole, one row of example chips, the data strip, and one width for the answer, the areas and the trends page.
 // Runs against the same stack as app.spec.js (the demo's fake model: no real model is called).
 import { expect, test } from "@playwright/test";
 
@@ -45,12 +45,22 @@ for (const width of PHONES) {
     const box = await page.getByRole("textbox").boundingBox();
     expect(box.y + box.height).toBeLessThan(HEIGHT);                     // no scrolling needed to ask
     await expect(page.getByRole("img", { name: "FOMOsavior" })).toBeInViewport();
-    for (const control of [page.getByRole("link", { name: "Trends" }), page.getByRole("button", { name: "New chat" }),
+    const menu = page.getByRole("button", { name: "Menu" });                // Areas and Trends live behind it on a phone
+    for (const control of [menu, page.getByRole("button", { name: "New chat" }),
                            page.getByRole("button", { name: /Switch to (light|dark) theme/ })]) {
       const edge = await control.boundingBox();
       expect(edge.x).toBeGreaterThanOrEqual(0);
       expect(edge.x + edge.width).toBeLessThanOrEqual(width);            // the header's controls are not cut off
     }
+    await menu.click();
+    for (const name of ["Areas", "Trends"]) {
+      const edge = await page.getByRole("link", { name }).boundingBox();
+      expect(edge.x).toBeGreaterThanOrEqual(0);
+      expect(edge.x + edge.width).toBeLessThanOrEqual(width);
+      expect(edge.height).toBeGreaterThanOrEqual(44);                    // finger-sized
+    }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("link", { name: "Trends" })).toHaveCount(0);
 
     const areas = page.getByRole("button", { name: /Browse areas/ });
     await expect(areas).toHaveAttribute("aria-expanded", "false");       // the 63 areas do not fill the phone
@@ -161,6 +171,9 @@ test("an example question fills the box and is sent only by the visitor", async 
   let asks = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/ask")) asks += 1; });
   await page.goto("/");
+  await page.getByRole("button", { name: "Compare vLLM and Ollama." }).click();       // the chip "vLLM vs Ollama"
+  await expect(page.getByRole("textbox")).toHaveValue("Compare vLLM and Ollama.");
+  await expect(page.getByRole("textbox")).toBeFocused();
   await page.getByRole("button", { name: "What is uv?" }).click();
   await expect(page.getByRole("textbox")).toHaveValue("What is uv?");
   await page.waitForTimeout(300);
@@ -180,7 +193,7 @@ test("the main page and the trends page state the same data release, and say the
 
 // desktop windows at 100% zoom (one CSS pixel per screen pixel), a scrollbar's width under 1440 included
 for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
-  test(`a ${width}px desktop window: wide content, a large headline and question box, example cards two by two`, async ({ page }) => {
+  test(`a ${width}px desktop window: wide content, a large headline, the field with its face, one row of chips, the data strip`, async ({ page }) => {
     const problems = watch(page);
     await page.setViewportSize({ width, height });
     await page.goto("/");
@@ -191,29 +204,51 @@ for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
     const m = await page.evaluate(() => {
       const px = (sel, prop) => parseFloat(getComputedStyle(document.querySelector(sel))[prop]);
       const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
-      const cards = [...document.querySelectorAll(".examples-grid .example")].map((b) => b.getBoundingClientRect());
+      const chips = [...document.querySelectorAll(".suggestions .chip")].map((b) => b.getBoundingClientRect());
       const list = document.querySelector(".domain-list");
       return {
-        h1: px(".hero h1", "fontSize"), logo: rect(".site-header .logo-svg").height, mascot: rect(".hero .mascot svg").height,
-        box: rect(".ask").width, boxFont: px(".ask-input", "fontSize"), fact: px(".fact-value", "fontSize"),
-        columns: new Set(cards.map((r) => Math.round(r.left))).size, rows: new Set(cards.map((r) => Math.round(r.top))).size,
-        icons: document.querySelectorAll(".examples-grid .example-icon svg").length,
-        listScrolls: list.scrollHeight > list.clientHeight + 1 || /auto|scroll/.test(getComputedStyle(list).overflowY),
+        h1: px(".hero h1", "fontSize"), logo: rect(".site-header .logo-svg").height,
+        face: rect(".ask-field .mascot svg"), field: rect(".ask-field"), box: rect(".ask-input"),
+        boxFont: px(".ask-input", "fontSize"), stat: px(".stat dd", "fontSize"), stats: document.querySelectorAll(".stats .stat").length,
+        hairline: getComputedStyle(document.querySelectorAll(".stats .stat")[1]).borderLeftWidth,
+        chips: chips.length, chipRows: new Set(chips.map((r) => Math.round(r.top))).size,
+        chipsBottom: rect(".suggestions").bottom, h1Top: rect(".hero h1").top,
+        tile: document.querySelector(".hero-inner > .mascot"), tagline: document.querySelector(".tagline"),
+        listScrolls: list ? list.scrollHeight > list.clientHeight + 1 || /auto|scroll/.test(getComputedStyle(list).overflowY) : false,
       };
     });
-    expect(m.h1).toBeGreaterThanOrEqual(48);
-    expect(m.h1).toBeLessThanOrEqual(56);
+    expect(m.h1).toBeGreaterThanOrEqual(60);                           // clamp(40px, 5.4vw, 68px) on a desktop
+    expect(m.h1).toBeLessThanOrEqual(68);
     expect(m.logo).toBeGreaterThanOrEqual(36);
-    expect(m.mascot).toBeGreaterThanOrEqual(48);
-    expect(m.box).toBeGreaterThanOrEqual(900);
+    expect(m.face.height).toBeGreaterThanOrEqual(16);                  // the face in the field, about 24 px tall
+    expect(m.face.height).toBeLessThanOrEqual(26);
+    expect(m.face.width).toBeLessThanOrEqual(64);
+    expect(m.face.left).toBeLessThan(m.box.left);                      // left of the text
+    expect(m.field.width).toBeGreaterThanOrEqual(900);
     expect(m.boxFont).toBeGreaterThanOrEqual(17);
-    expect(m.fact).toBeGreaterThanOrEqual(26);
-    expect([m.columns, m.rows, m.icons]).toEqual([2, 2, 4]);
+    expect([m.stats, m.hairline]).toEqual([3, "1px"]);                 // one strip, hairlines between
+    expect(m.stat).toBeGreaterThanOrEqual(24);
+    expect([m.chips, m.chipRows]).toEqual([4, 1]);                     // one row of chips
+    expect([m.tile, m.tagline]).toEqual([null, null]);                 // no tile above the headline, no tagline
+    if (height >= 900) expect(m.chipsBottom).toBeLessThanOrEqual(height);   // headline, field and chips on the first screen
     expect(m.listScrolls).toBe(false);                                 // open, the areas have no scrollbar of their own
     await expect(page.getByRole("searchbox", { name: "Search areas" })).toBeVisible();
     expect(problems).toEqual([]);
   });
 }
+
+test("the first screen: headline, question field and chips at 1440x900; the field at 390x844", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  for (const part of [page.getByRole("heading", { level: 1 }), page.getByRole("textbox"),
+                      page.getByRole("group", { name: "Example questions" })]) {
+    await expect(part).toBeInViewport({ ratio: 1 });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await expect(page.getByRole("textbox")).toBeInViewport({ ratio: 1 });
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
 
 for (const [width, height] of [[1440, 900], [390, HEIGHT]]) {
   test(`a ${width}px window: a long question wraps inside the box, nothing is cut off, Shift+Enter adds a line and sends nothing`, async ({ page }) => {
@@ -246,7 +281,7 @@ test("the answer, the areas and the trends page keep the main page's width and h
   await page.getByRole("textbox").fill(QUESTION);
   await page.getByRole("button", { name: "Ask" }).click();
   await expect(page.getByRole("table")).toBeVisible();
-  for (const part of [".hero .ask", ".results", ".domains"]) {
+  for (const part of [".hero .ask-field", ".results", ".domains"]) {
     expect(Math.round((await page.locator(part).boundingBox()).width), part).toBe(content);
   }
   await page.locator("#trends").scrollIntoViewIfNeeded();

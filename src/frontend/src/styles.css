@@ -6,6 +6,9 @@
   color-scheme: dark;
   --bg: #080a10;
   --bg-glow: rgba(39, 217, 238, 0.085);
+  --noise: #8b5cf6;                      /* the hero's pixels only */
+  --field-glow: rgba(39, 217, 238, 0.12); /* behind the question field, at most 12% */
+  --field-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
   --grid-line: rgba(148, 163, 184, 0.055);
   --surface: #0f141d;
   --surface-raise: #131a26;  /* the top of a raised surface: cards fade from it into --surface */
@@ -45,6 +48,8 @@
   color-scheme: light;
   --bg: #f2f5f9;
   --bg-glow: rgba(39, 217, 238, 0.16);
+  --field-glow: rgba(47, 95, 239, 0.08);
+  --field-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
   --grid-line: rgba(15, 23, 42, 0.05);
   --surface: #ffffff;
   --surface-raise: #ffffff;
@@ -76,26 +81,30 @@ button, input, textarea { font: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .app { min-height: 100vh; display: flex; flex-direction: column; }
-.page { flex: 1; width: 100%; max-width: calc(var(--page-w) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter) 64px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.page { flex: 1; width: 100%; max-width: calc(var(--page-w) + 2 * var(--gutter)); margin: 0 auto; padding: 24px var(--gutter) 64px; display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 13.5px; }
 .label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; }
 
-/* ---------- header: logo, Trends, New chat, theme ---------- */
+/* ---------- header: logo, Areas, Trends, theme, New chat (one height, one type size) ---------- */
 .site-header { background: var(--brand-bg); color: var(--brand-text); border-bottom: 1px solid var(--brand-border); }
 .site-header-inner { max-width: calc(var(--page-w) + 2 * var(--gutter)); margin: 0 auto; padding: 14px var(--gutter); display: flex; align-items: center; gap: 18px; min-width: 0; }
 .site-header :focus-visible { outline-color: #27d9ee; }
 .brand { position: relative; display: inline-flex; flex: none; border-radius: 6px; }
 .brand::after { content: ""; position: absolute; inset: -8px -6px; }   /* a finger-sized target around the logo */
 .logo-svg { display: block; height: 40px; width: auto; }
-.tagline { flex: 1; min-width: 0; color: var(--brand-muted); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .site-nav { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
-.nav-link { color: var(--brand-text); text-decoration: none; font-size: 15px; font-weight: 600; padding: 10px 16px; border-radius: 999px; }
-.nav-link:hover { background: rgba(255, 255, 255, 0.09); }
-.site-header .btn, .site-header .icon-btn { color: var(--brand-text); border-color: #2c3549; }
-.site-header .btn { min-height: 42px; padding: 9px 18px; font-size: 15px; }
-.site-header .icon-btn { width: 42px; height: 42px; }
-.site-header .btn:hover, .site-header .icon-btn:hover { background: rgba(39, 217, 238, 0.14); border-color: rgba(39, 217, 238, 0.5); }
+.nav-links { display: flex; align-items: center; gap: 4px; }
+.nav-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 10px; color: var(--brand-text); font-size: 15px; font-weight: 600; text-decoration: none; }
+.nav-link:hover { background: rgba(255, 255, 255, 0.08); }
+.nav-menu { position: relative; display: none; }
+.nav-menu-list { position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; display: flex; flex-direction: column; min-width: 168px; padding: 6px; border: 1px solid var(--brand-border); border-radius: 12px; background: var(--brand-bg); }
+.nav-menu-list .nav-link { min-height: 44px; }
+.site-header .btn, .site-header .icon-btn { height: 40px; min-height: 40px; border-color: #2c3549; border-radius: 10px; color: var(--brand-text); font-size: 15px; }
+.site-header .btn { padding: 0 16px; }
+.site-header .icon-btn { width: 40px; }
+.site-header .btn:hover, .site-header .icon-btn:hover { background: rgba(255, 255, 255, 0.08); border-color: #3a4560; }
 
 /* ---------- buttons ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 8px 16px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.2; cursor: pointer; transition: background 0.15s, border-color 0.15s, filter 0.15s; }
@@ -106,78 +115,75 @@ button, input, textarea { font: inherit; }
 .btn:disabled { opacity: 0.6; cursor: wait; }
 .icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text); cursor: pointer; transition: background 0.15s, border-color 0.15s; }
 
-/* ---------- hero: mascot, headline, the question box, examples, facts ---------- */
-.hero { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 44px 0 8px; text-align: center; }
-/* a faint haze and a fading grid behind the headline: depth without glow */
-.hero::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 520px; z-index: -1; pointer-events: none; background: radial-gradient(55% 65% at 50% 0%, var(--bg-glow), transparent 74%); }
-.hero::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 520px; z-index: -2; pointer-events: none;
-  background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 44px 44px; background-position: center top;
-  -webkit-mask-image: radial-gradient(58% 72% at 50% 0%, #000 25%, transparent 78%); mask-image: radial-gradient(58% 72% at 50% 0%, #000 25%, transparent 78%); }
-.hero.is-compact { padding-top: 24px; align-items: stretch; }
-.hero.is-compact::before { height: 170px; }
-.hero.is-compact::after { display: none; }
-.hero-intro { display: flex; flex-direction: column; align-items: center; gap: 16px; max-width: 980px; }
-.hero h1 { margin: 6px 0 0; font-size: clamp(2rem, 1.1rem + 2.9vw, 3.5rem); line-height: 1.06; letter-spacing: -0.03em; font-weight: 760; text-wrap: balance; }
+/* ---------- hero: headline, the question field, example chips, the data in three numbers ---------- */
+/* full width, so the pixel field can reach the window's edges; the content keeps the page's width */
+.main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.hero { position: relative; isolation: isolate; overflow: hidden; padding: 88px var(--gutter) 72px; border-bottom: 1px solid var(--border); }
+.hero-inner { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 24px; max-width: var(--page-w); margin: 0 auto; text-align: center; }
+.hero h1 { margin: 0; font-size: clamp(40px, 5.4vw, 68px); font-weight: 700; line-height: 1.05; letter-spacing: -0.035em; }
+.h1-line { display: block; }
 .hero .hl { color: var(--accent); }
-.lede { margin: 0; max-width: 690px; color: var(--text-2); font-size: clamp(1.0625rem, 0.95rem + 0.45vw, 1.25rem); line-height: 1.55; text-wrap: pretty; }
-.ask-wrap { width: 100%; max-width: var(--hero-w); }
-.hero.is-compact .ask-wrap { max-width: none; }
+.lede { max-width: 620px; margin: 0; color: var(--text-2); font-size: clamp(16px, 0.95rem + 0.3vw, 19px); line-height: 1.55; text-wrap: pretty; }
+.ask-wrap { position: relative; width: 100%; max-width: var(--hero-w); margin-top: 16px; }
+/* one soft glow behind the question field, nothing else glows */
+.ask-wrap::before { content: ""; position: absolute; left: 50%; top: 34px; z-index: -1; width: min(1100px, 160%); height: 360px; transform: translate(-50%, -50%); pointer-events: none; background: radial-gradient(closest-side, var(--field-glow), transparent); }
 .hero-note { margin: 0; max-width: 640px; font-size: 14px; }
+.hero.is-compact { padding: 24px var(--gutter) 20px; }
+.hero.is-compact .hero-inner { align-items: stretch; gap: 0; }
+.hero.is-compact .ask-wrap { max-width: none; margin-top: 0; }
+.hero.is-compact .ask-wrap::before { display: none; }
+
+/* the pixel field (PixelField.jsx): violet noise at both edges, a few accent pixels of signal; the middle 60% clear */
+.pixel-field { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+.pixel-side { position: absolute; top: 0; bottom: 0; width: 20%; overflow: hidden; }
+.pixel-left { left: 0; }
+.pixel-right { right: 0; }
+.pixel-side svg { position: absolute; top: 0; display: block; }
+.pixel-left svg { left: 0; }
+.pixel-right svg { right: 0; }
+.pixel-noise { fill: var(--noise); }
+.pixel-signal { fill: var(--accent); opacity: 0.75; }
+:root[data-theme="light"] .pixel-noise { opacity: 0.55; }
 
 /* the logo's face on the logo's own ground; its eyes are the two squares */
 .mascot { display: inline-grid; place-items: center; flex: none; background: #080a10; border: 1px solid rgba(39, 217, 238, 0.38); }
 .mascot svg { display: block; width: auto; }
-.mascot-lg { padding: 16px 24px; border-radius: 24px; box-shadow: 0 0 0 6px rgba(39, 217, 238, 0.06), var(--shadow); }
-.mascot-lg svg { height: 56px; }
 .mascot-sm { padding: 9px 12px; border-radius: 13px; }
 .mascot-sm svg { height: 22px; }
+.mascot-field { align-self: flex-start; margin-top: 9px; padding: 5px 7px; border: 0; border-radius: 8px; }
+.mascot-field svg { height: 19px; }
 .logo-eye { transform-box: fill-box; transform-origin: center; animation: fomo-blink 7s infinite; }
 .mascot .logo-eye { animation-duration: 5.5s; }
 .is-busy .logo-eye { animation: fomo-look 1.4s ease-in-out infinite; }   /* only while the page waits for an answer */
-.mascot.is-busy { animation: fomo-pulse 1.4s ease-in-out infinite; }
+.mascot-sm.is-busy { animation: fomo-pulse 1.4s ease-in-out infinite; }
 @keyframes fomo-blink { 0%, 93%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.12); } }
 @keyframes fomo-look { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(-52px); } }
 @keyframes fomo-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(39, 217, 238, 0.4); } 60% { box-shadow: 0 0 0 7px rgba(39, 217, 238, 0); } }
 
-/* the question box grows with the question (QuestionBox.jsx) and scrolls only past its maximum height */
-.ask-block { display: flex; flex-direction: column; gap: 20px; }
-.ask { padding: 10px; border: 1px solid var(--border); border-radius: 22px; background: linear-gradient(180deg, var(--surface-raise), var(--surface)); box-shadow: var(--highlight), var(--shadow); text-align: left; }
-.ask-row { display: flex; align-items: flex-end; gap: 10px; padding: 6px; border: 1px solid var(--border-strong); border-radius: 16px; background: var(--surface-2); transition: border-color 0.15s, box-shadow 0.15s; }
-.ask-row:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ask-input { display: block; flex: 1; min-width: 0; min-height: 52px; max-height: min(40vh, 264px); padding: 13px 14px; border: 0; outline: none; background: transparent; color: var(--text); font-size: 18px; line-height: 1.45; resize: none; overflow-y: auto; overflow-wrap: anywhere; }
+/* the question field: one surface; it grows with the question (QuestionBox.jsx) and scrolls only past its maximum */
+.ask-block { display: flex; flex-direction: column; gap: 10px; }
+.ask-field { display: flex; align-items: flex-start; gap: 10px; padding: 8px 8px 8px 10px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); box-shadow: var(--field-shadow); text-align: left; transition: border-color 0.15s, box-shadow 0.15s; }
+.ask-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--field-shadow); }
+.ask-input { display: block; flex: 1; min-width: 0; min-height: 48px; max-height: min(40vh, 264px); padding: 11px 4px; border: 0; outline: none; background: transparent; color: var(--text); font-size: 18px; line-height: 26px; resize: none; overflow-y: auto; overflow-wrap: anywhere; }
 .ask-input::placeholder { color: var(--muted); opacity: 1; }
-.ask-btn { flex: none; min-height: 52px; padding: 0 30px; border-radius: 12px; font-size: 16px; }
+.ask-btn { flex: none; align-self: flex-end; gap: 8px; min-height: 48px; padding: 0 20px; border-radius: 10px; font-size: 16px; }
+.ask-btn:disabled { width: auto; padding: 0 16px; }
+.ask-hint { align-self: flex-end; margin: 0 2px 0 0; color: var(--muted); font-size: 12px; }
 
-/* example questions: cards that fill the box, two by two */
-.examples { display: flex; flex-direction: column; gap: 12px; text-align: left; }
-.examples-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 0 4px; }
-.examples-label { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
-.ask-hint { margin: 0; color: var(--muted); font-size: 13px; }
-.examples-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.example { display: flex; align-items: flex-start; gap: 14px; padding: 15px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: linear-gradient(180deg, var(--surface-raise), var(--surface)); box-shadow: var(--highlight), var(--shadow-sm); color: var(--text); text-align: left; cursor: pointer; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
-.example:hover { border-color: var(--accent-line); box-shadow: var(--highlight), var(--shadow); }
-.example-icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.example:hover .example-icon { background: var(--accent-fill); color: var(--accent-ink); box-shadow: none; }
-.example-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.example-kind { color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-.example-q { color: var(--text); font-size: 16px; font-weight: 560; line-height: 1.4; overflow-wrap: anywhere; }
-/* after the first question the examples stay, smaller, in one row above the answer */
-.hero.is-compact .ask-block { gap: 12px; }
-.hero.is-compact .examples-head, .hero.is-compact .example-kind { display: none; }
-.hero.is-compact .examples-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-.hero.is-compact .example { align-items: center; gap: 10px; min-height: 0; padding: 10px 12px; box-shadow: none; }
-.hero.is-compact .example-icon { width: 32px; height: 32px; border-radius: 9px; }
-.hero.is-compact .example-icon svg { width: 18px; height: 18px; }
-.hero.is-compact .example-q { color: var(--text-2); font-size: 14px; font-weight: 500; }
+/* example questions: compact chips that only fill the field */
+.suggestions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.suggestions-label { margin-right: 4px; color: var(--muted); font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
+.chip { min-height: 36px; padding: 6px 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: transparent; color: var(--text-2); font-size: 14px; line-height: 1.3; cursor: pointer; transition: background 0.15s, color 0.15s; }
+.chip:hover { background: var(--surface-2); color: var(--text); }
+.hero.is-compact .ask-block { gap: 10px; }
+.hero.is-compact .suggestions { justify-content: flex-start; }
 
-/* what the data covers: three numbers read from domains.json */
-.facts { list-style: none; width: 100%; max-width: var(--hero-w); margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.fact { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 16px 20px 16px 22px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: linear-gradient(180deg, var(--surface-raise), var(--surface)); box-shadow: var(--highlight), var(--shadow-sm); text-align: left; }
-.fact::before { content: ""; position: absolute; left: 0; top: 18px; bottom: 18px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent-fill); }
-.fact-date { flex-direction: column-reverse; justify-content: flex-end; }   /* the date on top, as the numbers are */
-.fact-value { color: var(--text); font-size: clamp(1.625rem, 1.2rem + 1vw, 2.125rem); font-weight: 720; line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.fact-label { color: var(--muted); font-size: 14px; }
+/* what the data covers: three numbers read from domains.json, one strip, hairlines between */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; max-width: var(--hero-w); margin: 24px 0 0; }
+.stat { display: flex; flex-direction: column-reverse; align-items: center; gap: 4px; padding: 4px 16px; }
+.stat + .stat { border-left: 1px solid var(--border); }
+.stat dd { margin: 0; color: var(--text); font-family: var(--mono); font-size: clamp(24px, 1.1rem + 1vw, 32px); font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stat dt { color: var(--muted); font-size: 13px; }
 
 /* ---------- the answer and what it is based on ---------- */
 .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -297,41 +303,29 @@ details[open] > summary::before { content: "\2013"; }
 .site-footer code { color: var(--text-2); font-family: var(--mono); font-size: 0.95em; overflow-wrap: anywhere; }
 
 /* ---------- narrower screens: one column, nothing wider than the window ---------- */
-@media (max-width: 1100px) {
-  .hero.is-compact .examples-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 860px) {
-  .tagline { display: none; }
-}
 @media (max-width: 720px) {
   .site-header-inner { gap: 8px; padding: 10px 14px; }
   .site-nav { gap: 6px; }
   .logo-svg { height: 22px; }
-  .nav-link { padding: 9px 8px; font-size: 14px; }
-  .site-header .btn { min-height: 38px; padding: 8px 12px; font-size: 14px; }
-  .site-header .icon-btn { width: 38px; height: 38px; }
+  .site-header .btn { padding: 0 12px; font-size: 14px; }
+  .nav-link { padding: 0 10px; font-size: 14px; }
   .page { gap: 18px; padding: 0 14px 40px; }
-  .hero { gap: 16px; padding-top: 26px; }
-  .hero-intro { gap: 12px; }
-  .mascot-lg { padding: 12px 16px; border-radius: 18px; }
-  .mascot-lg svg { height: 34px; }
-  .ask-block { gap: 16px; }
-  .ask { padding: 8px; border-radius: 18px; }
-  .ask-row { gap: 8px; padding: 5px; border-radius: 14px; }
-  .ask-input { min-height: 46px; padding: 11px 10px; font-size: 16px; line-height: 1.5; }
-  .ask-btn { min-height: 46px; padding: 0 18px; font-size: 15px; }
-  .examples-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .example { align-items: center; gap: 12px; min-height: 0; padding: 11px 14px; }
-  .example-icon { width: 36px; height: 36px; border-radius: 10px; }
-  .example-kind { display: none; }
-  .example-q { font-size: 15px; font-weight: 500; }
-  .hero.is-compact .examples { display: none; }   /* after the first question the answer gets the room */
-  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .fact { padding: 12px 14px 12px 16px; }
-  .fact::before { top: 14px; bottom: 14px; }
-  .fact-date { grid-column: 1 / -1; }
-  .fact-value { font-size: 24px; }
-  .fact-label { font-size: 13px; }
+  .hero { padding: 40px 14px 48px; }
+  .hero-inner { gap: 16px; }
+  .ask-wrap { margin-top: 4px; }
+  .pixel-side { width: 7%; }      /* only the outer edges: the text runs nearly the full width */
+  .pixel-field { opacity: 0.6; }
+  .ask-field { gap: 8px; padding: 6px 6px 6px 8px; }
+  .mascot-field { margin-top: 9px; padding: 4px 6px; }
+  .mascot-field svg { height: 16px; }
+  .ask-input { min-height: 44px; padding: 10px 2px; font-size: 16px; line-height: 24px; }
+  .ask-btn { min-height: 44px; padding: 0 14px; font-size: 15px; }
+  .hero.is-compact { padding: 16px 14px; }
+  .hero.is-compact .suggestions { display: none; }   /* after the first question the answer gets the room */
+  .stats { grid-template-columns: minmax(0, 1fr); margin-top: 8px; }
+  .stat { flex-direction: row; justify-content: space-between; align-items: baseline; padding: 10px 2px; }
+  .stat + .stat { border-left: 0; border-top: 1px solid var(--border); }
+  .stat dd { font-size: 18px; }
   .card { padding: 16px; }
   .domains { padding: 16px; }
   .domains .panel-title { font-size: 17px; }
@@ -342,18 +336,24 @@ details[open] > summary::before { content: "\2013"; }
   .md { font-size: 16px; line-height: 1.65; }
   .site-footer { padding: 18px 14px 26px; }
 }
+/* phones: Areas and Trends behind a menu button (four 44 px targets and the logo do not fit at 320 px otherwise) */
+@media (max-width: 600px) {
+  .nav-links { display: none; }
+  .nav-menu { display: block; }
+  .ask-btn { width: 44px; padding: 0; }   /* the arrow alone; the button is still named "Ask" */
+  .ask-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 @media (max-width: 359px) {
   .logo-svg { height: 20px; }
-  .nav-btn { min-width: 38px; padding: 8px; }
+  .nav-btn { min-width: 40px; padding: 0 8px; }
   .nav-btn-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 /* fingers: every control at least 44px tall; no keyboard hint */
 @media (pointer: coarse) {
-  .btn, .icon-btn, .nav-link, .site-header .btn { min-height: 44px; }
+  .btn, .icon-btn, .nav-link, .site-header .btn, .site-header .icon-btn { height: auto; min-height: 44px; }
   .icon-btn, .site-header .icon-btn { width: 44px; height: 44px; }
-  .nav-link { display: inline-flex; align-items: center; }
   .btn.small { min-height: 40px; padding: 8px 14px; }
-  .example { min-height: 48px; }
+  .chip { min-height: 44px; }
   summary, .collapse-toggle { min-height: 40px; }
   .ask-hint { display: none; }
 }

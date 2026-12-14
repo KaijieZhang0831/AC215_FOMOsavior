@@ -19,21 +19,27 @@ const SearchIcon = () => (
   </svg>
 );
 
-export default function DomainsPanel({ domains, asOf, selected, onSelect, defaultOpen = true }) {
-  const [open, setOpen] = useState(defaultOpen);
+export default function DomainsPanel({ domains, asOf, selected, onSelect, defaultOpen = true, open: shown, onOpenChange }) {
+  const [own, setOwn] = useState(defaultOpen);
+  const open = shown ?? own;                         // App may hold the state (its Areas link opens the panel)
+  const setOpen = (next) => {
+    const value = typeof next === "function" ? next(open) : next;
+    if (shown === undefined) setOwn(value);
+    onOpenChange?.(value);
+  };
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  const shown = q
+  const matching = q
     ? domains.filter((d) => `${d.id} ${d.name} ${d.description || ""}`.toLowerCase().includes(q))
     : domains;
   const groups = [];
-  for (const d of shown) {
+  for (const d of matching) {
     const last = groups[groups.length - 1];
     if (last && last.name === (d.group || "")) last.items.push(d);
     else groups.push({ name: d.group || "", items: [d] });
   }
   return (
-    <nav className={`card domains${open ? " is-open" : ""}`} aria-label="Tracked areas">
+    <nav id="areas" className={`card domains${open ? " is-open" : ""}`} aria-label="Tracked areas">
       <h2 className="panel-title">
         <button type="button" className="collapse-toggle" aria-expanded={open} aria-controls="domains-body"
                 onClick={() => setOpen((o) => !o)}>
@@ -64,7 +70,7 @@ export default function DomainsPanel({ domains, asOf, selected, onSelect, defaul
                 </div>
               </div>
             ))}
-            {!shown.length && <p className="muted small">No area matches “{query}”.</p>}
+            {!matching.length && <p className="muted small">No area matches “{query}”.</p>}
           </div>
           {asOf && (
             <p className="muted small domain-foot">

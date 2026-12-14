@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App, { longDate } from "../App.jsx";
-import { EXAMPLES } from "../components/QuestionBox.jsx";
+import { CHIP_LABELS, EXAMPLES } from "../components/QuestionBox.jsx";
 import DOMAINS from "../domains.json";
 import { THEME_KEY } from "../theme.js";
 
@@ -247,6 +247,7 @@ describe("theme, logo and layout", () => {
     await ask("slow question");
     expect(logo).toHaveClass("is-busy");
     expect(screen.getByRole("status").querySelector(".mascot")).toHaveClass("is-busy");
+    expect(container.querySelector(".ask-field .mascot")).toHaveClass("is-busy");   // the face in the field too
     expect(screen.getByRole("status")).not.toHaveTextContent(/plan|retriev|SQL|step/i);   // waiting, not made-up progress
     answer({ ok: true, status: 200, json: () => Promise.resolve(ANSWER) });
     await screen.findByText("Turso gained the most stars.");
@@ -268,6 +269,42 @@ describe("theme, logo and layout", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("leads with the slogan, keeps one H1 after the first question, and draws the field's face", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => reply(ANSWER)));
+    const { container } = render(<App />);
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1).toHaveTextContent("Escape the hype. Find the signal.");
+    expect(h1.querySelector(".hl")).toHaveTextContent("signal");
+    expect(screen.getByText(/Answers are built from tracked GitHub metrics and project docs/)).toBeInTheDocument();
+    expect(container.querySelector(".hero .pixel-field")).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector(".hero-inner > .mascot")).toBeNull();          // no tile above the headline
+    const face = container.querySelector(".ask-field .mascot");
+    expect(face).toHaveAttribute("aria-hidden", "true");
+    expect(face.nextElementSibling).toBe(screen.getByRole("textbox"));           // on the left, inside the field
+    expect(container.querySelector(".tagline")).toBeNull();
+    await ask("q");
+    await screen.findByText("Turso gained the most stars.");
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+    expect(container.querySelector(".pixel-field")).toBeNull();
+  });
+
+  it("the header's Areas link opens the folded areas first, and on a phone the menu holds Areas and Trends", async () => {
+    media({ narrow: true });
+    render(<App />);
+    const toggle = screen.getByRole("button", { name: /Browse areas/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(screen.getByRole("link", { name: "Areas" }));
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Areas" })).toHaveAttribute("href", "#areas");
+    const menu = screen.getByRole("button", { name: "Menu" });
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(menu);
+    expect(menu).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getAllByRole("link", { name: "Trends" })).toHaveLength(2);     // the row's and the menu's
+    await userEvent.keyboard("{Escape}");
+    expect(menu).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("folds the areas on a phone and opens them on request", async () => {
     media({ narrow: true });
     render(<App />);
@@ -279,18 +316,21 @@ describe("theme, logo and layout", () => {
     expect(screen.getByRole("searchbox", { name: "Search areas" })).toBeInTheDocument();
   });
 
-  it("an example question fills the box and waits for the visitor to send it", async () => {
+  it("an example chip fills and focuses the field and waits for the visitor to send it", async () => {
     const fetch = vi.fn(() => reply(ANSWER));
     vi.stubGlobal("fetch", fetch);
     render(<App />);
-    for (const example of EXAMPLES) {
-      await userEvent.click(screen.getByRole("button", { name: example }));
+    for (const [i, example] of EXAMPLES.entries()) {
+      const chip = screen.getByRole("button", { name: example });           // named by the whole question
+      expect(chip).toHaveTextContent(CHIP_LABELS[i]);                       // showing its short label
+      await userEvent.click(chip);
       expect(screen.getByRole("textbox")).toHaveValue(example);
+      expect(screen.getByRole("textbox")).toHaveFocus();
     }
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("keeps the example cards after the first answer, and they still only fill the box", async () => {
+  it("keeps the example chips after the first answer, and they still only fill the field", async () => {
     const fetch = vi.fn(() => reply(ANSWER));
     vi.stubGlobal("fetch", fetch);
     render(<App />);
@@ -303,12 +343,13 @@ describe("theme, logo and layout", () => {
 
   it("states its data from domains.json: areas, repos, dates and the release, none typed into the page", () => {
     const { container } = render(<App />);
-    const facts = [...container.querySelectorAll(".facts .fact")].map((li) => li.textContent);
-    expect(facts).toEqual([
-      `${DOMAINS.domains.length} areas tracked`,
+    const stats = [...container.querySelectorAll(".stats .stat")]
+      .map((s) => [s.querySelector("dt").textContent, s.querySelector("dd").textContent]);
+    expect(stats).toEqual([
+      ["tracked areas", `${DOMAINS.domains.length}`],
       // each repo once, though some are in two areas: the areas' own counts add up to more
-      `${DOMAINS.repos.toLocaleString("en-US")} repos in these areas`,
-      `repo metrics through ${longDate(DOMAINS.as_of)}`,
+      ["unique repos in these areas", DOMAINS.repos.toLocaleString("en-US")],
+      ["repo metrics through", longDate(DOMAINS.as_of)],
     ]);
     const perArea = DOMAINS.domains.reduce((n, d) => n + (d.repo_count || 0), 0);
     expect(perArea).toBeGreaterThanOrEqual(DOMAINS.repos);

@@ -10,7 +10,8 @@ import AnswerCard from "../components/AnswerCard.jsx";
 import EvidencePanel, { StepTimes, copyText } from "../components/EvidencePanel.jsx";
 import Markdown, { blocks } from "../components/Markdown.jsx";
 import ErrorCard from "../components/ErrorCard.jsx";
-import QuestionBox, { EXAMPLES } from "../components/QuestionBox.jsx";
+import QuestionBox, { CHIP_LABELS, EXAMPLES } from "../components/QuestionBox.jsx";
+import PixelField, { PIXELS } from "../components/PixelField.jsx";
 import RefusalCard from "../components/RefusalCard.jsx";
 import ClarifyRow from "../components/ClarifyRow.jsx";
 import DomainsPanel from "../components/DomainsPanel.jsx";
@@ -39,21 +40,32 @@ describe("QuestionBox", () => {
     expect(onChange).toHaveBeenCalledWith("What is uv?");
   });
 
-  it("shows the examples as four cards, each with an icon and its kind, named by its question alone", async () => {
+  it("shows the examples as one row of chips: a short label, the whole question as its name, a click only fills", async () => {
     const onChange = vi.fn();
     const onSubmit = vi.fn();
-    const { container } = render(<QuestionBox value="" onChange={onChange} onSubmit={onSubmit} loading={false} />);
-    const cards = [...container.querySelectorAll(".examples-grid .example")];
-    expect(cards).toHaveLength(EXAMPLES.length);
-    expect(screen.getByRole("group", { name: "Try an example" })).toBeInTheDocument();
-    for (const [i, card] of cards.entries()) {
-      expect(card.querySelector(".example-icon svg")).not.toBeNull();
-      expect(card.querySelector(".example-kind").textContent).not.toBe("");
-      expect(screen.getByRole("button", { name: EXAMPLES[i] })).toBe(card);     // the kind is not part of its name
-      await userEvent.click(card);
+    render(<QuestionBox value="" onChange={onChange} onSubmit={onSubmit} loading={false} />);
+    const group = screen.getByRole("group", { name: "Example questions" });
+    const chips = [...group.querySelectorAll("button.chip")];
+    expect(chips.map((c) => c.textContent)).toEqual(["What is uv?", "vLLM vs Ollama", "Rising AI agents", "Rising Python repos"]);
+    expect(CHIP_LABELS).toHaveLength(EXAMPLES.length);
+    for (const [i, chip] of chips.entries()) {
+      expect(screen.getByRole("button", { name: EXAMPLES[i] })).toBe(chip);
+      await userEvent.click(chip);
       expect(onChange).toHaveBeenLastCalledWith(EXAMPLES[i]);
+      expect(screen.getByRole("textbox")).toHaveFocus();
     }
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("puts the logo's face inside the field, decorative, and moves its eyes only while waiting", () => {
+    const { container, rerender } = render(<QuestionBox value="" onChange={() => {}} onSubmit={() => {}} loading={false} />);
+    const face = container.querySelector(".ask-field > .mascot");
+    expect(face).toHaveAttribute("aria-hidden", "true");
+    expect(face).not.toHaveClass("is-busy");
+    expect(face.querySelectorAll(".logo-eye")).toHaveLength(2);
+    rerender(<QuestionBox value="q" onChange={() => {}} onSubmit={() => {}} loading={true} />);
+    expect(face).toHaveClass("is-busy");
+    expect(screen.getByRole("button", { name: "Thinking..." })).toBeDisabled();
   });
 
   it("keeps a long question whole: the box is a text area that grows with it", () => {
@@ -88,7 +100,25 @@ describe("QuestionBox", () => {
     await userEvent.type(box, "{Enter}");
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(box).toHaveValue("first line\nsecond line");              // Enter sent it, it did not add a line
-    expect(box).toHaveAccessibleDescription(/Shift \+ Enter for a new line/);
+    expect(box).toHaveAccessibleDescription("Enter to ask · Shift+Enter for a new line");
+  });
+});
+
+describe("PixelField", () => {
+  it("is static decoration: hidden from assistive technology, violet noise at 5-30%, three to five signal pixels", () => {
+    const { container } = render(<PixelField />);
+    const field = container.firstChild;
+    expect(field).toHaveAttribute("aria-hidden", "true");
+    expect(field.querySelectorAll(".pixel-signal rect")).toHaveLength(PIXELS.signal);
+    expect(PIXELS.signal).toBeGreaterThanOrEqual(3);
+    expect(PIXELS.signal).toBeLessThanOrEqual(5);
+    expect(field.querySelectorAll(".pixel-noise rect")).toHaveLength(PIXELS.noise);
+    expect(PIXELS.opacity[0]).toBeGreaterThanOrEqual(0.05);
+    expect(PIXELS.opacity[1]).toBeLessThanOrEqual(0.3);
+    expect(field.querySelector("animate, animateTransform, set, script, image, use")).toBeNull();   // nothing moves or loads
+    for (const rect of field.querySelectorAll("rect")) {
+      expect([rect.getAttribute("width"), rect.getAttribute("height")]).toEqual(["8", "8"]);
+    }
   });
 });
 
