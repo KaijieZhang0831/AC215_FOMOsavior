@@ -17,7 +17,11 @@ Steps, each a function below:
    the log goes back further, to the origin) and outside every gap the caller names (times the log was not
    written). Within an observed period a term nobody asked about counts 0; a period that is not observed is None
    for every term, never 0. The first period of a log usually starts before its first question, so it is left
-   out.
+   out. The first question cannot come before the log started, so this stretch never claims more than the log
+   covers; for the simulated log a test checks it against the simulator's own window (`training.demand.sample`:
+   SAMPLE_END back `days` days, with questions on every one of them). Inside the stretch, missing periods are never
+   inferred from an absence of questions: times a real log was not written (outages, logging switched off) have
+   to be named as `gaps`.
 2. Forecast (`METHODS`). Five candidates, simplest first: the last period (naive, the baseline), the same period
    a week before (seasonal naive), the mean of the last 7 observed periods, simple exponential smoothing, and
    Holt's method with a damped trend; and, as a reference only, the mean of all observed periods (REFERENCE). The
@@ -31,16 +35,26 @@ Steps, each a function below:
    the naive method; no MAPE (most periods count 0).
 4. Choose (`choose`). The candidate with the lowest mean relative MAE over the page's horizons (1, 3 and 7 days);
    a simpler candidate within PARSIMONY of it is taken instead. One method for every term, so a term's few
-   periods never pick their own model. The reference is scored but never chosen: it cannot follow a change.
-5. Uncertainty (`poisson_interval`). The count in the next periods is taken as Poisson with the forecast as its
-   mean: the equal-tailed LEVEL interval. This ignores the uncertainty of the forecast itself and assumes no
-   bursts, so the backtest checks it: the page shows the band only when, in the backtest, the intervals of the
-   chosen method held the observed total at least LEVEL - COVERAGE_SLACK of the time at every horizon from 1 to
-   7, over at least MIN_CASES cases each.
+   periods never pick their own model. The mean of all observed periods (REFERENCE) is scored but is not a
+   candidate: it cannot follow a change, and following a change is what a projection of interest is for. That is
+   a product decision, made after the first backtest of the simulated log, in which the reference had the lower
+   error at every horizon (the simulator keeps most topics at a constant rate). It is not an empirical result,
+   and the backtest's output says so.
+5. Uncertainty (`poisson_interval`). The count in the projected periods is taken as Poisson with the forecast as
+   its mean: the equal-tailed interval of nominal coverage LEVEL. The periods of a window that are already
+   observed are known and are added as they are; only the projected part is uncertain. The interval ignores the
+   error of the forecast itself and assumes no bursts, so the backtest checks it on exactly the targets the page
+   shows: each window (24 hours, 3 or 7 days) ending 1 to 7 days after the origin, projected part only. The page
+   shows a kind's band only when, for every one of those targets, the intervals of the chosen method held the
+   observed count at least LEVEL - COVERAGE_SLACK of the time over at least MIN_CASES cases. The method is chosen
+   and its intervals are checked on the same log: there is no held-out data.
 6. Page (`page_projection`). For each window of the page (24 hours, 3 or 7 days) and each of the next 7 days:
    the window's total as the chart counts it, made of the periods already observed plus the forecast for the
-   rest, with its interval; and a label, rising or falling when the latest observed total lies outside that
-   interval, else stable (no label without a supported interval). Terms that do not qualify get no projection.
+   rest, with its interval; and a label that compares this projected total with the latest observed total of
+   the same window: rising when the latest total lies below the interval (the projection is higher), falling when
+   it lies above, else stable; no label without a supported interval. A label is a projected change from the
+   latest total, not a trend the method found: simple exponential smoothing projects a flat level, so the
+   projected total moves only as observed periods leave the window. Terms that do not qualify get no projection.
 
 The numbers describe the log they are computed from. On the made-up log of `training.demand sample` they are a
 check of the method on simulated questions, not a measure of how well real demand can be predicted.
@@ -212,8 +226,9 @@ METHODS = {"naive": naive, "seasonal_naive": seasonal_naive, "mean": mean, "movi
            "ses": ses, "holt_damped": holt_damped}
 # The methods the page may use, simplest first (the order `choose` prefers). The mean of all observed days is
 # evaluated as a reference only: it is the best forecast when a topic's rate never changes, which is how the
-# simulator draws most topics, but it weighs a day four weeks ago like yesterday and so cannot follow a change
-# at all, which is what a projection of interest is for.
+# simulator draws most topics (on the simulated log it has the lowest error at every horizon), but it weighs a day
+# four weeks ago like yesterday and so cannot follow a change at all, which is what a projection of interest is
+# for. Leaving it out is a product decision, taken after the first backtest, not an empirical result.
 CANDIDATES = ("naive", "seasonal_naive", "moving_average", "ses", "holt_damped")
 REFERENCE = ("mean",)
 
@@ -252,10 +267,15 @@ def poisson_interval(mu: float, level: float = LEVEL) -> tuple[int, int]:
 
 def backtest(series: dict[str, dict[str, list[int | None]]], methods=tuple(METHODS), max_h: int = MAX_H) -> dict:
     """Rolling-origin evaluation over every term of every kind. For each origin t (the first t periods are the
-    history) a method sees y[:t] only; the total of y[t:t+h] is the target. Returns, for "all" and for each kind,
-    method -> horizon -> {"n", "mae", "rmse", "coverage"} (coverage: share of targets inside the Poisson
-    interval), plus the number of terms and origins that were evaluated."""
+    history) a method sees y[:t] only. Two sets of targets:
+    - "metrics", for the errors: the total of y[t:t+h], h = 1..max_h; for "all" and for each kind, method ->
+      horizon -> {"n", "mae", "rmse", "coverage"} (coverage: share of targets inside the Poisson interval);
+    - "windows", for the intervals: what the page shows, each window of WINDOWS ending d = 1..max_h periods after
+      the origin, its projected part only (the periods it still holds from before the origin are known); group ->
+      method -> window (hours) -> d -> {"n", "coverage"}.
+    Also the number of terms and origins that were evaluated."""
     acc: dict = {}
+    cov: dict = {}
     terms = {k: set() for k in series}
     origins = 0
     for kind, by_term in series.items():
@@ -284,12 +304,30 @@ def backtest(series: dict[str, dict[str, list[int | None]]], methods=tuple(METHO
                             a[2] += (pred - actual) ** 2
                             a[3] += lo <= actual <= hi
                     scored = True
+                for hours in WINDOWS:                     # the page's own targets, for its intervals
+                    w = hours // 24
+                    if len(history) < w or any(v is None for v in history[-w:]):
+                        continue                          # the page shows no window whose latest total is unknown
+                    for d in range(1, max_h + 1):
+                        a = max(0, d - w)                 # periods a .. d-1 after the origin are projected
+                        target = y[t + a:t + d]
+                        if len(target) < d - a or any(v is None for v in target):
+                            continue
+                        actual = sum(target)
+                        for m in methods:
+                            lo, hi = poisson_interval(sum(fits[m][a:d]))
+                            for group in ("all", kind):
+                                c = cov.setdefault(group, {}).setdefault(m, {}).setdefault(hours, {}).setdefault(d, [0, 0])
+                                c[0] += 1
+                                c[1] += lo <= actual <= hi
                 if scored:
                     terms[kind].add(term)
                     origins += 1
-    out = {group: {m: {h: {"n": n, "mae": ae / n, "rmse": math.sqrt(se / n), "coverage": cov / n}
-                       for h, (n, ae, se, cov) in hs.items()} for m, hs in ms.items()} for group, ms in acc.items()}
-    return {"metrics": out, "terms": {k: len(v) for k, v in terms.items()}, "term_origins": origins}
+    out = {group: {m: {h: {"n": n, "mae": ae / n, "rmse": math.sqrt(se / n), "coverage": held / n}
+                       for h, (n, ae, se, held) in hs.items()} for m, hs in ms.items()} for group, ms in acc.items()}
+    windows = {group: {m: {hours: {d: {"n": n, "coverage": held / n} for d, (n, held) in ds.items()}
+                           for hours, ds in ws.items()} for m, ws in ms.items()} for group, ms in cov.items()}
+    return {"metrics": out, "windows": windows, "terms": {k: len(v) for k, v in terms.items()}, "term_origins": origins}
 
 
 def relative(metrics: dict, method: str, h: int) -> float | None:
@@ -319,12 +357,15 @@ def choose(metrics: dict, horizons=HORIZONS) -> tuple[str | None, dict]:
     return next(m for m in ranked if score[m] <= best * (1 + PARSIMONY)), score
 
 
-def intervals_hold(metrics: dict, method: str, max_h: int = MAX_H) -> bool:
-    """True when the method's Poisson intervals held at least LEVEL - COVERAGE_SLACK of the backtest's targets at
-    every horizon up to max_h, each over at least MIN_CASES cases."""
-    hs = metrics.get(method, {})
-    return all(h in hs and hs[h]["n"] >= MIN_CASES and hs[h]["coverage"] >= LEVEL - COVERAGE_SLACK
-               for h in range(1, max_h + 1))
+def intervals_hold(windows: dict, method: str, max_h: int = MAX_H) -> dict[int, bool]:
+    """For each window of WINDOWS (hours): whether the method's nominal intervals held at least
+    LEVEL - COVERAGE_SLACK of the backtest's targets at every day 1..max_h ahead, each over at least MIN_CASES
+    cases. `windows` is one group of `backtest`'s "windows". The page shows a kind's band only when every window
+    holds: one rule per kind."""
+    ws = windows.get(method, {})
+    return {hours: all(d in ws.get(hours, {}) and ws[hours][d]["n"] >= MIN_CASES
+                       and ws[hours][d]["coverage"] >= LEVEL - COVERAGE_SLACK for d in range(1, max_h + 1))
+            for hours in WINDOWS}
 
 
 # ---------- 6. the page ----------
@@ -372,34 +413,43 @@ def page_projection(rows: list[list], origin: int, start: int, sample: bool, gap
     constants. Without enough history for the backtest, a "status" saying so and no projection."""
     seen = period_edges(origin, start, gaps)
     base = {"origin": origin, "from": origin - len(seen) * DAY, "periods": len(seen), "observed": sum(seen),
-            "sample": bool(sample), "horizons": list(HORIZONS), "level": LEVEL, "min_days": MIN_DAYS,
-            "min_events": MIN_EVENTS}
+            "sample": bool(sample), "horizons": list(HORIZONS), "level": LEVEL,
+            "min_coverage": round(LEVEL - COVERAGE_SLACK, 3), "min_days": MIN_DAYS, "min_events": MIN_EVENTS}
     series, result, method, score = evaluate(rows, origin, start, gaps)
     if method is None:
         return {**base, "status": "insufficient",
                 "reason": f"Too little history to compare methods: fewer than {MIN_CASES} backtest cases at a "
                           f"horizon (terms need {MIN_DAYS} observed days and {MIN_EVENTS} questions before an origin)."}
-    metrics = result["metrics"]
-    hold = {kind: intervals_hold(metrics.get(kind, {}), method) for kind in KINDS}
-    out = {**base, "status": "ok", "method": method, "label": LABELS[method], "intervals": hold,
+    metrics, windows = result["metrics"], result["windows"]
+    held = {kind: intervals_hold(windows.get(kind, {}), method) for kind in KINDS}
+    out = {**base, "status": "ok", "method": method, "label": LABELS[method],
+           "intervals": {kind: all(h.values()) for kind, h in held.items()},
            "backtest": {"cases": {g: [metrics.get(g, {}).get("naive", {}).get(h, {}).get("n", 0) for h in HORIZONS]
                                   for g in ("all", *KINDS)},
                         "terms": result["terms"],
                         "score": {m: _r(s) for m, s in score.items()},
                         "mae": {m: [_r(metrics["all"][m][h]["mae"], 2) for h in HORIZONS] for m in score},
-                        "coverage": {k: [_r(metrics.get(k, {}).get(method, {}).get(h, {}).get("coverage"))
-                                         for h in range(1, MAX_H + 1)] for k in KINDS}}}
+                        # the interval's coverage for each window the page shows, 1..MAX_H days ahead, and whether
+                        # that window held (the band needs every window of its kind)
+                        "coverage": {k: {str(hours): [_r(windows.get(k, {}).get(method, {}).get(hours, {}).get(d, {})
+                                                         .get("coverage")) for d in range(1, MAX_H + 1)]
+                                         for hours in WINDOWS} for k in KINDS},
+                        "held": {k: {str(hours): ok for hours, ok in h.items()} for k, h in held.items()}}}
     for kind, by_term in series.items():
         out[kind] = {}
         for term, y in sorted(by_term.items()):
             if qualifies(y) is not None:
                 continue
             values, fit = forecast(method, y)
-            out[kind][term] = {"n": sum(v for v in y if v is not None), "fit": fit, "w": project(y, values, hold[kind])}
+            out[kind][term] = {"n": sum(v for v in y if v is not None), "fit": fit,
+                               "w": project(y, values, out["intervals"][kind])}
     return out
 
 
 # ---------- command line ----------
+
+_SPAN = {24: "24-hour window", 72: "3-day window", 168: "7-day window"}
+
 
 def _table(result: dict, method: str | None, score: dict) -> str:
     lines = []
@@ -422,18 +472,35 @@ def _table(result: dict, method: str | None, score: dict) -> str:
                 cells.append(f"  {x['mae']:7.3f} {x['rmse']:7.3f} {r:6.3f}" if x and r is not None else "  " + "-" * 22)
             note = "   <- chosen" if m == method else "   (reference, never chosen)" if m in REFERENCE else ""
             lines.append(f"  {m:16s}" + "".join(cells) + (note if group == "all" else ""))
-        if method and method in ms:
-            cov = [ms[method][h]["coverage"] for h in range(1, MAX_H + 1) if h in ms[method]]
-            lines.append(f"  {LEVEL:.0%} Poisson interval of {method}, coverage at 1..{MAX_H} d: "
-                         + " ".join(f"{c:.3f}" for c in cov)
-                         + f"  -> band {'shown' if intervals_hold(ms, method) else 'not shown'}")
+        wins = result.get("windows", {}).get(group, {})
+        if method and method in wins:
+            lines.append(f"  nominal {LEVEL:.0%} Poisson interval of {method}: coverage of the projected part of each "
+                         f"window the page shows, 1..{MAX_H} d ahead (cases)")
+            held = intervals_hold(wins, method)
+            for hours in WINDOWS:
+                ds = wins[method].get(hours, {})
+                lines.append(f"    {_SPAN[hours]:15s}" + " ".join(f"{ds[d]['coverage']:.3f}({ds[d]['n']})" if d in ds
+                                                             else "-" for d in range(1, MAX_H + 1))
+                             + ("" if held[hours] else f"   below {LEVEL - COVERAGE_SLACK:.2f}"))
+            if group in KINDS:
+                lines.append(f"    -> band {'shown' if all(held.values()) else 'not shown'} for {group} (needs "
+                             f">= {LEVEL - COVERAGE_SLACK:.2f} in every window at every day, over >= {MIN_CASES} cases)")
         lines.append("")
     if method:
-        lines.append(f"mean relative MAE over {', '.join(f'{h} d' for h in HORIZONS)}: "
+        lines.append(f"mean relative MAE over {', '.join(f'{h} d' for h in HORIZONS)} (lower is better): "
                      + ", ".join(f"{m} {s:.3f}" for m, s in score.items()))
-        lines.append(f"chosen: {method} ({LABELS[method]}): the lowest score among {', '.join(CANDIDATES)}; a simpler "
-                     f"candidate within {PARSIMONY:.0%} of the best would be preferred; {', '.join(REFERENCE)} is a "
-                     "reference only")
+        everyone = result["metrics"]["all"]
+        for ref in REFERENCE:
+            lower = [h for h in HORIZONS if ref in everyone and everyone[ref][h]["mae"] < everyone[method][h]["mae"]]
+            if lower:
+                lines.append(f"lower error than {method}: {ref} ({LABELS[ref]}), a reference, at "
+                             + ("every horizon" if len(lower) == len(HORIZONS) else ", ".join(f"{h} d" for h in lower))
+                             + " (MAE " + " / ".join(f"{everyone[ref][h]['mae']:.3f}" for h in HORIZONS) + " against "
+                             + " / ".join(f"{everyone[method][h]['mae']:.3f}" for h in HORIZONS) + ")")
+        lines.append(f"chosen: {method} ({LABELS[method]}): the lowest score among the candidates {', '.join(CANDIDATES)}"
+                     f" (a simpler candidate within {PARSIMONY:.0%} of the best would be preferred)")
+        lines.append(f"{', '.join(REFERENCE)} is a reference, not a candidate: it cannot follow a change. That is a product "
+                     "decision, made after the first backtest of the simulated log, not an empirical result.")
     else:
         lines.append(f"no method chosen: fewer than {MIN_CASES} cases at a horizon (too little history)")
     return "\n".join(lines)
@@ -461,6 +528,7 @@ def main(argv: list[str] | None = None) -> int:
     first = datetime.fromtimestamp(proj["from"], timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     print(("SIMULATED questions (training.demand sample): this is a backtest on simulated data, "
            "not evidence of real-world accuracy\n" if proj["sample"] else "")
+          + "the same log is used to choose the method and to check its intervals: there is no held-out data\n"
           + f"forecast origin {origin} (the last question); {proj['observed']} observed 24-hour periods from {first}")
     print(f"terms that qualify now (>= {MIN_DAYS} observed days, >= {MIN_EVENTS} questions): "
           + ", ".join(f"{k} {sum(1 for y in s.values() if qualifies(y) is None)} of {len(s)}" for k, s in series.items()))

@@ -618,7 +618,7 @@ details.method b{color:var(--fg)}
     <div id="timeline">
       <div id="tl-head"><span id="tl-title"></span><span id="tl-note"></span></div>
       <svg id="chart" viewBox="0 0 800 150" preserveAspectRatio="none" role="img" aria-label="Timeline"></svg>
-      <div class="legend" id="legend" hidden><span class="lg-h"><i></i>Historical</span><span class="lg-p"><i></i>Projected</span><span class="lg-b" id="lg-band"><i></i>80% interval</span></div>
+      <div class="legend" id="legend" hidden><span class="lg-h"><i></i>Historical</span><span class="lg-p"><i></i>Projected</span><span class="lg-b" id="lg-band"><i></i>Nominal 80% interval</span></div>
       <div class="proj-sum" id="proj-sum" aria-live="polite" hidden></div>
       <div class="proj-note" id="proj-note" hidden><p id="proj-disc"></p><details class="method"><summary>How this projection works</summary><div id="proj-method"></div></details></div>
     </div>
@@ -802,7 +802,7 @@ function drawChart(word){
       : `Past ${D.days} days · hover or drag to travel in time`;
     const q = ppts[ppts.length - 1];
     svg.setAttribute("aria-label", `Questions ${word ? "mentioning " + word : ""} in each ${span[win]} window over the past ${D.days} days` +
-      (q ? `; projected ${plural(hor, "day")} ahead: about ${num(q.n)}` + (band ? ` (${Math.round(P.level * 100)}% interval ${q.lo} to ${q.hi})` : "") : ""));
+      (q ? `; projected ${plural(hor, "day")} ahead: about ${num(q.n)}` + (band ? ` (nominal ${Math.round(P.level * 100)}% interval ${q.lo} to ${q.hi})` : "") : ""));
   }
   const c = svg.querySelector(".cursor"), d = svg.querySelector(".dot");
   let cx, cy;
@@ -840,7 +840,7 @@ function drawPanel(s){
   // what the pointer is on, in words: an observed total, or (over the projected days) a projected one
   const q = hov && ppts[hov - 1];
   $("#kw-count").textContent = q ? `Projected, not observed: about ${num(q.n)} questions in the ${span[win]} window ending ${fmt(q.t, true)}` +
-      (band ? ` (${Math.round(P.level * 100)}% interval ${q.lo}–${q.hi})` : "")
+      (band ? ` (nominal ${Math.round(P.level * 100)}% interval ${q.lo}–${q.hi})` : "")
     : word ? `${ppts.length ? "Observed: " : ""}${plural(n, "question")} in the ${label[win]} up to ${fmt(end, true)}` : "No questions in this window.";
   drawProjection(word);
   const L = D.leaders, hotList = kind === "areas" && L && L.areas_hot;
@@ -860,8 +860,10 @@ function drawPanel(s){
 $("#more").onclick = () => { allRepos = !allRepos; drawPanel(now()); };
 
 // the projection's controls, its two numbers and label, the notice and the method (all hidden while it is off)
-const LABEL = {"1": ["Rising", "the latest total is below the projected interval"], "0": ["Stable", "the latest total is inside the projected interval"],
-  "-1": ["Falling", "the latest total is above the projected interval"]};
+// a label compares the projected window total with the latest observed one: a projected change, not a trend the method found
+const LABEL = {"1": ["Rising", "projected above the latest observed total, which lies below the interval: a change from now, not a trend the method found"],
+  "0": ["Stable", "the latest observed total lies inside the projected interval"],
+  "-1": ["Falling", "projected below the latest observed total, which lies above the interval: a change from now, not a trend the method found"]};
 function drawProjection(word){
   if (!P) return;
   const f = proj ? projOf(word) : null;
@@ -880,7 +882,7 @@ function drawProjection(word){
     $("#proj-method").innerHTML = method(word, null); return;
   }
   const q = f.p[hor - 1], lvl = Math.round(P.level * 100);
-  const range = band ? ` · ${lvl}% interval <b>${q[1]}–${q[2]}</b>` : "";
+  const range = band ? ` · nominal ${lvl}% interval <b>${q[1]}–${q[2]}</b>` : "";
   const label = band && q[3] != null ? `<span class="trend">${LABEL[String(q[3])][0]}</span> <span class="why">${LABEL[String(q[3])][1]}</span>`
     : `<span class="trend">No trend label</span> <span class="why">${P.intervals[kind] ? "" : `the backtest did not support an interval for ${what}s`}</span>`;
   sum.innerHTML = `<div class="r"><span class="k">Latest observed</span><span><b>${f.last}</b> ${f.last == 1 ? "question" : "questions"} in the ${span[win]} window to ${fmt(P.origin, true)}</span></div>` +
@@ -894,38 +896,53 @@ function method(word, f){
   const out = [];
   out.push(`<p><b>What it projects.</b> The chart's rolling ${span[win]} total of questions ` +
     `${word ? (kind === "areas" ? "in the area " : "mentioning ") + `<b>${esc(word)}</b>` : "about a keyword or area"}, carried 1 to 7 days past the forecast origin, ` +
-    `${fmtUTC(P.origin, true)}: the last question in the log. Solid line: observed; dashed line: projected, never observed. With the projection off the chart is unchanged.</p>`);
+    `${fmtUTC(P.origin, true)}: the last question in the log. A window that still holds days before the origin keeps their observed counts; only the days after it are projected. ` +
+    `Solid line: observed; dashed line: projected, never observed. With the projection off the chart is unchanged.</p>`);
   if (P.status === "ok"){
     const name = {naive: "repeating the last 24 hours", seasonal_naive: "the same day a week before", moving_average: "the mean of the last 7 days",
       ses: "simple exponential smoothing", holt_damped: "Holt's damped trend", mean: "the mean of all observed days"};
     const others = Object.keys(B.score || {}).filter(m => m !== P.method && m !== "naive" && m !== "mean")
       .map(m => `${name[m]} ${B.score[m].toFixed(2)}`).join(", ");
     const fit = f && f.fit && f.fit.alpha != null ? ` Its smoothing constant for ${esc(word)} is ${f.fit.alpha.toFixed(2)}, fitted to that history.` : "";
+    const mine = B.mae[P.method], ref = B.mae.mean, n = (P.horizons || []).length;
+    const lower = ref ? ref.filter((v, i) => v != null && mine[i] != null && v < mine[i]).length : 0;
     out.push(`<p><b>Method.</b> ${esc(P.label)} of the questions in each 24-hour period before the origin; the projection repeats its last level.${fit} ` +
-      `It was chosen by a rolling-origin backtest on this log: at every origin with at least ${P.min_days} observed days before it, each method saw only the days before, ` +
-      `and its total for the next ${hs} days was compared with what followed (${(B.terms || {}).keywords || 0} keywords and ${(B.terms || {}).areas || 0} areas; ` +
-      `${(B.cases && B.cases.all || []).join(" / ")} cases). Mean absolute error: <b>${two(B.mae[P.method])}</b> questions, ` +
+      `In a rolling-origin backtest on this log (at every origin with at least ${P.min_days} observed days before it, each method saw only the days before, ` +
+      `and its total for the next ${hs} days was compared with what followed; ${(B.terms || {}).keywords || 0} keywords and ${(B.terms || {}).areas || 0} areas, ` +
+      `${(B.cases && B.cases.all || []).join(" / ")} cases), its mean absolute error was <b>${two(mine)}</b> questions, ` +
       `against ${two(B.mae.naive)} for ${name.naive}, the baseline. Score (error relative to the baseline, averaged over the three horizons; lower is better): ` +
-      `${B.score[P.method].toFixed(2)}; ${others}.` +
-      (B.score.mean != null ? ` The mean of all observed days scored ${B.score.mean.toFixed(2)}` +
-        (B.score.mean < B.score[P.method] ? `, better on this log${P.sample ? ", because the simulator keeps most topics at a constant rate" : ""}` : "") +
-        `; it cannot follow a change, so it is a reference only.` : "") + `</p>`);
-    const cov = ((B.coverage || {})[kind] || []).filter(v => v != null), what = kind === "areas" ? "area" : "keyword";
-    out.push(`<p><b>Uncertainty and labels.</b> The band is the ${lvl}% interval of a Poisson count around the projection. In the backtest it held ` +
-      `${cov.length ? Math.round(Math.min(...cov) * 100) + "–" + Math.round(Math.max(...cov) * 100) + "%" : "an unknown share"} of the observed ${what} totals over 1 to 7 days, ` +
-      (P.intervals[kind] ? `so it is shown. Rising or falling: the latest observed total lies below or above the projected interval; stable: inside it.`
-        : `below the ${lvl - 5}% it needs at some horizon, so ${kind} get no band and no rising or falling label.`) + `</p>`);
+      `${B.score[P.method].toFixed(2)}; ${others}.</p>`);
+    if (B.score.mean != null) out.push(`<p><b>Why this method.</b> ` +
+      (lower ? `The mean of all observed days had the lower error at ${lower === n ? "every horizon" : `${lower} of the ${n} horizons`} ` +
+        `(${two(ref)} against ${two(mine)}; score ${B.score.mean.toFixed(2)})${P.sample ? ", because the simulator keeps most topics at a constant rate" : ""}. `
+        : `The mean of all observed days scored ${B.score.mean.toFixed(2)}. `) +
+      `It is not used because it cannot follow a change, which a projection of interest needs: a product decision, taken after the first backtest ` +
+      `of the simulated log, not an empirical result. Among the methods that can follow a change, ${esc(P.label.toLowerCase())} had the lowest score.</p>`);
+    const C = (B.coverage || {})[kind] || {}, held = (B.held || {})[kind] || {}, what = kind === "areas" ? "area" : "keyword";
+    const all = Object.values(C).flat().filter(v => v != null), need = Math.round((P.min_coverage || 0) * 100);
+    const failed = Object.keys(held).filter(k => !held[k]).map(k => span[k]);
+    out.push(`<p><b>Uncertainty.</b> The band is a nominal ${lvl}% interval: a Poisson count around the projected days. It leaves out the error of the ` +
+      `projection itself, so the backtest checked it for every window and day ahead the page shows: it held ` +
+      `${all.length ? Math.round(Math.min(...all) * 100) + "–" + Math.round(Math.max(...all) * 100) + "%" : "an unknown share"} of the observed ${what} totals` +
+      (P.intervals[kind] ? `, never below the ${need}% it needs, so it is shown.`
+        : `, below the ${need}% it needs in the ${failed.join(" and ") || "some"} ${failed.length > 1 ? "windows" : "window"}, so ${kind} get no band and no label.`) +
+      ` The method was chosen and the band checked on this same ${P.sample ? "simulated " : ""}log: there is no separate test set.</p>`);
+    out.push(`<p><b>Labels.</b> A label compares the projected window total with the latest observed one: rising when the latest total lies below the interval, ` +
+      `falling when it lies above, stable inside it. ${esc(P.label)} projects a flat level, so a label is a projected change from the latest total ` +
+      `(observed days leave the window and projected ones take their place), not a trend the method found.</p>`);
   }
   const from = fmtUTC(P.from, true);
   out.push(`<p><b>Data.</b> ${P.observed} complete 24-hour periods of ${P.sample ? "simulated questions (a made-up log, not visitors)" : "logged questions"}, ` +
     `${from} to ${fmtUTC(P.origin, true)}. ${kind === "areas" ? "An area" : "A keyword"} is projected only with at least ${P.min_days} observed days and ` +
-    `${plural(P.min_events, "question")}; a period the log did not cover is left out, never counted as zero. No model and no repository metrics are used; ` +
+    `${plural(P.min_events, "question")}; a period the log did not cover is left out, never counted as zero` +
+    `${P.sample ? " (every period here lies inside the simulator's own window, so a period nobody asked about is a genuine zero)" : ""}. ` +
+    `No model is called and no repository metric is an input${P.sample ? " (the repository metrics on this page are real)" : ""}; ` +
     `the numbers were computed when this page was written.</p>`);
   return out.join("");
 }
 if (P){
   $("#proj-bar").hidden = false;
-  $("#lg-band").lastChild.textContent = `${Math.round(P.level * 100)}% interval`;
+  $("#lg-band").lastChild.textContent = `Nominal ${Math.round(P.level * 100)}% interval`;
   $("#proj").onclick = () => { proj = !proj; hov = 0; $("#proj").setAttribute("aria-checked", String(proj)); draw(); };
   document.querySelectorAll("#hor button").forEach(b => b.onclick = () => {
     document.querySelectorAll("#hor button").forEach(o => o.setAttribute("aria-pressed", String(o === b))); hor = +b.dataset.v; hov = 0; draw(); });
@@ -1000,15 +1017,20 @@ def sample_areas(path: Path | str | None = AREAS_YAML) -> dict[str, list[str]]:
         return dict(_FALLBACK_AREAS)
 
 
+SAMPLE_END = datetime(2026, 12, 13, 18, tzinfo=timezone.utc)
+
+
 def sample(days: int = 30, seed: int = 0, end: datetime | None = None,
            areas: dict[str, list[str]] | None = None) -> list[dict]:
     """A made-up log in Cloud Logging export form, over the corpus's areas. Popularity falls off with an area's
     (random) rank; MCP questions grow through the period and world-model questions jump in the last week and
     are often refused, so the trend and gap parts have something to find. The keywords come from an area's
-    GitHub topics through the agent's own extraction (agent/demand_fields.py); post titles say they are samples."""
+    GitHub topics through the agent's own extraction (agent/demand_fields.py); post titles say they are samples.
+    The simulator's window is [end - days, end) (end: SAMPLE_END by default), with 14 to 24 questions on each of
+    its days: no pause, so inside it a topic nobody asked about is a genuine zero."""
     rng = random.Random(seed)
     areas = areas or sample_areas()
-    end = end or datetime(2026, 12, 13, 18, tzinfo=timezone.utc)
+    end = end or SAMPLE_END
     start = end - timedelta(days=days)
     order = sorted(areas)
     rng.shuffle(order)

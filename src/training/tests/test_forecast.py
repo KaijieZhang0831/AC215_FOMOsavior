@@ -191,12 +191,31 @@ def test_choose_prefers_a_simpler_candidate_and_never_the_reference():
     assert F.choose(few) == (None, {}) and F.choose({}) == (None, {})
 
 
-def test_intervals_need_coverage_and_enough_cases_at_every_horizon():
-    good = {"ses": {h: {"n": 50, "coverage": 0.76} for h in range(1, 8)}}
-    assert F.intervals_hold(good, "ses")
-    low = {"ses": {**good["ses"], 5: {"n": 50, "coverage": 0.74}}}
-    few = {"ses": {**good["ses"], 7: {"n": 29, "coverage": 0.9}}}
-    assert not F.intervals_hold(low, "ses") and not F.intervals_hold(few, "ses") and not F.intervals_hold({}, "ses")
+def test_the_intervals_are_checked_on_the_targets_the_page_shows():
+    """Each window ending d days after the origin, its projected part only: for the 24-hour window the single day
+    d (not the total of the next d days), for the 7-day window the next d days (the errors' own targets)."""
+    y = [1] * 14 + [0, 5, 1]
+    res = F.backtest({"keywords": {"a": y}}, methods=("naive",))
+    win = res["windows"]["keywords"]["naive"]
+    # origins 14 (forecast 1 a day, interval (0, 2)), 15 (forecast 0, (0, 0)) and 16 (forecast 5, (2, 8))
+    assert win[24][1] == {"n": 3, "coverage": 1 / 3}          # day 1: 0 held at 14; 5 not at 15, 1 not at 16
+    assert win[24][2] == {"n": 2, "coverage": 0.0}            # day 2 alone: 5 from 14, 1 from 15
+    assert win[24][3] == {"n": 1, "coverage": 1.0}            # day 3 alone: 1 from 14, inside (0, 2)
+    errors = res["metrics"]["keywords"]["naive"]
+    assert errors[3]["coverage"] == 0.0                       # the 3-day total from 14 (6) is outside (1, 5)
+    assert {d: v for d, v in win[168].items()} == {h: {"n": v["n"], "coverage": v["coverage"]} for h, v in errors.items()}
+    assert win[72][3] == win[168][3] and 4 not in win[72]     # the 3-day window 4 days on needs days 2..4: not there
+
+
+def test_intervals_need_coverage_and_enough_cases_in_every_window_at_every_day():
+    good = {"ses": {hours: {d: {"n": 50, "coverage": 0.76} for d in range(1, 8)} for hours in F.WINDOWS}}
+    assert F.intervals_hold(good, "ses") == {24: True, 72: True, 168: True}
+    low = {"ses": {**good["ses"], 24: {**good["ses"][24], 5: {"n": 50, "coverage": 0.74}}}}
+    few = {"ses": {**good["ses"], 168: {**good["ses"][168], 7: {"n": F.MIN_CASES - 1, "coverage": 0.9}}}}
+    gone = {"ses": {h: v for h, v in good["ses"].items() if h != 72}}
+    assert F.intervals_hold(low, "ses") == {24: False, 72: True, 168: True}
+    assert F.intervals_hold(few, "ses")[168] is False and F.intervals_hold(gone, "ses")[72] is False
+    assert not any(F.intervals_hold({}, "ses").values())
 
 
 # ---------- the page's numbers ----------
@@ -234,6 +253,10 @@ def test_the_sample_projection_is_reproducible_and_matches_the_chart(sample_entr
     assert P["status"] == "ok" and P["sample"] is True and P["method"] in F.CANDIDATES
     assert P["origin"] == one["end"] and P["from"] == P["origin"] - P["periods"] * DAY and P["observed"] == P["periods"]
     assert P["keywords"] and P["areas"] and set(P["intervals"]) == {"keywords", "areas"}
+    for kind in F.KINDS:                       # a kind's band needs every window the page shows
+        held = P["backtest"]["held"][kind]
+        assert set(held) == {"24", "72", "168"} and P["intervals"][kind] == all(held.values())
+        assert all(len(c) == F.MAX_H for c in P["backtest"]["coverage"][kind].values())
     rows = one["rows"]
     for kind, idx in F.KINDS.items():
         for term, info in P[kind].items():
@@ -261,6 +284,39 @@ def test_a_log_too_short_to_compare_methods_says_so():
                 + timedelta(hours=7 * i)} for i in range(30)]
     P = demand.page_data(entries, projection=True)["projection"]
     assert P["status"] == "insufficient" and "Too little history" in P["reason"] and "keywords" not in P
+
+
+def test_the_observed_stretch_lies_inside_the_simulators_own_window(sample_entries):
+    """Missing and zero are told apart by when the log was written, not by where questions happen to be: for the
+    simulated log every period counted lies inside the simulator's window [SAMPLE_END - 30 days, SAMPLE_END), on
+    each of whose days it wrote questions, and the period left out begins before that window."""
+    data = demand.page_data(sample_entries, projection=True)
+    P, rows = data["projection"], data["rows"]
+    s0, s1 = int((demand.SAMPLE_END - timedelta(days=30)).timestamp()), int(demand.SAMPLE_END.timestamp())
+    assert s0 <= rows[0][0] and rows[-1][0] < s1
+    assert s0 <= P["from"] and P["origin"] <= s1 and P["observed"] == P["periods"]
+    assert P["from"] - DAY < s0                                            # the partial period before: left out
+    for kind in F.KINDS:                                                   # the simulator's start gives the same counts
+        assert F.count_series(rows, P["origin"], s0, kind) == F.count_series(rows, P["origin"], rows[0][0], kind)
+    per = [sum(1 for r in rows if P["origin"] - (j + 1) * DAY < r[0] <= P["origin"] - j * DAY) for j in range(P["periods"])]
+    assert min(per) > 0                                                    # questions in every period: no pause inside
+
+
+def test_an_area_nobody_asked_about_gets_no_series_and_no_projection(sample_entries):
+    """The simulated log draws from every area of config/areas.yaml, but a rarely drawn one can go unasked (with
+    seed 0 one of the 63 does, so the backtest sees 62). Such an area has no series and no projection, and no area is
+    lost to a name the taxonomy does not know."""
+    taxonomy = set(demand.sample_areas())
+    data = demand.page_data(sample_entries, projection=True)
+    P, rows = data["projection"], data["rows"]
+    asked = {a for r in rows for a in r[2]}
+    assert asked <= taxonomy
+    series = F.count_series(rows, P["origin"], P["from"], "areas")
+    assert set(series) == {a for r in rows if P["from"] < r[0] <= P["origin"] for a in r[2]}
+    never = taxonomy - asked
+    assert not (never & set(series)) and not (never & set(P["areas"]))
+    gone = F.count_series([r for r in rows if "world-models" not in r[2]], P["origin"], P["from"], "areas")
+    assert "world-models" not in gone and {a: v for a, v in series.items() if a != "world-models"} == gone
 
 
 def test_the_log_is_known_from_its_first_question_or_from_the_pages_cut():
@@ -304,6 +360,10 @@ def test_the_page_starts_with_the_projection_off_and_says_it_is_illustrative(sam
     assert "per day" not in out.lower() and "daily" not in out.lower()   # the chart's points are rolling totals
     assert out.count('role="note"') == 1                                  # one notice in the page's header, as before
     assert "Projected, not observed" in out and "Observed: " in out        # what the pointer is on, in words
+    assert "Nominal 80% interval" in out and "nominal ${lvl}% interval" in out   # the band's coverage is nominal
+    assert "not a trend the method found" in out                          # a label is a change from the latest total
+    assert "a product decision, taken after the first backtest" in out and "not an empirical result" in out
+    assert "there is no separate test set" in out
 
 
 def test_a_page_written_without_the_projection_keeps_it_hidden(sample_entries):
@@ -325,6 +385,11 @@ def test_the_committed_page_holds_the_projection_of_its_own_rows():
     assert json.loads(json.dumps(again)) == P
     if data["sample"]:
         assert P["sample"] and "Illustrative forecast based on simulated question activity." in page
+    # an area with a list on the page but no series was never asked about in the log (62 of the 63 areas here)
+    hot = set((data.get("leaders") or {}).get("areas") or {})
+    series = F.count_series(data["rows"], P["origin"], P["from"], "areas")
+    missing = hot - set(series)
+    assert all(not any(a in r[2] for r in data["rows"]) for a in missing) and not (missing & set(P["areas"]))
 
 
 # ---------- command line ----------
@@ -337,6 +402,9 @@ def test_backtest_command_names_the_simulated_data_and_the_choice(tmp_path, caps
     out = capsys.readouterr().out
     assert out.startswith("SIMULATED questions") and "not evidence of real-world accuracy" in out
     assert "chosen: " in out and "(reference, never chosen)" in out and "MAE 1d" in out
+    assert "there is no held-out data" in out and "not an empirical result" in out
+    assert "lower error than ses: mean" in out                             # said, not hidden: the reference did better
+    assert "24-hour window" in out and "3-day window" in out and "-> band shown for keywords" in out
     assert F.main(["backtest", str(log), "--json"]) == 0
     meta = json.loads(capsys.readouterr().out)
     assert meta["status"] == "ok" and "keywords" not in meta and meta["sample"] is True

@@ -59,12 +59,19 @@ test("switched on: boundary, dashed projection, band, the two numbers, a label a
   await expect(page.locator("#chart .band")).toHaveCount(kind ? 1 : 0);
   await expect(page.locator("#legend")).toContainText("Historical");
   await expect(page.locator("#legend")).toContainText("Projected");
-  if (kind) await expect(page.locator("#lg-band")).toHaveText("80% interval");
+  if (kind) await expect(page.locator("#lg-band")).toHaveText("Nominal 80% interval");
 
   const sum = page.locator("#proj-sum");
   await expect(sum).toContainText("Latest observed");
   await expect(sum).toContainText("Projected");
-  if (kind) await expect(sum.locator(".trend")).toHaveText(/^(Rising|Falling|Stable)$/);
+  if (kind) {
+    await expect(sum).toContainText("nominal 80% interval");
+    await expect(sum.locator(".trend")).toHaveText(/^(Rising|Falling|Stable)$/);
+    // a label is a projected change from the latest observed total, never a trend the method claims to have found
+    const why = await sum.locator(".why").innerText();
+    expect(why).toMatch(/latest observed total/);
+    if (!why.includes("inside")) expect(why).toContain("not a trend the method found");
+  }
   // the latest observed total is the chart's last point, which the line above it states too
   const latest = (await sum.locator("b").first().innerText()).trim();
   await expect(page.locator("#kw-count")).toHaveText(new RegExp(`^Observed: ${latest} questions? in the past 7 days`));
@@ -74,6 +81,10 @@ test("switched on: boundary, dashed projection, band, the two numbers, a label a
   await expect(page.locator("#proj-method")).toContainText("rolling-origin backtest");
   await expect(page.locator("#proj-method")).toContainText("simulated questions");
   await expect(page.locator("#proj-method")).toContainText("UTC");
+  // the choice is explained as it was made: the long-run mean had the lower error, the rule came after the backtest
+  await expect(page.locator("#proj-method")).toContainText("The mean of all observed days had the lower error at every horizon");
+  await expect(page.locator("#proj-method")).toContainText("not an empirical result");
+  await expect(page.locator("#proj-method")).toContainText("there is no separate test set");
 
   await page.getByRole("button", { name: "Project 1 day ahead", exact: true }).click();
   await expect(page.getByRole("button", { name: "Project 1 day ahead", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -133,6 +144,12 @@ test("areas are projected too; no band or label where the backtest gives none; a
     await expect(page.locator("#proj-sum")).toContainText("No trend label");
     await expect(page.locator("#proj-sum")).toContainText("the backtest did not support an interval for areas");
     await expect(page.locator("#lg-band")).toBeHidden();
+    // the method names the window whose coverage fell short (the band is one rule per kind)
+    const short = await page.evaluate(() => Object.entries(D.projection.backtest.held.areas).filter(([, ok]) => !ok)
+      .map(([h]) => ({ 24: "24-hour", 72: "3-day", 168: "7-day" })[h]));
+    await page.locator("details.method summary").click();
+    for (const w of short) await expect(page.locator("#proj-method")).toContainText(w);
+    await expect(page.locator("#proj-method")).toContainText("it needs in the");
   }
 
   await page.getByRole("button", { name: "Keywords", exact: true }).click();
