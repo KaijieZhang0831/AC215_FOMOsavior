@@ -1,0 +1,18 @@
+{
+ "run": "fomo-sft-split_v1-72c0da6c",
+ "date": "2026-11-12",
+ "pipeline_run": "fomosavior-finetune-20261112175208",
+ "tuning_job": "8951767376026664960",
+ "code_version": "e04eebb",
+ "base_model": "gemini-3.5-flash",
+ "adapter_size": 4,
+ "epochs": 2,
+ "split_version": "split_v1",
+ "data_version": "fa1124059b1db141",
+ "files": {
+  "sft_train.jsonl": {"sha256": "72c0da6c51311e8f96009bb6b54a5d26671390e97be88aa2a9d3c16410f2c873", "examples": 353},
+  "sft_validation.jsonl": {"sha256": "7aa983f1b8c0699d1db67cdb40ce78c6ee30182c5e080f8952c47ec2452de358", "examples": 50}
+ },
+ "outcome": "not promoted: rubric coverage of the tuned model vs the deployed setup -0.028, 95% CI [-0.060, +0.003] (README, Run 2)",
+ "how_recorded": "file hashes from `python -m training build` run on commit e04eebb (the image of this run); its train file reproduces the run name's 72c0da6c"
+}

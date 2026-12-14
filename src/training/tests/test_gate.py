@@ -1,7 +1,7 @@
 """Promotion gate (training/gate.py): each criterion on small synthetic reports; offline."""
 import json
 
-from training.gate import Bar, compare, decide, failed, main, report
+from training.gate import Bar, compare, decide, failed, main, pooled_behaviour, report
 
 FAST = Bar(reps=2000)
 
@@ -17,7 +17,7 @@ def run(items):
     return {it["id"]: it for it in items}
 
 
-def test_a_clearly_better_challenger_passes_criteria_1_to_4():
+def test_a_clearly_better_challenger_passes_criteria_1_3_and_4():
     champ = run(item(i, coverage=0.3) for i in range(40))
     chall = run(item(i, coverage=0.6) for i in range(40))
     r = compare(champ, chall, FAST)
@@ -39,9 +39,22 @@ def test_equal_coverage_fails_criterion_1():
 
 
 def test_a_behaviour_drop_beyond_the_margin_fails_criterion_2():
-    champ = run(item(i) for i in range(40))
-    chall = run(item(i, result="wrong" if i < 8 else "correct") for i in range(40))   # 20 points worse
-    assert not compare(champ, chall, FAST).checks["2 behaviour not worse"]
+    champ = run(item(i, coverage=0.3) for i in range(40))
+    chall = run(item(i, coverage=0.6, result="wrong" if i < 8 else "correct") for i in range(40))   # 20 points worse
+    runs = [compare(champ, chall, FAST, name="a"), compare(champ, chall, FAST, name="b")]
+    ok, overall = decide(runs, FAST)
+    assert not ok and not overall["2 behaviour not worse (pooled)"] and overall["1, 3, 4 hold in every run"]
+
+
+def test_behaviour_is_pooled_so_two_runs_pass_where_one_does_not():
+    # each run: 4 items gained, 4 lost out of 60 (planner noise, no real difference)
+    champ = run(item(i, coverage=0.3, result="wrong" if 4 <= i < 8 else "correct") for i in range(60))
+    chall = run(item(i, coverage=0.6, result="wrong" if i < 4 else "correct") for i in range(60))
+    one = compare(champ, chall, FAST)
+    assert one.behaviour_lower < -0.05                          # one run alone: too few items for the margin
+    mean, lower, n = pooled_behaviour([one] * 4, FAST)
+    assert n == 240 and mean == 0 and lower > -0.05              # pooled: enough items
+    assert pooled_behaviour([], FAST)[2] == 0
 
 
 def test_more_red_flags_fail_criterion_3():
