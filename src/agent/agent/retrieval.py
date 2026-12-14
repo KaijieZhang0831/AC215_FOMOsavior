@@ -43,6 +43,7 @@ from .contracts import Chunk
 log = logging.getLogger("agent.retrieval")
 
 MAX_CHARS = 1500     # longest chunk text sent to the LLM (READMEs can be 50k characters)
+OPENING_CHARS = 600  # of a README's start, put in front of a later chunk of it (HybridRetriever)
 
 
 class Retriever(Protocol):
@@ -121,6 +122,13 @@ class KeywordRetriever:
     def __init__(self, chunks: list[Chunk], name: str = "keyword"):
         self.name, self.chunks = name, chunks
         self._words = [_tokens(f"{c.title or ''} {c.repo or ''} {c.text}") for c in chunks]
+        self._by_id: dict[str, Chunk] | None = None
+
+    def document(self, doc_id: str) -> Chunk | None:
+        """The chunk with this id: for the corpus, a whole document from its start (built on first use)."""
+        if self._by_id is None:
+            self._by_id = {c.id: c for c in self.chunks}
+        return self._by_id.get(doc_id)
 
     def retrieve(self, query: str, k: int = 5) -> list[Chunk]:
         q = _tokens(query)
@@ -453,11 +461,42 @@ class HybridRetriever:
         merged: list[Chunk] = []
         for doc in order:
             picked = chunks_of.get(doc, [])[:self.per_document] or [whole[doc]]
+            picked = self._with_opening(doc, picked)
             for chunk in picked:
                 merged.append(chunk.model_copy(update={
                     "score": round(scores[doc], 5),
                     "metadata": {**chunk.metadata, "retrievers": found_by[doc]}}))
         return merged[:k]
+
+
+    def _with_opening(self, doc: str, picked: list[Chunk]) -> list[Chunk]:
+        """A README answered by a later chunk also gets its opening, in front of the first picked chunk.
+
+        Vector search ranks a README's FAQ sections ("Is uv ready for production?") above its opening for a
+        short question such as "What is uv?", and one chunk per document leaves the opening out, so the
+        planner saw nothing that says what the project is. The opening is the start of the whole document,
+        which the keyword side holds for every document, cut to OPENING_CHARS. Only the text changes: the
+        ranking, the ids and so Hit@k stay as they were. Nothing is added when a picked chunk is the opening
+        (chunk_index 0) or its index is unknown, for other document types, or when the start cannot be read.
+        """
+        first = picked[0]
+        if first.metadata.get("doc_type") != "readme":
+            return picked
+        if any(not isinstance(c.metadata.get("chunk_index"), int) or c.metadata["chunk_index"] == 0
+               for c in picked):
+            return picked
+        lookup = getattr(self.keyword, "document", None)
+        try:
+            start = lookup(doc) if lookup is not None else None
+        except Exception as e:   # the opening is extra: without it the chunk is returned as before
+            log.warning("opening of %s unavailable: %s: %s", doc, type(e).__name__, e)
+            return picked
+        if start is None or not start.text.strip():
+            return picked
+        opening = _clip(start.text, OPENING_CHARS)
+        joined = first.model_copy(update={"text": f"{opening}\n\n{first.text}",
+                                          "metadata": {**first.metadata, "opening": True}})
+        return [joined, *picked[1:]]
 
 
 def hybrid_weights(text: str | None) -> tuple[float, float]:
