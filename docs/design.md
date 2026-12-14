@@ -1269,8 +1269,9 @@ with one refusal in two questions also says little, so the report ranks only are
 The loop has not run on real traffic. The cluster answers with the real model since 2026-12-13, but demand logging
 is off there (no manifest sets `FOMO_DEMAND_LOG`), so nothing about visitors' questions is recorded and there is no
 real log to report on; `python -m training.demand sample` writes a made-up log, marked `"sample": true`,
-whose post titles say they are samples, and the page then says so in a notice under its title: "Demo preview ·
-simulated questions. The questions and cited posts on this page are generated samples, not real visitor activity." The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
+whose post titles say they are samples, and the page then says so in a notice under its title, labelled "Demo
+data": "Simulated questions and cited posts are for demonstration, not real visitor activity. Repository metrics
+are real, as of 2026-12-13."; the folded list of posts is titled "Sample cited posts (simulated)". The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
 
 ### Known limitations
 
