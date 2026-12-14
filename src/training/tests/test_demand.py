@@ -385,6 +385,24 @@ def test_page_logo_is_the_frontends_logo():
     assert demand._LOGO in demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
 
 
+def test_page_keeps_the_main_pages_width_and_header():
+    """One scale with the main page (src/frontend/src/styles.css): the same content width, margins and logo height,
+    so the page in the frame at the main page's foot lines up with the cards above it."""
+    import re
+    css = Path(__file__).resolve().parents[3] / "src" / "frontend" / "src" / "styles.css"
+    if not css.is_file():
+        pytest.skip("src/frontend is not available next to src/training")
+    styles = css.read_text(encoding="utf-8")
+    page = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
+    width = re.search(r"--page-w: (\d+px);", styles).group(1)
+    gutter = re.search(r"--gutter: ([^;]+);", styles).group(1).replace(" ", "")
+    assert f"--page-w:{width};" in page and f"--gutter:{gutter};" in page
+    assert "main{max-width:calc(var(--page-w) + 2*var(--gutter));" in page
+    assert ".top-in{max-width:calc(var(--page-w) + 2*var(--gutter));" in page
+    logo = re.search(r"\.logo-svg \{[^}]*height: (\d+px);", styles).group(1)
+    assert f".logo{{display:block;height:{logo};" in page
+
+
 def test_a_cut_description_ends_in_an_ellipsis():
     assert demand.shorten("short") == "short" and demand.shorten("x" * 100) == "x" * 100
     cut = demand.shorten("word " * 40)
