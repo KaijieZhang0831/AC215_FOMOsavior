@@ -1267,6 +1267,7 @@ with one refusal in two questions also says little, so the report ranks only are
 | feedback in the developers' report: each rating joined to the last question of its session, "not helpful" rates per area and keyword, the latest comments | built in this change, tested on made-up logs only |
 | report for developers: `python -m training.demand report LOG.jsonl [--since 7d]`, counts for the whole log or the last N days, refusals and partial answers, the terms rising against the period before, possible data gaps | built in this change, tested on made-up logs only |
 | page for users, "Question trends" (`--html`, with `--db` for the repo lists): a keyword or area cloud for the past 24 hours, 3 or 7 days, word size proportional to the number of questions; a 30-day timeline where hovering a point shows the cloud at that time and clicking a word shows its trend in the same window; the most-starred tracked repos for the chosen keyword (from the metrics snapshot, opened read-only) or, for an area, the pipeline's own hot list (`--hot hot.json`, ranked by stars gained in 30 days); the most cited posts and what is rising. It holds only the derived fields, no behavior or session. One static file, no network. The main page links to it (`src/frontend/public/trends.html`, served by the frontend's nginx at `/trends.html`) | built in this change; now holds made-up questions, and says so on the page |
+| projection of question counts on the page (`report --html --projection`, `training/forecast.py`): an optional switch in the Following panel, the chosen window's total carried 1, 3 or 7 days ahead, the method chosen by a rolling-origin backtest | built after the showcase (2026-12-14), tested on made-up logs only ([below](#projection-of-question-counts-prototype-added-after-the-showcase)) |
 | retrain check that notices a changed question bank (`python -m training.retrain check`) | built in the ML-workflow pull request |
 | a log sink that exports the log to a bucket or BigQuery | planned; creates a cloud resource, so it needs authorisation |
 | a review step for each output | planned; done by hand for now |
@@ -1277,6 +1278,107 @@ real log to report on; `python -m training.demand sample` writes a made-up log, 
 whose post titles say they are samples, and the page then says so in a notice under its title, labelled "Demo
 data": "Simulated questions and cited posts are for demonstration, not real visitor activity. Repository metrics
 are real, as of 2026-12-13."; the folded list of posts is titled "Sample cited posts (simulated)". The page is a snapshot: it changes only when someone exports the log, runs the report again and the frontend is deployed. A page that updates itself would need the agent to read the log, which is a later step.
+
+#### Projection of question counts (prototype, added after the showcase)
+
+**Why.** At the live showcase on 2026-12-14 the professor suggested extending the question-trends chart with
+projections. The Following panel of the trends page now has a **Projection** switch, off by default; with it off
+the page is what it was. It is a prototype on simulated questions: under the projection the page says
+"Illustrative forecast based on simulated question activity. Not a prediction of actual user demand.", and the
+"Demo data" notice under the title stays.
+
+**What it predicts.** For the keyword or area the panel follows: the chart's own quantity, the number of questions
+in the chosen window (24 hours, 3 or 7 days), carried 1, 3 or 7 days past the **forecast origin**, the time of the
+last question in the log (2026-12-13 17:11 UTC on the committed page). It does not predict new topics, visitor
+numbers or repository stars.
+
+**From events, not from the chart's points.** The page embeds one row per question with its time to the second
+(`page_data`), so the complete raw counts are available. The chart's points are rolling totals every 6 hours, so
+neighbouring points share most of their questions; they are never used as observations. `training/forecast.py`
+counts questions in 24-hour periods that end at the origin (Unix seconds, so no time zones or daylight saving). A
+period counts only if the log covered all of it: the log's first, partial period is left out (29 whole periods on
+the committed page, 2026-11-14 17:11 to 2026-12-13 17:11 UTC), and a gap in the log (a time range the caller names)
+makes a period unknown for every term, never zero. Within an observed period a term nobody asked about counts 0. The
+projected windows are rebuilt the way the chart counts: the window ending d days after the origin holds the last
+observed periods plus the projected ones, so the chart's last point and the "Latest observed" number are one count.
+
+**Methods and the choice.** Candidates, simplest first: naive (repeat the last 24 hours, the baseline), seasonal
+naive (the same day a week before), the mean of the last 7 observed days, simple exponential smoothing (SES), and
+Holt's linear trend with a damped trend (phi 0.9). Smoothing constants are fitted per term on the history before the
+origin (least squares of the one-step errors over a fixed grid). Rolling-origin backtest: at every origin with at
+least 14 observed days before it, each method sees only those days and forecasts the total of the next 1, 3 and 7
+days, which is compared with what followed; whether a term qualifies at an origin is decided from its history only,
+and targets that were not observed are skipped. The page uses the candidate with the lowest MAE relative to the naive
+method, averaged over the three horizons (a simpler one within 2 % would be taken instead), one method for all terms.
+On the simulated log:
+
+| Method | MAE of the total, next 1 / 3 / 7 days (questions) | Score: MAE relative to naive, mean of the three |
+|---|---|---|
+| naive (baseline) | 0.88 / 2.58 / 6.30 | 1.00 |
+| seasonal naive | 1.00 / 1.98 / 3.13 | 0.80 |
+| mean of the last 7 days | 0.79 / 1.67 / 3.13 | 0.68 |
+| **simple exponential smoothing (chosen)** | **0.77 / 1.51 / 2.68** | **0.63** |
+| Holt, damped trend | 0.78 / 1.54 / 2.83 | 0.64 |
+| mean of all observed days (reference, not a candidate) | 0.75 / 1.42 / 2.36 | 0.59 |
+
+43 keywords and 12 areas qualified at some origin: 616, 507 and 311 cases at 1, 3 and 7 days, from overlapping folds,
+so not independent. The mean of all observed days did best because the simulator draws most topics at a constant
+rate. It weighs a day four weeks old like yesterday, so it cannot follow a change, and following change is what a
+projection of interest is for (on the committed page SES follows the one topic the simulator makes jump,
+`world-models`, while the mean would project it back down). It is therefore reported as a reference, not a
+candidate. That rule was set after the first run had shown the mean ahead, for the reason given. Among the
+candidates SES is best; Holt is 2 % behind and more complex. No weekly pattern shows: seasonal naive loses at one
+day, and the simulator has none. For areas alone, SES is no better than naive at one day (MAE 0.872 against 0.870).
+The full output is in [`ms5_evidence/projection_backtest.txt`](ms5_evidence/projection_backtest.txt).
+
+**Uncertainty.** The band is the equal-tailed 80 % interval of a Poisson count whose mean is the projection (the
+observed part of a window is added as known). It ignores the uncertainty of the fitted level and assumes no bursts,
+so the backtest checks it. A kind of term gets the band only if the intervals held at least 75 % of the observed
+totals at every horizon from 1 to 7 days, over at least 30 cases each:
+- keywords: 95 % at 1 day falling to 80 % at 7 days, so the band is shown;
+- areas: 91 % falling to 69 %, so the band is not shown. Areas get the projected line and number only.
+
+**Rising, falling, stable.** Shown only where there is a band. Rising: the latest observed total of the window lies
+below the projected interval at the chosen horizon. Falling: above it. Stable: inside it. With a level-only method
+this compares the recent days with the term's usual level. "Rising" means the next days are expected to bring more
+questions than the last window held, not that a trend was found. For example, `security` had 6 questions in the
+last 7 days, and 11.4 are projected for the next 7 (interval 7 to 16).
+
+**Minimum history and fallback.** A term is projected only with at least 14 observed days and 10 questions in them:
+47 of 286 keywords and 14 of 62 areas on the committed page. For any other term the panel says so and shows how
+many questions it has. A log too short for the backtest (fewer than 30 cases at a horizon) gets no projection at
+all, and the page says why.
+
+**What was built.**
+- `training/forecast.py`: counting, methods, backtest, intervals and the page's numbers. `python -m training.forecast
+  backtest LOG.jsonl` prints the comparison.
+- `report --html --projection`: adds a `projection` entry to the page's data. Every other entry is unchanged
+  (compared with the page before).
+- In the page's template: the switch, the horizon buttons, the boundary at the origin, the dashed line, the band,
+  the legend, the two numbers, the label, the notice and the method text.
+
+Everything is computed when the page is written; the browser only draws it. There is no new request to any server,
+no model call and no new data collected, and `FOMO_DEMAND_LOG` and the feedback settings are unchanged.
+
+Tests:
+- 67 in `src/training/tests/test_forecast.py`: counting, missing periods, no look-ahead, non-negative forecasts,
+  intervals, the choice, reproducibility, the committed page against its own rows, and no model or network.
+- 14 browser tests in `src/frontend/e2e/projection.spec.js`: off by default, observed against projected, hover and
+  time travel, keywords and areas, keyboard, both themes from 320 to 1440 px, and the frame on the main page.
+
+**Proposed, not built.**
+- *Guiding data collection.* With real questions, a term projected to rise whose answers are often refused or
+  partial (the developers' report already lists those) would be a candidate for widening `config/areas.yaml` or the
+  corpus, decided by a person as for the rest of the loop.
+- *Real demand.* This needs the team to switch on `FOMO_DEMAND_LOG` after a privacy review, and a log sink. The same
+  command then runs on the export, and the backtest measures real accuracy. Real traffic is bursty, so the Poisson
+  band would likely fail its check and stay off until a negative binomial interval is added. A weekly pattern could
+  be tested after about eight weeks of log.
+- *Repository growth.* This is a separate question from question counts, and it cannot be answered from the current
+  data. In release `v3-20261213-d8896748`, daily star changes were measured on five days only (2026-10-24 to 10-28).
+  Star snapshots exist on 10 days: 9 between 2026-10-16 and 10-28 (none on 10-17 to 10-19 or 10-22) and 2026-12-13,
+  after a 46-day gap. Every other day's star change is NULL by design (`data_breaks`), and GH Archive's watch events
+  are degraded since 2025-05-23. A star forecast first needs daily snapshots that run for weeks.
 
 ### Known limitations
 

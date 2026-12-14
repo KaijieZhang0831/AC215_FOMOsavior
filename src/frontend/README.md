@@ -105,7 +105,13 @@ trends page's template repeats them. The logo's own colours (`public/logo/`, dra
 - **Trends page** (`public/trends.html`, from `training/demand.py`). A ranked view by default (the most asked
   keywords or areas with neutral bars, what is rising) or a word cloud in neutral steps; beside it the word
   followed with its line over 30 days (each point a rolling total of the chosen window, every 6 hours) and its
-  repos; the sample posts folded away; a plain "Demo data" note while the questions are simulated.
+  repos; the sample posts folded away; a plain "Demo data" note while the questions are simulated. Since
+  2026-12-14 (after the showcase) the panel has a **Projection** switch, off by default: the word's rolling total
+  carried 1, 3 or 7 days past the last question, dashed after a boundary, with an 80% band only where the backtest
+  supports one, the latest and the projected value, a rising/falling/stable label, the method, and the notice
+  "Illustrative forecast based on simulated question activity. Not a prediction of actual user demand." The numbers
+  are computed when the page is written (`training/forecast.py`, statistics only); the page draws them and asks no
+  server. Hovering the past still travels in time; the projection stays at the last question.
 
 ### Generated files
 
@@ -114,11 +120,12 @@ trends page's template repeats them. The logo's own colours (`public/logo/`, dra
 uv run --project src/training python -m training.domains --db fomo.duckdb --docs-manifest docs.manifest.json
 uv run --project src/training python -m training.demand sample sample.jsonl     # a made-up log, marked as one
 uv run --project src/training python -m training.demand report sample.jsonl --since 7d \
-    --db fomo.duckdb --hot hot.json --html src/frontend/public/trends.html
+    --db fomo.duckdb --hot hot.json --html src/frontend/public/trends.html --projection
+uv run --project src/training python -m training.forecast backtest sample.jsonl   # how the projection's method was chosen
 ```
 
 The look of `trends.html` is the template in `src/training/training/demand.py`: change it there and write the
-page again, never the generated file.
+page again, never the generated file. Without `--projection` the page has no switch and is the page as it was.
 
 ## Tests
 

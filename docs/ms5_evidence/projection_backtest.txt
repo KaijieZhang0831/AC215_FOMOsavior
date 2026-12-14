@@ -1,0 +1,47 @@
+# uv run --project src/training python -m training.demand sample sample.jsonl
+# uv run --project src/training python -m training.forecast backtest sample.jsonl
+# Run 2026-12-14 20:30 UTC on branch feature-trend-projection (base f6e0c7a, the projection's own code), on a
+# Windows laptop with Python 3.14.7. The log is the made-up one of training.demand sample (seed 0, every
+# entry marked "sample": true): these are SIMULATED questions, so the numbers check the method, they do not measure
+# how well real demand can be predicted. No model, no network: statistics on local files only.
+#
+# Columns: mean absolute error (MAE) and root mean squared error (RMSE) of the total number of questions in the next
+# 1, 3 and 7 days, and the MAE relative to the naive method (repeat the last 24 hours). Cases: (term, origin) pairs
+# of the rolling-origin backtest; the folds overlap, so they are not independent.
+
+SIMULATED questions (training.demand sample): this is a backtest on simulated data, not evidence of real-world accuracy
+forecast origin 2026-12-13 17:11 UTC (the last question); 29 observed 24-hour periods from 2026-11-14 17:11 UTC
+terms that qualify now (>= 14 observed days, >= 10 questions): keywords 47 of 286, areas 14 of 62
+
+all: cases per horizon 1 d: 616, 3 d: 507, 7 d: 311
+  method             MAE 1d  RMSE 1d  rel 1d   MAE 3d  RMSE 3d  rel 3d   MAE 7d  RMSE 7d  rel 7d
+  naive               0.880   1.288  1.000    2.578   3.447  1.000    6.302   8.206  1.000
+  seasonal_naive      1.000   1.407  1.137    1.980   2.625  0.768    3.125   4.003  0.496
+  mean                0.748   0.949  0.850    1.421   1.866  0.551    2.360   3.023  0.374   (reference, never chosen)
+  moving_average      0.789   1.004  0.897    1.669   2.187  0.647    3.125   4.003  0.496
+  ses                 0.773   0.984  0.879    1.514   2.045  0.587    2.680   3.685  0.425   <- chosen
+  holt_damped         0.777   0.998  0.883    1.536   2.165  0.596    2.831   4.390  0.449
+  80% Poisson interval of ses, coverage at 1..7 d: 0.937 0.904 0.866 0.838 0.830 0.815 0.772  -> band shown
+
+keywords: cases per horizon 1 d: 478, 3 d: 393, 7 d: 239; terms 43
+  method             MAE 1d  RMSE 1d  rel 1d   MAE 3d  RMSE 3d  rel 3d   MAE 7d  RMSE 7d  rel 7d
+  naive               0.883   1.261  1.000    2.522   3.324  1.000    6.197   7.931  1.000
+  seasonal_naive      0.954   1.352  1.081    1.885   2.466  0.748    2.921   3.760  0.471
+  mean                0.728   0.909  0.824    1.345   1.745  0.533    2.183   2.791  0.352
+  moving_average      0.762   0.961  0.863    1.574   2.042  0.624    2.921   3.760  0.471
+  ses                 0.744   0.936  0.843    1.409   1.878  0.559    2.425   3.349  0.391
+  holt_damped         0.746   0.945  0.845    1.414   1.952  0.561    2.510   3.940  0.405
+  80% Poisson interval of ses, coverage at 1..7 d: 0.946 0.922 0.880 0.864 0.863 0.840 0.795  -> band shown
+
+areas: cases per horizon 1 d: 138, 3 d: 114, 7 d: 72; terms 12
+  method             MAE 1d  RMSE 1d  rel 1d   MAE 3d  RMSE 3d  rel 3d   MAE 7d  RMSE 7d  rel 7d
+  naive               0.870   1.378  1.000    2.772   3.843  1.000    6.653   9.059  1.000
+  seasonal_naive      1.159   1.583  1.333    2.307   3.113  0.832    3.806   4.723  0.572
+  mean                0.819   1.073  0.941    1.687   2.233  0.609    2.944   3.690  0.443
+  moving_average      0.882   1.140  1.014    1.996   2.627  0.720    3.806   4.723  0.572
+  ses                 0.872   1.133  1.003    1.880   2.538  0.678    3.525   4.627  0.530
+  holt_damped         0.884   1.163  1.017    1.959   2.775  0.707    3.897   5.630  0.586
+  80% Poisson interval of ses, coverage at 1..7 d: 0.906 0.841 0.816 0.748 0.717 0.732 0.694  -> band not shown
+
+mean relative MAE over 1 d, 3 d, 7 d: naive 1.000, seasonal_naive 0.800, mean 0.592, moving_average 0.680, ses 0.630, holt_damped 0.643
+chosen: ses (Simple exponential smoothing): the lowest score among naive, seasonal_naive, moving_average, ses, holt_damped; a simpler candidate within 2% of the best would be preferred; mean is a reference only

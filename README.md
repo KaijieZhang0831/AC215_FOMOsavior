@@ -118,6 +118,9 @@ with a search over all of them, and the question-trends page (a ranked view, the
 same look. It states which data it shows: repo metrics through 2026-12-13
 (data release `v3-20261213-d8896748`), and project documents from the reviewed snapshot of 2026-10-28, which was
 not refreshed with the metrics. The trends page is drawn from a simulated sample of questions and says so.
+After the showcase, following the professor's suggestion there, the trends page gained an optional projection of
+question counts (a switch, off by default; statistics computed offline, no model; labelled as an illustrative
+forecast on simulated questions): see [design](docs/design.md#projection-of-question-counts-prototype-added-after-the-showcase).
 
 <table>
 <tr>
