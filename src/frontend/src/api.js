@@ -32,3 +32,15 @@ async function rateLimitError(res) {
 export async function forgetSession(sessionId) {
   await fetch(`${API_URL}/sessions/${sessionId}`, { method: "DELETE" });
 }
+
+// Was the answer helpful? A comment only when it was not. The API logs it for the offline demand report
+// (python -m training.demand); no model is called.
+export async function sendFeedback(sessionId, helpful, comment = "") {
+  const res = await fetch(`${API_URL}/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ session_id: sessionId, helpful, comment }),
+  });
+  if (!res.ok) throw new Error(`POST /feedback failed: ${res.status}`);
+  return res.json();
+}

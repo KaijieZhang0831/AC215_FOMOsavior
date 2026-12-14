@@ -3,7 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import AnswerCard from "../components/AnswerCard.jsx";
-import EvidencePanel from "../components/EvidencePanel.jsx";
+import EvidencePanel, { StepTimes } from "../components/EvidencePanel.jsx";
 import ErrorCard from "../components/ErrorCard.jsx";
 import QuestionBox from "../components/QuestionBox.jsx";
 import RefusalCard from "../components/RefusalCard.jsx";
@@ -67,16 +67,50 @@ describe("EvidencePanel", () => {
     expect(screen.getByText("SELECT 1")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "uv README" })).toHaveAttribute("href", "https://github.com/astral-sh/uv");
   });
+
+  it("links only plain http(s) sources", () => {
+    render(<EvidencePanel result={{ sources: [
+      { id: "1", source: "hn_story", title: "Bad link", url: "javascript:alert(1)" },
+      { id: "2", source: "readme", title: "Good link", url: "https://github.com/a/b" }] }} />);
+    expect(screen.queryByRole("link", { name: "Bad link" })).not.toBeInTheDocument();
+    expect(screen.getByText("Bad link")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Good link" })).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("says when no document was cited, and how many were retrieved", () => {
+    render(<EvidencePanel result={{ sql: "SELECT 1", sources: [], data_window: { end: "2026-10-28" },
+      trace: { latency_ms: 10, model: "fake", retrieved_ids: ["a", "b", "c"], retrieval_error: null } }} />);
+    expect(screen.getByText(/comes from the metrics database only/)).toBeInTheDocument();
+    expect(screen.getByText(/3 documents retrieved, 0 cited/)).toBeInTheDocument();
+    expect(screen.getByText("up to 2026-10-28")).toBeInTheDocument();
+  });
 });
 
 describe("DomainsPanel", () => {
-  it("lists the domains and reports the one clicked", async () => {
+  const DOMAINS = [
+    { id: "a", name: "Rust databases", description: "Rust databases - engines", group: "data", repo_count: 11, example: "Which projects in Rust databases…?" },
+    { id: "b", name: "Python packaging", description: "Python packaging - installers", group: "data", repo_count: 6, example: "e" },
+    { id: "c", name: "World models", description: "World models - simulators", group: "AI", repo_count: null, example: "e" },
+  ];
+
+  it("lists the areas in their groups and reports the one clicked", async () => {
     const onSelect = vi.fn();
-    render(<DomainsPanel domains={[{ id: "a", name: "Rust databases", repo_count: 11 }, { id: "b", name: "Python packaging", repo_count: 6 }]}
-                         selected="a" onSelect={onSelect} />);
+    render(<DomainsPanel domains={DOMAINS} asOf="2026-10-28" selected="a" onSelect={onSelect} />);
     expect(screen.getByText("11 tracked repos")).toBeInTheDocument();
+    expect(screen.getByText("3 tracked areas")).toBeInTheDocument();
+    expect(screen.getByText("data")).toBeInTheDocument();
+    expect(screen.getByText(/Repo counts as of 2026-10-28/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Python packaging/ }));
-    expect(onSelect).toHaveBeenCalledWith("b");
+    expect(onSelect).toHaveBeenCalledWith(DOMAINS[1]);
+  });
+
+  it("filters the areas by the search box", async () => {
+    render(<DomainsPanel domains={DOMAINS} selected={null} onSelect={() => {}} />);
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search areas" }), "simulat");
+    expect(screen.getByRole("button", { name: /World models/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Rust databases/ })).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole("searchbox"), "zzz");
+    expect(screen.getByText(/No area matches/)).toBeInTheDocument();
   });
 });
 
@@ -95,5 +129,20 @@ describe("clarify, refuse and error cards", () => {
     render(<ErrorCard result={{ answer: "Something failed.", error: "SQL failed twice" }} />);
     expect(screen.getByText("Something failed.")).toBeInTheDocument();
     expect(screen.getByText("SQL failed twice")).toBeInTheDocument();
+  });
+});
+
+
+describe("StepTimes and data freshness", () => {
+  it("draws one bar per step in workflow order, and nothing without steps", () => {
+    const { container } = render(<StepTimes steps={{ answer: 300, retrieve: 100, plan: 600 }} total={1000} />);
+    expect([...container.querySelectorAll(".step-name")].map((e) => e.textContent)).toEqual(["retrieve", "plan", "answer"]);
+    expect(container.querySelectorAll(".step-bar span")[1].style.width).toBe("60%");
+    expect(render(<StepTimes steps={{}} />).container).toBeEmptyDOMElement();
+  });
+
+  it("says how recent the data is", () => {
+    render(<AnswerCard result={{ behavior: "answer", answer: "a", table: null, data_window: { start: "2026-09-28", end: "2026-10-28" } }} />);
+    expect(screen.getByText("Data up to 2026-10-28")).toBeInTheDocument();
   });
 });

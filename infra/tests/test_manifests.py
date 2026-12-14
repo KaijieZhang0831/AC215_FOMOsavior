@@ -125,13 +125,14 @@ def test_network_policies_let_only_the_frontend_reach_the_agent_and_only_the_age
 
 
 @pytest.mark.parametrize("overlay", OVERLAYS)
-def test_nginx_forwards_three_requests_of_the_api_and_nothing_else(overlay):
+def test_nginx_forwards_four_requests_of_the_api_and_nothing_else(overlay):
     conf = config(overlay, "frontend-nginx")["default.conf"]
-    assert re.findall(r"proxy_pass\s+(\S+);", conf) == ["http://agent_api/ask", "http://agent_api/sessions/$1",
-                                                        "http://agent_api/health"]
+    assert re.findall(r"proxy_pass\s+(\S+);", conf) == ["http://agent_api/ask", "http://agent_api/feedback",
+                                                        "http://agent_api/sessions/$1", "http://agent_api/health"]
     assert re.search(r"upstream agent_api \{\s*server agent-api:8000;\s*\}", conf)       # the Service's name and port
     assert "rag-api" not in "\n".join(line for line in conf.splitlines() if not line.lstrip().startswith("#"))
-    for location, method in (("= /api/ask", "POST"), ('~ "^/api/sessions/([A-Za-z0-9_-]{1,64})$"', "DELETE"),
+    for location, method in (("= /api/ask", "POST"), ("= /api/feedback", "POST"),
+                             ('~ "^/api/sessions/([A-Za-z0-9_-]{1,64})$"', "DELETE"),
                              ("= /api/health", "GET")):
         header = f"location {location} {{"
         inside = conf[conf.index(header) + len(header):]
@@ -139,7 +140,10 @@ def test_nginx_forwards_three_requests_of_the_api_and_nothing_else(overlay):
     assert re.search(r"location /api/ \{\s*return 404;\s*\}", conf)         # /docs, /openapi.json, anything else
     assert "client_max_body_size 16k;" in conf
     # the limiter's client is the address nginx saw, appended last: a caller cannot choose it
-    assert conf.count("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;") == 2
+    assert conf.count("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;") == 3
+    # only the trends page may be framed, and only by the same address (the main page shows it at its foot)
+    assert conf.count("X-Frame-Options SAMEORIGIN") == 1 and "location = /trends.html" in conf
+    assert conf.count("X-Frame-Options DENY") == 2
     assert "location = /healthz" in conf and 'return 200 "ok\\n";' in conf
 
 

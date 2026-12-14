@@ -6,7 +6,7 @@
 //
 // The API is the agent's POST /ask (src/agent/agent/api.py). Every response has a
 // `behavior`: answer | partial | clarify | refuse | error (see src/agent/agent/contracts.py).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ask, forgetSession } from "./api.js";
 import DomainsPanel from "./components/DomainsPanel.jsx";
 import QuestionBox from "./components/QuestionBox.jsx";
@@ -15,12 +15,12 @@ import AnswerCard from "./components/AnswerCard.jsx";
 import EvidencePanel from "./components/EvidencePanel.jsx";
 import RefusalCard from "./components/RefusalCard.jsx";
 import ErrorCard from "./components/ErrorCard.jsx";
+import Feedback from "./components/Feedback.jsx";
+import TrendsSection from "./components/TrendsSection.jsx";
 
-// Tracked domains (static for now; the corpus follows 63 areas, see config/areas.yaml). Lives outside the component.
-const DOMAINS = [
-  { id: "rust-database", name: "Rust databases", repo_count: 11 },
-  { id: "python-packaging", name: "Python packaging", repo_count: 6 },
-];
+// The areas the corpus tracks (config/areas.yaml) with repo counts from a metrics snapshot, written offline by
+// `python -m training.domains --db fomo.duckdb`; imported at build time.
+import DOMAINS from "./domains.json";
 
 // The API's health check, for the error message. VITE_API_URL=/ (Kubernetes) means this page's own address.
 function healthUrl() {
@@ -29,21 +29,34 @@ function healthUrl() {
 }
 
 export default function App() {
-  const [domain, setDomain] = useState("rust-database"); // selected domain
+  const [domain, setDomain] = useState(null);           // the area clicked last
   const [question, setQuestion] = useState("");          // text in the question box
   const [result, setResult] = useState(null);            // AgentResponse from the API
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);              // API not reachable, or too many questions (429)
   const [sessionId, setSessionId] = useState(null);      // keeps the conversation going
+  const [asked, setAsked] = useState("");                // the last question sent, for "Try again"
+  const [answers, setAnswers] = useState(0);             // counts responses, so each gets a fresh feedback row
+  const [elapsed, setElapsed] = useState(0);             // seconds since the question was sent
+
+  // while waiting: count the seconds, so a slow answer does not look like a frozen page
+  useEffect(() => {
+    if (!loading) return undefined;
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [loading]);
 
   // Called by the Ask button
-  async function submit() {
-    if (!question.trim()) return;
+  async function submit(text = question) {
+    if (!text.trim() || loading) return;
     setLoading(true);
     setError(null);
+    setAsked(text);
     try {
-      const resp = await ask(question, sessionId); // send the question and wait for the answer
+      const resp = await ask(text, sessionId);     // send the question and wait for the answer
       setResult(resp);                             // show the answer
+      setAnswers((n) => n + 1);
       setSessionId(resp.session_id);               // remember the conversation
       if (resp.behavior === "clarify") setQuestion(""); // empty box for the user's reply
     } catch (e) {
@@ -77,27 +90,42 @@ export default function App() {
           </picture>
           <span className="tagline">Know what&apos;s actually trending before you jump in</span>
         </div>
-        <button className="btn" onClick={newChat}>New chat</button>
+        <div className="header-actions">
+          <a className="trends-link" href="#trends">See what other users care about &darr;</a>
+          <button className="btn" onClick={newChat}>New chat</button>
+        </div>
       </header>
 
       <main className="grid">
-        <DomainsPanel domains={DOMAINS} selected={domain} onSelect={setDomain} />
+        <DomainsPanel domains={DOMAINS.domains} asOf={DOMAINS.as_of} selected={domain}
+                      onSelect={(d) => { setDomain(d.id); setQuestion(d.example); }} />
 
         <section className="center">
           <QuestionBox
             value={question}
             onChange={setQuestion}
-            onSubmit={submit}
+            onSubmit={() => submit()}
             loading={loading}
             placeholder={behavior === "clarify" ? "Type your answer to the question above..." : undefined}
           />
-          {error && <div className="card error">{error}</div>}
+          {loading && (
+            <div className="card muted small progress" role="status">
+              Working on it… {elapsed} s (find sources, plan, run the query, write the answer)
+            </div>
+          )}
+          {error && (
+            <div className="card error">
+              {error}
+              {asked && <div><button className="btn small" onClick={() => submit(asked)}>Try again</button></div>}
+            </div>
+          )}
 
           {/* Show a different card depending on behavior */}
           {behavior === "clarify" && <ClarifyRow message={result.answer} />}
           {isAnswer && <AnswerCard result={result} />}
           {behavior === "refuse" && <RefusalCard result={result} />}
-          {behavior === "error" && <ErrorCard result={result} />}
+          {behavior === "error" && <ErrorCard result={result} onRetry={asked ? () => submit(asked) : undefined} />}
+          {(isAnswer || behavior === "refuse") && !loading && <Feedback key={answers} sessionId={result.session_id} />}
         </section>
 
         <aside className="right">
@@ -110,6 +138,8 @@ export default function App() {
           )}
         </aside>
       </main>
+
+      <TrendsSection />
     </div>
   );
 }

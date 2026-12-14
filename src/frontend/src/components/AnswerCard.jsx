@@ -1,10 +1,11 @@
 // (4) Answer card: the answer text, a "partial" note, and the result table if there is one
 export default function AnswerCard({ result }) {
-  const { behavior, answer, table } = result;
+  const { behavior, answer, table, data_window } = result;
   return (
     <div className="card">
       <div className="label">{behavior === "partial" ? "Partial answer" : "Answer"}</div>
       <p className="answer">{answer}</p>
+      {data_window?.end && <p className="muted small freshness">Data up to {data_window.end}</p>}
       {behavior === "partial" && (
         <p className="muted small">Only part of this question can be answered with the data we have.</p>
       )}

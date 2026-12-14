@@ -4,7 +4,7 @@ export default function RefusalCard({ result }) {
     <div className="card refusal">
       <div className="label">Can&apos;t answer this one</div>
       <p>{result.answer}</p>
-      <p className="muted small">We only track the repos listed on the left, using GitHub, Hacker News and PyPI data.</p>
+      <p className="muted small">We only track the areas listed on the left, using GitHub, Hacker News and PyPI data.</p>
     </div>
   );
 }

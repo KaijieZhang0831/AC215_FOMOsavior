@@ -76,7 +76,7 @@ def pipeline_calls(sample: bool, serve: bool = False) -> list[str]:
 
 def health_answer(db: str, exists: bool) -> dict:
     return {"status": "ok", "llm": "fake", "model": "fake", "retriever": "http", "db": db, "db_exists": exists,
-            "model_stopped": None}
+            "model_stopped": None, "demand_log": False}
 
 
 @contextmanager

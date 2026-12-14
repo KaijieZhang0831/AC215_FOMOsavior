@@ -31,10 +31,10 @@ import duckdb
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import llm as llm_mod, sqlguard, workflow
+from . import demand_fields, llm as llm_mod, sqlguard, workflow
 from .circuit import CircuitBreaker
 from .content_filter import clean_table
-from .contracts import AgentResponse, AskRequest
+from .contracts import AgentResponse, AskRequest, FeedbackRequest
 from .memory import SessionMemory
 from .ratelimit import RateLimiter, client_key, forwarded_hops
 from .retrieval import Retriever, get_retriever
@@ -60,15 +60,19 @@ def request_level(resp: AgentResponse) -> int:
     return logging.INFO
 
 
-def request_fields(req: AskRequest, resp: AgentResponse, version: str | None) -> dict:
-    """One structured log entry per /ask (jsonPayload on Cloud Logging). The question text is not
-    logged, only its length, so nothing a user types ends up in the logs."""
+def request_fields(req: AskRequest, resp: AgentResponse, version: str | None, demand: bool = False) -> dict:
+    """One structured log entry per /ask (jsonPayload on Cloud Logging). The question text is never logged, only
+    its length; with demand logging on (FOMO_DEMAND_LOG=1, off by default) also a few keywords, repos, SQL areas
+    and cited posts (demand_fields.py), for the offline demand report (python -m training.demand)."""
     t = resp.trace
-    return {"event": "ask", "session_id": resp.session_id, "behavior": resp.behavior,
+    fields = {"event": "ask", "session_id": resp.session_id, "behavior": resp.behavior,
             "latency_ms": t.latency_ms, "steps_ms": t.steps_ms, "llm_calls": t.llm_calls,
             "sql_attempts": t.sql_attempts, "retrieved": len(t.retrieved_ids), "model": t.model,
             "data_version": version, "question_chars": len(req.question),
             "error": resp.error, "answer_error": t.answer_error, "retrieval_error": t.retrieval_error}
+    if demand:
+        fields.update(demand_fields.fields(req.question, resp.sql, resp.sources))
+    return fields
 
 
 STOPPED_ANSWER = ("The model is switched off: the provider refused a request, so this service stopped calling "
@@ -103,6 +107,8 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
     memory = memory or SessionMemory()
 
     log.info("request limits for /ask: %s", limiter.describe())
+    demand_log = demand_fields.enabled()
+    log.info("demand logging (keywords and feedback, FOMO_DEMAND_LOG): %s", "on" if demand_log else "off")
 
     app = FastAPI(title="FOMOsavior agent")
     app.add_middleware(CORSMiddleware, allow_origins=os.environ.get("FOMO_CORS_ORIGINS", "*").split(","),
@@ -113,7 +119,8 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
         return {"status": "ok", "llm": llm_mod.provider_name(), "model": model,
                 "retriever": retriever.name if retriever else "none",
                 "db": str(db_path), "db_exists": db_path.exists(),
-                "model_stopped": breaker.stopped}   # None while model calls are allowed; still a 200 when set
+                "model_stopped": breaker.stopped,   # None while model calls are allowed; still a 200 when set
+                "demand_log": demand_log}
 
     @app.post("/ask", response_model=AgentResponse,
               responses={429: {"description": "A request limit is reached. detail: {error, limit, retry_after_s, "
@@ -154,8 +161,23 @@ def create_app(db_path: Path | str | None = None, llm: workflow.LLM | None = Non
                                                          ("answer_error", resp.trace.answer_error)) if v)
         log.log(request_level(resp), "ask session=%s behavior=%s total_ms=%d steps_ms=%s%s", resp.session_id,
                 resp.behavior, resp.trace.latency_ms, resp.trace.steps_ms, problems,
-                extra={"fields": request_fields(req, resp, version)})
+                extra={"fields": request_fields(req, resp, version, demand_log)})
         return resp
+
+    # no model is called, so this limit only keeps a script from filling the log; it is not FOMO_RATE_*
+    feedback_limit = RateLimiter(per_client=20, per_minute=300)
+
+    @app.post("/feedback")
+    def feedback(req: FeedbackRequest, request: Request) -> dict:
+        refused = feedback_limit.check(client_key(request, hops))
+        if refused:
+            raise HTTPException(status_code=429, detail=refused.detail(),
+                                headers={"Retry-After": str(refused.retry_after_s)})
+        if not demand_log:            # off by default: accepted, so the page works, but nothing is kept
+            return {"ok": True, "recorded": False}
+        fields = demand_fields.feedback_fields(req.session_id, req.helpful, req.comment)
+        log.info("feedback session=%s helpful=%s", req.session_id, req.helpful, extra={"fields": fields})
+        return {"ok": True, "recorded": True}
 
     @app.delete("/sessions/{session_id}")
     def forget(session_id: str) -> dict:
