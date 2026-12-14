@@ -12,10 +12,12 @@ function Shapes({ shapes }) {
   ));
 }
 
-export default function Logo({ busy = false }) {
+// `decorative`: a second copy (the foot's), hidden from assistive technology: the header's logo names the site.
+export default function Logo({ busy = false, decorative = false }) {
+  const name = decorative ? { "aria-hidden": "true", focusable: "false" } : { role: "img", "aria-label": "FOMOsavior" };
   return (
-    <svg className={`logo-svg${busy ? " is-busy" : ""}`} viewBox={LOGO.viewBox} role="img" aria-label="FOMOsavior">
-      <title>FOMOsavior</title>
+    <svg className={`logo-svg${busy ? " is-busy" : ""}`} viewBox={LOGO.viewBox} {...name}>
+      {!decorative && <title>FOMOsavior</title>}
       <Shapes shapes={LOGO.shapes} />
     </svg>
   );

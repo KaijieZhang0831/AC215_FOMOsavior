@@ -8,14 +8,16 @@
 // `behavior`: answer | partial | clarify | refuse | error (see src/agent/agent/contracts.py).
 //
 // Layout, top to bottom: header (logo, Areas, Trends, theme, New chat) / the hero: headline, the question field
-// with the logo's face and the example chips, the data in three numbers / the answer with its evidence / the
-// tracked areas (categories, the first few of one, a search over all) / question trends / where the data comes from.
+// with the logo's face and the example chips, the data in three numbers / "Every answer shows its work." (before
+// the first question) or the answer with its evidence / the tracked areas (categories, the first few of one, a
+// search over all) / question trends / the foot: the logo, a caution, and which data the page shows.
 import { useEffect, useRef, useState } from "react";
 import { ask, forgetSession } from "./api.js";
 import { useTheme } from "./theme.js";
-import { Mascot } from "./components/Logo.jsx";
+import Logo, { Mascot } from "./components/Logo.jsx";
 import SiteHeader from "./components/SiteHeader.jsx";
 import PixelField from "./components/PixelField.jsx";
+import HowItWorks from "./components/HowItWorks.jsx";
 import DomainsPanel from "./components/DomainsPanel.jsx";
 import QuestionBox from "./components/QuestionBox.jsx";
 import ClarifyRow from "./components/ClarifyRow.jsx";
@@ -158,16 +160,13 @@ export default function App() {
                     <div className="stat"><dt>repo metrics through</dt><dd>{longDate(DOMAINS.as_of)}</dd></div>
                   )}
                 </dl>
-                <p className="muted small hero-note">
-                  Every answer shows its work. The SQL, metric definition, data window and sources behind each answer
-                  show up next to it.
-                </p>
               </>
             )}
           </div>
         </section>
 
         <div className="page">
+          {!started && <HowItWorks />}
           {started && (
             <section className={`results${isAnswer ? " has-evidence" : ""}`}>
               <div className="results-main">
@@ -210,16 +209,27 @@ export default function App() {
         </div>
       </main>
 
+      {/* The foot reads the data's days and release from domains.json: the documents are an older snapshot than the
+          metrics, and the page says so. */}
       <footer className="site-footer">
-        <p>
-          Repo metrics{DOMAINS.as_of ? <> through <b>{DOMAINS.as_of}</b></> : null}
-          {DOMAINS.data_version ? <> (data release <code>{DOMAINS.data_version}</code>)</> : null}.
-          {DOMAINS.docs?.generated_at ? (
-            <> Project documents (READMEs, release notes, Hacker News posts) are a reviewed snapshot
-              of <b>{DOMAINS.docs.generated_at}</b>; they were not refreshed with the metrics.</>
-          ) : null}
-        </p>
-        <p>Answers are written by an AI model from this data and can be wrong: check the evidence next to each answer.</p>
+        <div className="footer-inner">
+          <div className="footer-brand">
+            <span className="footer-logo"><Logo decorative /></span>
+            <p className="footer-note">
+              Answers are written by an AI model from this data and can be wrong. Check the evidence next to each answer.
+            </p>
+          </div>
+          <dl className="footer-facts">
+            {DOMAINS.as_of && <div><dt>Repository metrics through</dt><dd>{DOMAINS.as_of}</dd></div>}
+            {DOMAINS.docs?.generated_at && (
+              <div>
+                <dt>Document corpus snapshot</dt>
+                <dd>{DOMAINS.docs.generated_at} <span className="footer-aside">(not refreshed with the metrics)</span></dd>
+              </div>
+            )}
+            {DOMAINS.data_version && <div><dt>Data release</dt><dd data-fact="release">{DOMAINS.data_version}</dd></div>}
+          </dl>
+        </div>
       </footer>
     </div>
   );

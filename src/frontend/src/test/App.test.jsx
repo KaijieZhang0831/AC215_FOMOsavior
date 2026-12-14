@@ -30,9 +30,24 @@ afterEach(() => {
 });
 
 describe("App", () => {
-  it("starts with an empty state that says what will appear", () => {
-    render(<App />);
-    expect(screen.getByText(/The SQL, metric definition, data window and sources/)).toBeInTheDocument();
+  it("starts by saying what every answer shows, without a made-up example answer", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => reply(ANSWER)));
+    const { container } = render(<App />);
+    const section = screen.getByRole("region", { name: "Every answer shows its work." });
+    const items = [...section.querySelectorAll(".how-item")].map((li) => [li.querySelector("h3").textContent, li.querySelector("p").textContent]);
+    expect(items).toEqual([
+      ["SQL query", "The exact query behind the numbers."],
+      ["Metric definition", "What was measured, and how."],
+      ["Data window", "The dates the answer covers."],
+      ["Sources", "The READMEs, release notes and posts it drew on."],
+    ]);
+    expect(section.querySelectorAll(".how-icon")).toHaveLength(4);
+    expect(section.querySelector("table, pre, a")).toBeNull();              // no example numbers, SQL or sources
+    const order = [...container.querySelectorAll(".stats, .how, #areas")].map((el) => el.className || el.id);
+    expect(order).toEqual(["stats", "how", "areas"]);                        // between the data strip and the areas
+    await ask("q");
+    await screen.findByText("Turso gained the most stars.");
+    expect(screen.queryByRole("region", { name: "Every answer shows its work." })).toBeNull();   // the real evidence is beside the answer
   });
 
   it("shows the question trends at the foot of the page, linked from the header", () => {
@@ -356,6 +371,16 @@ describe("theme, logo and layout", () => {
     const perArea = DOMAINS.domains.reduce((n, d) => n + (d.repo_count || 0), 0);
     expect(perArea).toBeGreaterThanOrEqual(DOMAINS.repos);
     expect(screen.getByText(/A repo in more than one area counts in each/)).toBeInTheDocument();
+    const facts = [...container.querySelectorAll(".footer-facts > div")]
+      .map((d) => [d.querySelector("dt").textContent, d.querySelector("dd").textContent]);
+    expect(facts).toEqual([
+      ["Repository metrics through", DOMAINS.as_of],
+      ["Document corpus snapshot", `${DOMAINS.docs.generated_at} (not refreshed with the metrics)`],
+      ["Data release", DOMAINS.data_version],
+    ]);
+    expect(container.querySelector(".site-footer .logo-svg")).toHaveAttribute("aria-hidden", "true");   // the header's logo names the site
+    expect(screen.getByText("Answers are written by an AI model from this data and can be wrong. Check the evidence next to each answer."))
+      .toBeInTheDocument();
     const foot = container.querySelector(".site-footer").textContent;
     expect(foot).toContain(DOMAINS.as_of);
     expect(foot).toContain(DOMAINS.data_version);

@@ -187,9 +187,8 @@ test("an example question fills the box and is sent only by the visitor", async 
 
 test("the main page and the trends page state the same data release, and say the questions are simulated", async ({ page }) => {
   await page.goto("/");
-  const foot = await page.locator(".site-footer").innerText();
-  const release = /data release (\S+)\)/.exec(foot)?.[1];
-  expect(release).toBeTruthy();
+  const release = (await page.locator('.site-footer [data-fact="release"]').innerText()).trim();
+  expect(release).toMatch(/^v\d/);
   await expect(page.locator(".site-footer")).toContainText("not refreshed with the metrics");   // documents are older
   await page.goto("/trends.html");
   await expect(page.locator("#prov")).toContainText(release);
@@ -303,6 +302,22 @@ for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
     expect(problems).toEqual([]);
   });
 }
+
+test("every answer shows its work: four items in a row on a desktop, one column on a phone, before the areas", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const section = page.getByRole("region", { name: "Every answer shows its work." });
+  await expect(section.locator(".how-item")).toHaveCount(4);
+  const tops = await section.locator(".how-item").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);                                   // one row
+  const y = async (sel) => (await page.locator(sel).boundingBox()).y;
+  expect(await y(".stats")).toBeLessThan(await y(".how"));
+  expect(await y(".how")).toBeLessThan(await y("#areas"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lefts = await section.locator(".how-item").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(1);                                  // stacked
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+});
 
 test("the first screen: headline, question field and chips at 1440x900; the field at 390x844", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
