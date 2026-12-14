@@ -104,7 +104,7 @@ export default function App() {
     setError(null);
   }
 
-  // an area fills the question box and brings it back into view (on a phone the areas sit below it)
+  // an area fills the question box and brings it back into view (the areas sit below it)
   function pickDomain(d) {
     setDomain(d.id);
     setQuestion(d.example);
@@ -156,10 +156,20 @@ export default function App() {
           </div>
           {!started && (
             <>
+              {/* "repos" is every repo ranked in an area (repo_trends), counted once even when it is in two areas;
+                  the counts in "Browse areas" count it in each (training.domains) */}
               <ul className="facts" aria-label="What the data covers">
-                <li><b>{DOMAINS.domains.length}</b> areas tracked</li>
-                {repos != null && <li><b>{repos.toLocaleString("en-US")}</b> repos</li>}
-                {DOMAINS.as_of && <li>repo metrics through <b>{longDate(DOMAINS.as_of)}</b></li>}
+                <li className="fact"><b className="fact-value">{DOMAINS.domains.length}</b> <span className="fact-label">areas tracked</span></li>
+                {repos != null && (
+                  <li className="fact">
+                    <b className="fact-value">{repos.toLocaleString("en-US")}</b> <span className="fact-label">repos in these areas</span>
+                  </li>
+                )}
+                {DOMAINS.as_of && (
+                  <li className="fact fact-date">
+                    <span className="fact-label">repo metrics through</span> <b className="fact-value">{longDate(DOMAINS.as_of)}</b>
+                  </li>
+                )}
               </ul>
               <p className="muted small hero-note">
                 Every answer shows its work. The SQL, metric definition, data window and sources behind each answer

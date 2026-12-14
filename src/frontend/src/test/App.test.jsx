@@ -290,12 +290,29 @@ describe("theme, logo and layout", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("keeps the example cards after the first answer, and they still only fill the box", async () => {
+    const fetch = vi.fn(() => reply(ANSWER));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    await ask("Which Rust databases are hot?");
+    await screen.findByText("Turso gained the most stars.");
+    await userEvent.click(screen.getByRole("button", { name: EXAMPLES[1] }));
+    expect(screen.getByRole("textbox")).toHaveValue(EXAMPLES[1]);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("states its data from domains.json: areas, repos, dates and the release, none typed into the page", () => {
     const { container } = render(<App />);
-    const facts = container.querySelector(".facts").textContent;
-    expect(facts).toContain(`${DOMAINS.domains.length} areas tracked`);
-    expect(facts).toContain(`${DOMAINS.repos.toLocaleString("en-US")} repos`);
-    expect(facts).toContain(longDate(DOMAINS.as_of));
+    const facts = [...container.querySelectorAll(".facts .fact")].map((li) => li.textContent);
+    expect(facts).toEqual([
+      `${DOMAINS.domains.length} areas tracked`,
+      // each repo once, though some are in two areas: the areas' own counts add up to more
+      `${DOMAINS.repos.toLocaleString("en-US")} repos in these areas`,
+      `repo metrics through ${longDate(DOMAINS.as_of)}`,
+    ]);
+    const perArea = DOMAINS.domains.reduce((n, d) => n + (d.repo_count || 0), 0);
+    expect(perArea).toBeGreaterThanOrEqual(DOMAINS.repos);
+    expect(screen.getByText(/a repo in more than one area counts in each/)).toBeInTheDocument();
     const foot = container.querySelector(".site-footer").textContent;
     expect(foot).toContain(DOMAINS.as_of);
     expect(foot).toContain(DOMAINS.data_version);

@@ -1,12 +1,16 @@
 // Unit tests: each component rendered on its own with a fixed AgentResponse (shape: src/agent/agent/contracts.py).
-import { render, screen } from "@testing-library/react";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { useState } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import AnswerCard from "../components/AnswerCard.jsx";
 import EvidencePanel, { StepTimes, copyText } from "../components/EvidencePanel.jsx";
 import Markdown, { blocks } from "../components/Markdown.jsx";
 import ErrorCard from "../components/ErrorCard.jsx";
-import QuestionBox from "../components/QuestionBox.jsx";
+import QuestionBox, { EXAMPLES } from "../components/QuestionBox.jsx";
 import RefusalCard from "../components/RefusalCard.jsx";
 import ClarifyRow from "../components/ClarifyRow.jsx";
 import DomainsPanel from "../components/DomainsPanel.jsx";
@@ -33,6 +37,58 @@ describe("QuestionBox", () => {
     render(<QuestionBox value="" onChange={onChange} onSubmit={() => {}} loading={false} />);
     await userEvent.click(screen.getByRole("button", { name: "What is uv?" }));
     expect(onChange).toHaveBeenCalledWith("What is uv?");
+  });
+
+  it("shows the examples as four cards, each with an icon and its kind, named by its question alone", async () => {
+    const onChange = vi.fn();
+    const onSubmit = vi.fn();
+    const { container } = render(<QuestionBox value="" onChange={onChange} onSubmit={onSubmit} loading={false} />);
+    const cards = [...container.querySelectorAll(".examples-grid .example")];
+    expect(cards).toHaveLength(EXAMPLES.length);
+    expect(screen.getByRole("group", { name: "Try an example" })).toBeInTheDocument();
+    for (const [i, card] of cards.entries()) {
+      expect(card.querySelector(".example-icon svg")).not.toBeNull();
+      expect(card.querySelector(".example-kind").textContent).not.toBe("");
+      expect(screen.getByRole("button", { name: EXAMPLES[i] })).toBe(card);     // the kind is not part of its name
+      await userEvent.click(card);
+      expect(onChange).toHaveBeenLastCalledWith(EXAMPLES[i]);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("keeps a long question whole: the box is a text area that grows with it", () => {
+    const long = "Which open-source workflow orchestration projects gained the most stars in the past 30 days? ".repeat(4);
+    const { rerender } = render(<QuestionBox value="" onChange={() => {}} onSubmit={() => {}} loading={false} />);
+    const box = screen.getByRole("textbox", { name: "Your question" });
+    expect(box.tagName).toBe("TEXTAREA");
+    expect(box).toHaveAttribute("maxLength", "2000");
+    // jsdom lays nothing out: this box reports a height that grows with its text, as a browser's does
+    Object.defineProperty(box, "scrollHeight", { configurable: true, get() { return 52 + 26 * Math.floor(this.value.length / 80); } });
+    rerender(<QuestionBox value="short" onChange={() => {}} onSubmit={() => {}} loading={false} />);
+    expect(box.style.height).toBe("52px");
+    rerender(<QuestionBox value={long} onChange={() => {}} onSubmit={() => {}} loading={false} />);
+    expect(box).toHaveValue(long);
+    expect(box.style.height).toBe(`${52 + 26 * Math.floor(long.length / 80)}px`);
+  });
+
+  it("asks on Enter, starts a new line on Shift+Enter, and does nothing on the Enter that ends a composition", async () => {
+    function Box({ onSubmit }) {
+      const [text, setText] = useState("");
+      return <QuestionBox value={text} onChange={setText} onSubmit={onSubmit} loading={false} />;
+    }
+    const onSubmit = vi.fn();
+    render(<Box onSubmit={onSubmit} />);
+    const box = screen.getByRole("textbox", { name: "Your question" });
+    await userEvent.type(box, "first line{Shift>}{Enter}{/Shift}second line");
+    expect(box).toHaveValue("first line\nsecond line");
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: "Enter", isComposing: true });     // e.g. choosing a Chinese word
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+    expect(onSubmit).not.toHaveBeenCalled();
+    await userEvent.type(box, "{Enter}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(box).toHaveValue("first line\nsecond line");              // Enter sent it, it did not add a line
+    expect(box).toHaveAccessibleDescription(/Shift \+ Enter for a new line/);
   });
 });
 
@@ -112,6 +168,17 @@ describe("DomainsPanel", () => {
     expect(screen.queryByRole("button", { name: /Rust databases/ })).not.toBeInTheDocument();
     await userEvent.type(screen.getByRole("searchbox"), "zzz");
     expect(screen.getByText(/No area matches/)).toBeInTheDocument();
+  });
+
+  it("heads each group with how many areas it has, and lists them all without a scrollbar of its own", () => {
+    render(<DomainsPanel domains={DOMAINS} asOf="2026-10-28" selected={null} onSelect={() => {}} />);
+    expect(screen.getByRole("heading", { level: 3, name: "data 2" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "AI 1" })).toBeInTheDocument();
+    expect(screen.getByText(/a repo in more than one area counts in each/)).toBeInTheDocument();
+    // the style sheet as text (Vitest hands a test an empty string for an imported .css file)
+    const css = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
+    const list = /\.domain-list \{([^}]*)\}/.exec(css)[1];
+    expect(list).not.toMatch(/max-height|overflow/);                   // the page scrolls, not the list
   });
 });
 
