@@ -399,6 +399,7 @@ details[open] > summary::before { content: "\2013"; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .logo-eye, .mascot, .mascot.is-busy, .progress-text .dots span { animation: none; }
+  /* as specific as the rules that start the animations (".is-busy .logo-eye", ".dots span:nth-child(2)"), so these win */
+  .logo-eye, .is-busy .logo-eye, .mascot, .mascot.is-busy, .progress-text .dots span:nth-child(n) { animation: none; }
   *, *::before, *::after { transition: none !important; }
 }
