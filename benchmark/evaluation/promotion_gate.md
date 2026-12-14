@@ -8,6 +8,25 @@ agent answers new questions better. Before a challenger (for example a fine-tune
 champion (the deployed answer model), it has to clear a bar on the held-out test split that is **fixed before
 the result is seen**, so the bar cannot be moved to fit a result.
 
+## Status at Milestone 5
+
+- **Which model serves.** GKE answers with the **real Gemini base model**, `gemini-3.8-flash` on Vertex AI: the
+  untuned champion of runs 1 and 2. No `LLM_ANSWER_MODEL` is set, so no tuned model answers. (The cluster
+  answered with the offline fake LLM until it was switched for the showcase; the evidence files of 2026-12-12
+  are from before the switch.)
+- **The decision to keep the base model is unchanged.** Neither run's challenger clears criterion 1, and the
+  Milestone 5 change to criterion 2 (below) cannot change that: criterion 1 fails in both runs on its own.
+- **Retraining is offline change detection, not an automatic trigger.** `python -m training.retrain check` tells
+  a person whether the tuning data has changed since the last tuning run and prints the plan. No CI/CD workflow
+  runs it, and nothing it does starts a pipeline, a tuning job or an evaluation.
+- **The gate produces a decision; it does not deploy.** `python -m training.retrain decide` writes
+  `decision.json` (promote or keep, and the model setting to apply). It is not connected to the deployment:
+  switching the answer model stays a separate, deliberate step by a person (`LLM_ANSWER_MODEL` on the cluster).
+- **What changed in the criteria in Milestone 5.** Criterion 2 (behaviour not worse) used to be checked in each
+  run on its own; it is now decided once on the paired items of all runs **pooled**, with the same margin
+  (−0.05) and the same one-sided 95% bound. Criteria 1, 3 and 4 must still hold in every run, and criterion 5
+  still asks for at least two runs. The reason is under "What the bar implies for the next run".
+
 ## The bar
 
 Every comparison is **paired**: champion and challenger come from the same pipeline run, on the same test
@@ -117,7 +136,8 @@ python -m training.retrain decide --champion <deployed report> --challenger <tun
 
 Exit code 0 means promote: `decision.json` names the tuned endpoint as the answer model (`LLM_ANSWER_MODEL`).
 Exit code 1 means keep the deployed answer model and change nothing. On the reports we have, the decision is to
-keep it. Applying the decision to the cluster's model setting is the deployment's step
-([`docs/deployment.md`](../../docs/deployment.md#7-which-model-answers)); it is not wired yet, and the real model
-is off on the cluster by the team's decision.
+keep it, and the cluster does: it serves the untuned base model `gemini-3.8-flash`. Applying a decision to the
+cluster's model setting is the deployment's step, done by a person
+([`docs/deployment.md`](../../docs/deployment.md#7-which-model-answers)); the gate is not connected to it, and no
+workflow applies a decision automatically.
 
