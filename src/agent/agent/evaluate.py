@@ -79,7 +79,7 @@ def select_split(bench: dict, split_file: Path, split: str) -> dict:
 
 def db_data_version(con) -> str | None:
     try:
-        row = con.execute("SELECT data_version FROM export_meta LIMIT 1").fetchone()
+        row = con.execute("SELECT corpus_data_version FROM export_meta LIMIT 1").fetchone()
         return row[0] if row else None
     except Exception:  # noqa: BLE001 - databases without export_meta (fake snapshots)
         return None

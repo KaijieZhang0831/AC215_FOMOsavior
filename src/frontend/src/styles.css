@@ -18,7 +18,8 @@ body { margin: 0; background: var(--bg); color: var(--text); }
 
 .page { max-width: 1280px; margin: 0 auto; padding: 16px; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 16px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
-.logo { font-weight: 700; font-size: 20px; }
+.logo { display: inline-flex; vertical-align: middle; margin-right: 10px; }
+.logo img { display: block; height: 32px; width: auto; border-radius: 4px; }
 .tagline { color: var(--muted); font-size: 14px; margin-left: 12px; }
 
 /* Three columns: domains / Q&A / evidence */

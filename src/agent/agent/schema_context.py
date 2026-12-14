@@ -33,15 +33,20 @@ STAR_GAP_DAYS = 7   # star history starting more than this after the data window
 
 
 def star_history_start(con: duckdb.DuckDBPyConnection):
-    """First day with a measured daily star change, or None.
+    """First day of the latest unbroken run of measured daily star changes, or None.
 
-    stars_new comes from day-to-day star snapshots (repo_stars_daily; NULL on a repo's first snapshot day).
-    repo_daily_metrics fills days without a snapshot with 0, so before snapshots began a window of stars_new
-    sums to 0 instead of "not measured": the 2026-10-28 export has activity from March but stars only from
-    2026-10-23. Raw table, read only to find that date; None for databases without it.
+    stars_new comes from day-to-day star snapshots (repo_stars_daily; NULL on a repo's first snapshot day and
+    after a gap in the snapshots). repo_daily_metrics fills days without a snapshot with 0, so before snapshots
+    began a window of stars_new sums to 0 instead of "not measured": the 2026-10-28 export has activity from
+    March but stars only from 2026-10-23. A gap of more than STAR_GAP_DAYS between measured days (collection
+    paused, e.g. 2026-10-20 to 2026-12-13) reads as 0 the same way, so the run after the last such gap counts.
+    Raw table, read only to find that date; None for databases without it.
     """
     try:
-        return con.execute("SELECT min(date) FROM repo_stars_daily WHERE stars_new IS NOT NULL").fetchone()[0]
+        return con.execute("""
+            WITH d AS (SELECT DISTINCT date FROM repo_stars_daily WHERE stars_new IS NOT NULL),
+                 g AS (SELECT date, date - lag(date) OVER (ORDER BY date) AS gap FROM d)
+            SELECT coalesce(max(date) FILTER (WHERE gap > ?), min(date)) FROM g""", [STAR_GAP_DAYS]).fetchone()[0]
     except duckdb.Error:
         return None
 
@@ -71,6 +76,10 @@ def describe(con: duckdb.DuckDBPyConnection) -> str:
     if missing:
         parts.append("Not collected in this database (no rows, or NULL or 0 on every row): " + ", ".join(missing) +
                      ". Refuse questions that need them and say they are not collected; never report them as 0.")
+    if "repo_daily_metrics.stars_new" in missing and "repo_trends" in present:
+        parts.append("Daily star counts are not collected, but stars gained recently are: for stars gained in the past "
+                     "30 days (or 'recently', 'this month', 'trending') use repo_trends.stars_30d and say it covers the 30 "
+                     "days to its measured_at; for a shorter window (e.g. last week) say daily star counts are not available.")
     # stars_new reads 0 (not NULL) on days before star snapshots began, so a sum over them looks like "no stars"
     start, star_start = data_window(con)[0], star_history_start(con)
     if start and star_start and star_start > start + timedelta(days=STAR_GAP_DAYS) and \

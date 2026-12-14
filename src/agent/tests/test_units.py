@@ -123,9 +123,9 @@ def test_compare_main_rejects_unknown_models(capsys):
 def test_db_data_version(con):
     assert db_data_version(con) is None   # fake snapshot: no export_meta
     mem = duckdb.connect()
-    mem.execute("CREATE TABLE export_meta (data_version VARCHAR)")
+    mem.execute("CREATE TABLE export_meta (exported_at TIMESTAMP, corpus_data_version VARCHAR, note VARCHAR)")   # metrics_schema.sql
     assert db_data_version(mem) is None
-    mem.execute("INSERT INTO export_meta VALUES ('v42')")
+    mem.execute("INSERT INTO export_meta VALUES ('2026-12-13 07:16:38', 'v42', 'x')")
     assert db_data_version(mem) == "v42"
 
 

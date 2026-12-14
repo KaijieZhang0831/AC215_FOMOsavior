@@ -40,6 +40,57 @@ def _story_id(doc_id: str) -> int:
     return int(tail) if tail.isdigit() else int(hashlib.sha1(doc_id.encode()).hexdigest()[:12], 16)
 
 
+def _repo_states(con) -> tuple[dict[int, dict], dict[str, int]]:
+    """Latest gh_repo state per repo_id, and the name each was looked up under (scope_id, lower-case) -> repo_id.
+    The scope is the name area_member stores; after a rename the state's repo_name is the new one."""
+    states: dict[int, dict] = {}
+    scopes: dict[str, int] = {}
+    for scope, cur, last_run in con.execute(
+            "SELECT scope_id, cursor, last_run_at FROM source_cursor WHERE source = 'gh_repo' AND cursor IS NOT NULL").fetchall():
+        st = _json(cur).get("state") or {}
+        if st.get("repo_id") and st.get("repo_name"):
+            st["_last_run"] = last_run
+            states[int(st["repo_id"])] = st
+            scopes[scope.lower()] = int(st["repo_id"])
+    return states, scopes
+
+
+def _members(con) -> dict[str, list]:
+    """area_member rows by lower-case repo name. last_hot_at is when stars/stars_30d were measured (a retained
+    row keeps the numbers from its last day on the hot list)."""
+    members: dict[str, list] = {}
+    for r in con.execute("SELECT repo_name, area, status, rank, stars, stars_30d, burst, first_seen, last_hot_at, "
+                         "language, description FROM area_member ORDER BY area").fetchall():
+        members.setdefault(r[0].lower(), []).append(r)
+    return members
+
+
+def trend_rows_for(states: dict[int, dict], scopes: dict[str, int], members: dict[str, list]) -> list[tuple]:
+    """repo_trend rows. A member is matched to a repo by the name it was looked up under (so renamed repos keep
+    their rows), else by the repo's current name. A retained row whose recorded stars are more than twice the
+    repo's current count is dropped: its name now belongs to another repo (e.g. a project moved to a new owner
+    and someone created a new repo under the old name), and the old numbers would be shown for the new repo."""
+    alias = {st["repo_name"].lower(): rid for rid, st in states.items()}
+    alias.update(scopes)
+    best: dict[tuple, tuple] = {}            # (repo_id, area) -> row; old and new name of a repo can share an area
+    for name, rows_ in members.items():
+        rid = alias.get(name)
+        if rid is None:
+            continue
+        now_stars = states[rid].get("stars") if rid in states else None
+        for (_n, area, status, rank, stars, s30, burst, _fs, measured, lang, desc) in rows_:
+            if status == "retained" and stars and now_stars is not None and now_stars * 2 < stars:
+                continue
+            row = (rid, area, status, rank, stars, s30, burst, lang, desc, measured)
+            old = best.get((rid, area))
+            if old is None or _STATUS_ORDER.get(status, 9) < _STATUS_ORDER.get(old[2], 9):
+                best[(rid, area)] = row
+    return list(best.values())
+
+
+_STATUS_ORDER = {"hot": 0, "seed": 1, "retained": 2}   # today's ranking wins over a row kept from before
+
+
 def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | None = None,
           days: int = 365) -> dict:
     """Build the metrics database at out_path from the corpus connection `con`. Returns row counts."""
@@ -55,17 +106,8 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
     counts = {"repos": 0, "snapshots": 0, "releases": 0, "hn_stories": 0, "trends": 0}
 
     # repo_meta from the latest state of every tracked repo
-    states: dict[int, dict] = {}
-    for _scope, cur, last_run in con.execute(
-            "SELECT scope_id, cursor, last_run_at FROM source_cursor WHERE source = 'gh_repo' AND cursor IS NOT NULL").fetchall():
-        st = _json(cur).get("state") or {}
-        if st.get("repo_id") and st.get("repo_name"):
-            st["_last_run"] = last_run
-            states[int(st["repo_id"])] = st
-    members: dict[str, list] = {}
-    for r in con.execute("SELECT repo_name, area, status, rank, stars, stars_30d, burst, first_seen, updated_at, "
-                         "language, description FROM area_member ORDER BY area").fetchall():
-        members.setdefault(r[0].lower(), []).append(r)
+    states, scopes = _repo_states(con)
+    members = _members(con)
     meta_rows, alias_rows, snap_rows = [], [], []
     for rid, st in states.items():
         mem = members.get(st["repo_name"].lower(), [])
@@ -115,15 +157,8 @@ def build(con: duckdb.DuckDBPyConnection, out_path: Path | str, now: datetime | 
         m.executemany("INSERT INTO hn_stories VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", hn_rows)
 
     # today's hot-list positions
-    alias = {st["repo_name"].lower(): rid for rid, st in states.items()}
-    trend_rows = []
-    for name, rows_ in members.items():
-        rid = alias.get(name)
-        if rid is None:
-            continue
-        for (_n, area, status, rank, stars, s30, burst, _fs, upd, lang, desc) in rows_:
-            trend_rows.append((rid, area, status, rank, stars, s30, burst, lang, desc, upd))
-            counts["trends"] += 1
+    trend_rows = trend_rows_for(states, scopes, members)
+    counts["trends"] = len(trend_rows)
     if trend_rows:
         m.executemany("INSERT INTO repo_trend VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING", trend_rows)
 

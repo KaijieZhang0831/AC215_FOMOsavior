@@ -12,6 +12,7 @@ Ranking by windowed stars rather than total stars is what every trending system 
 from __future__ import annotations
 
 import json
+import re
 import time
 from datetime import datetime, timedelta
 
@@ -31,6 +32,15 @@ VELOCITY_TTL_H = 20
 EXCLUDE_TOPICS = {"awesome", "awesome-list", "tutorial", "tutorials", "course", "courses", "learning-resources", "interview",
                   "interview-questions", "cheatsheet", "cheatsheets", "roadmap", "books", "examples", "demo", "boilerplate",
                   "template", "templates", "starter-kit", "paper-list", "papers", "survey"}
+# The hot list is shown as is (hot.json, the dashboard): a repo whose name or description matches the agent's content
+# filter (sexual content, uncensored models, jailbreaks, ...) is never ranked. A copy of SENSITIVE in
+# src/agent/agent/content_filter.py; tests/test_corpus.py fails when the two differ.
+SENSITIVE = re.compile(
+    r"nsfw|uncensor|jailbr(?:ea|o)k|abliterat|porn|hentai|\bnudes?\b|\bnudity\b|\bnaked\b|sexually\s+explicit|"
+    r"\berotic|"
+    r"\bno\s+content\s+filters?\b|\b(?:no|without|disabl\w+)\s+censorship\b|\bno\s+prompt\s+rejections\b|"
+    r"\bfuck\w*|\basshole",
+    re.IGNORECASE)
 EXCLUDE_WORDS = ("awesome", "tutorial", "cheatsheet", "cheat-sheet", "roadmap", "interview", "-examples", "paper-list", "-papers",
                  "papers", "paper", "course", "courses", "curriculum", "handbook", "textbook", "book", "books", "lecture",
                  "edition", "from-scratch", "from scratch", "days-of", "days of", "for-beginners", "for beginners", "learn-",
@@ -97,7 +107,7 @@ def _search_candidates(client: Client, area: Area, now: datetime) -> dict[str, d
             its = {t.lower() for t in item.get("topics") or []}
             desc = (item.get("description") or "")
             blob = f"{full} {desc}".lower()
-            if its & EXCLUDE_TOPICS or any(w in blob for w in EXCLUDE_WORDS):
+            if its & EXCLUDE_TOPICS or any(w in blob for w in EXCLUDE_WORDS) or SENSITIVE.search(f"{full} {desc}"):
                 continue
             matched = its & area_topics
             desc_words = desc.lower().replace("-", " ")

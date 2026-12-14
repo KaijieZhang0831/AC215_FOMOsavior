@@ -663,6 +663,49 @@ def test_stars_daily_null_after_long_gap():
     assert rows == [("2026-10-16", None, None), ("2026-10-18", 200, 1), ("2026-12-13", None, None)]   # 56-day gap: not one day's
 
 
+def test_trend_rows_follow_renames_and_drop_reused_names():
+    from corpus.metrics_db import trend_rows_for
+    t0, t1 = datetime(2026, 10, 20), datetime(2026, 12, 13)
+    states = {1: {"repo_name": "newowner/tool", "stars": 72000},     # renamed from oldowner/tool
+              2: {"repo_name": "someone/model", "stars": 198},        # a new repo under a name whose project moved away
+              3: {"repo_name": "a/hot", "stars": 5000}}
+    scopes = {"oldowner/tool": 1, "someone/model": 2, "a/hot": 3}
+    members = {"oldowner/tool": [("oldowner/tool", "agents", "retained", None, 70000, 900, False, t0, t0, "Go", "d")],
+               "someone/model": [("someone/model", "audio", "retained", None, 63527, 1639, False, t0, t0, None, None)],
+               "a/hot": [("a/hot", "agents", "hot", 1, 5000, 800, False, t0, t1, "Rust", "x")]}
+    rows = trend_rows_for(states, scopes, members)
+    assert [(r[0], r[2], r[9]) for r in rows] == [(1, "retained", t0), (3, "hot", t1)]   # measured_at = last_hot_at
+    members["newowner/tool"] = [("newowner/tool", "agents", "hot", 2, 72000, 2000, False, t0, t1, "Go", "d")]
+    rows = trend_rows_for(states, scopes, members)              # old and new name in one area: today's hot row wins
+    assert [(r[0], r[2], r[3]) for r in rows if r[0] == 1] == [(1, "hot", 2)]
+
+
+def test_hot_list_skips_sensitive_repos(con, monkeypatch):
+    monkeypatch.setattr(rk, "SEARCH_PAUSE", 0)
+    fake = FakeSession()
+    fake.search_items = [
+        {"full_name": "x/qwen-nsfw-pose-skill", "stargazers_count": 900, "language": None, "description": "poses", "topics": ["a", "b"]},
+        {"full_name": "y/media-studio", "stargazers_count": 900, "language": None, "description": "Uncensored image generation", "topics": ["a", "b"]},
+        {"full_name": "z/fine-tool", "stargazers_count": 900, "language": "Go", "description": "a tool", "topics": ["a", "b"]},
+    ]
+    cands = rk._search_candidates(Client(con, token="", session=fake, budget=100), Area("t", "", ["a", "b"]), NOW)
+    assert sorted(cands) == ["z/fine-tool"]
+
+
+def test_hot_list_sensitive_words_are_the_agents_content_filter():
+    """The corpus cannot import the agent, so rank.py copies SENSITIVE; a change on one side only would let the
+    hot list show what the agent withholds."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[2] / "agent" / "agent" / "content_filter.py"
+    if not path.is_file():
+        pytest.skip("src/agent is not available next to src/corpus")
+    spec = importlib.util.spec_from_file_location("agent_content_filter", path)
+    agent = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(agent)
+    assert (rk.SENSITIVE.pattern, rk.SENSITIVE.flags) == (agent.SENSITIVE.pattern, agent.SENSITIVE.flags)
+
+
 def test_keyword_search_catches_repos_without_topics(con, monkeypatch):
     monkeypatch.setattr(rk, "SEARCH_PAUSE", 0)
     fake = FakeSession()

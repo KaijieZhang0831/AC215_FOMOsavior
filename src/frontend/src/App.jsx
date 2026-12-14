@@ -71,7 +71,10 @@ export default function App() {
     <div className="page">
       <header className="header">
         <div>
-          <span className="logo">FOMOsavior</span>
+          <picture className="logo">
+            <source srcSet="/logo/fomosavior_logo_pill_eyes_dark_bg.svg" media="(prefers-color-scheme: light)" />
+            <img src="/logo/fomosavior_logo_pill_eyes.svg" alt="FOMOsavior" />
+          </picture>
           <span className="tagline">Know what&apos;s actually trending before you jump in</span>
         </div>
         <button className="btn" onClick={newChat}>New chat</button>

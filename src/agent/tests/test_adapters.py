@@ -249,6 +249,27 @@ def test_describe_says_when_daily_star_counts_start(con, tmp_path):
     assert "repo_trends.stars_30d" in note and "never sum stars_new over earlier days" in note
 
 
+def test_star_history_start_after_a_collection_gap(tmp_path):
+    # collection paused for weeks (e.g. 2026-10-20 to 2026-12-13): stars_new reads 0 over the gap, so the
+    # note must point at the run after it, not at the first measured day before it
+    path = build_fake_db(tmp_path / "fomo.duckdb")
+    with duckdb.connect(str(path)) as c:
+        c.execute("DELETE FROM repo_snapshots WHERE CAST(fetched_at AS DATE) BETWEEN DATE '2026-06-01' AND DATE '2026-09-20'")
+        assert star_history_start(c) == date(2026, 9, 22)          # 09-21 follows the gap (NULL), changes from 09-22
+        note = next(s for s in describe(c).splitlines() if "only measured from" in s)
+    assert note.startswith("repo_daily_metrics.stars_new is only measured from 2026-09-22")
+
+
+def test_describe_points_to_stars_30d_when_daily_stars_are_not_collected(tmp_path):
+    path = build_fake_db(tmp_path / "fomo.duckdb")
+    with duckdb.connect(str(path)) as c:
+        c.execute("DELETE FROM repo_snapshots")                   # no star snapshots at all
+        text = describe(c)
+    assert "repo_daily_metrics.stars_new" in next(s for s in text.splitlines() if s.startswith("Not collected"))
+    hint = next(s for s in text.splitlines() if s.startswith("Daily star counts are not collected"))
+    assert "repo_trends.stars_30d" in hint
+
+
 def test_star_history_start_without_star_snapshots():
     with duckdb.connect() as empty:
         assert star_history_start(empty) is None                    # no repo_stars_daily table at all
