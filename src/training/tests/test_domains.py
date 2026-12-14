@@ -96,4 +96,4 @@ def test_the_committed_page_and_domains_list_come_from_one_data_release():
     assert [d["id"] for d in listed["domains"]] == [d["id"] for d in domains.domains()["domains"]]   # config/areas.yaml
     assert set(board["leaders"]["areas"]) <= {d["id"] for d in listed["domains"]}
     if board["sample"]:
-        assert "simulated questions" in page
+        assert "Simulated questions and cited posts are for demonstration, not real visitor activity." in page

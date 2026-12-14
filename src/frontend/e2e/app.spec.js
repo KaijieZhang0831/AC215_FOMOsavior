@@ -82,14 +82,16 @@ test("the trends page loads on its own and at the foot of the main page, marked 
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/trends.html");
   await expect(page.getByRole("heading", { name: "Question trends" })).toBeVisible();
-  await expect(page.getByRole("note")).toContainText("simulated");
+  await expect(page.getByRole("note")).toContainText(/simulated/i);
   await expect(page.getByRole("note")).toContainText("not real visitor activity");
+  await expect(page.locator("#asked button").first()).toBeVisible();          // the ranked view is the default
+  await page.getByRole("button", { name: "Word cloud" }).click();
   await expect(page.locator("#cloud span").first()).toBeVisible();
   await page.goto("/");
   await page.getByRole("link", { name: "Trends" }).click();
   const frame = page.frameLocator("#trends iframe");
   await expect(frame.getByRole("heading", { name: "Question trends" })).toBeVisible();
-  await expect(frame.getByRole("note")).toContainText("simulated");
-  await expect(frame.locator("#cloud span").first()).toBeVisible();
+  await expect(frame.getByRole("note")).toContainText(/simulated/i);
+  await expect(frame.locator("#asked button").first()).toBeVisible();
   expect(errors).toEqual([]);
 });

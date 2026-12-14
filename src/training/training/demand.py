@@ -429,6 +429,9 @@ _LOGO = ('<svg class="logo" viewBox="-40 0 1640 340" role="img" aria-label="FOMO
 # The page. Its colours and header follow the main page (src/frontend/src/styles.css): the same tokens, the same
 # <html data-theme> and the same stored choice, so both change together. Edit the look here, then write the page
 # again (`report --html`): public/trends.html is this template with the data in it.
+# Layout: a ranked view by default (the most asked words with neutral bars, what is rising) or a word cloud in
+# neutral steps; beside it the word followed (the one picked, else the most asked) with its line over 30 days, each
+# point a rolling total of the chosen window, and its repos; the cited posts folded away; a plain "demo data" note.
 _PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
@@ -438,98 +441,148 @@ _PAGE = r"""<!doctype html>
 if(t!=="light"&&t!=="dark")t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
 document.documentElement.setAttribute("data-theme",t)})();</script>
 <style>
-:root{color-scheme:dark;--bg:#080a10;--surface:#0f141d;--surface-raise:#131a26;--surface-2:#161c28;--surface-3:#1f2737;--line:#242c3c;--line-2:#3a4560;
---fg:#f3f5fa;--fg-2:#cbd2df;--muted:#98a3b8;--accent:#27d9ee;--accent-soft:rgba(39,217,238,.12);--accent-line:rgba(39,217,238,.42);
---warn:#f5b54a;--warn-soft:rgba(245,181,74,.1);--star:#f5c451;
---highlight:inset 0 1px 0 rgba(255,255,255,.045);--shadow-sm:0 1px 2px rgba(0,0,0,.35),0 8px 20px rgba(0,0,0,.2);
---page-w:1240px;--gutter:clamp(16px,3.2vw,40px);
---w1:#27d9ee;--w2:#8ab4ff;--w3:#c4a7ff;--w4:#ffb65c;--w5:#ff8fa3;--w6:#8fe3a2}
-:root[data-theme=light]{color-scheme:light;--bg:#f2f5f9;--surface:#fff;--surface-raise:#fff;--surface-2:#f3f6fa;--surface-3:#e7ecf3;--line:#d6dde8;--line-2:#aeb9cb;
---fg:#0b1220;--fg-2:#2b3648;--muted:#55617a;--accent:#0a7c90;--accent-soft:rgba(10,124,144,.1);--accent-line:rgba(10,124,144,.45);
---warn:#8f5200;--warn-soft:rgba(203,128,0,.1);--star:#8a5a00;
---highlight:inset 0 1px 0 rgba(255,255,255,.9);--shadow-sm:0 1px 2px rgba(15,23,42,.06),0 6px 16px rgba(15,23,42,.06);
---w1:#0a7c90;--w2:#1d4ed8;--w3:#6d28d9;--w4:#a84a00;--w5:#be123c;--w6:#15803d}
+:root{color-scheme:dark;--bg:#07080d;--surface:#0d0f16;--surface-2:#131622;--line:#1d2130;--line-2:#2a2f42;
+--fg:#f5f6f9;--fg-2:#b4bbcb;--muted:#8a93a8;--accent:#22e4f0;--accent-ink:#04161a;--accent-soft:rgba(34,228,240,.12);--warn:#f5b544;
+--mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+--page-w:1240px;--gutter:clamp(16px,3.2vw,40px);}
+:root[data-theme=light]{color-scheme:light;--bg:#f5f6f9;--surface:#fff;--surface-2:#eef0f4;--line:#e3e6ec;--line-2:#cdd2dc;
+--fg:#0b0d17;--fg-2:#3a4152;--muted:#5b6478;--accent:#2f5fef;--accent-ink:#fff;--accent-soft:rgba(47,95,239,.12);--warn:#c98a12}
 *,*::before,*::after{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
-a{color:inherit}button{font:inherit}
+a{color:inherit}button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.top{background:#080a10;color:#f3f5fa;border-bottom:1px solid #1d2433}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.top{background:#080a10;color:#f5f6f9;border-bottom:1px solid #1d2130}
 .top-in{max-width:calc(var(--page-w) + 2*var(--gutter));margin:0 auto;padding:14px var(--gutter);display:flex;align-items:center;gap:18px;min-width:0}
 .brand{display:inline-flex;flex:none;border-radius:6px}.logo{display:block;height:40px;width:auto}
 .top nav{display:flex;align-items:center;gap:8px;margin-left:auto}
-.navlink{color:#f3f5fa;text-decoration:none;font-size:15px;font-weight:600;padding:10px 16px;border-radius:999px;white-space:nowrap}
-.navlink:hover{background:rgba(255,255,255,.09)}
-.icon{display:inline-grid;place-items:center;width:42px;height:42px;padding:0;border:1px solid #2c3549;border-radius:999px;background:transparent;color:#f3f5fa;cursor:pointer}
-.icon:hover{background:rgba(39,217,238,.14);border-color:rgba(39,217,238,.5)}
-.top :focus-visible{outline-color:#27d9ee}
-main{max-width:calc(var(--page-w) + 2*var(--gutter));margin:0 auto;padding:36px var(--gutter) 64px;display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
-h1{font-size:clamp(1.75rem,1.2rem + 1.6vw,2.5rem);line-height:1.12;letter-spacing:-.025em;margin:0}
-.embed h1{font-size:clamp(1.5rem,1.1rem + 1.1vw,2rem)}
-h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:700;overflow-wrap:anywhere}
-.sub{color:var(--fg-2);margin:8px 0 0;max-width:760px;font-size:1.0625rem}
-.note{margin:14px 0 0;padding:12px 16px;border:1px solid var(--warn);border-left-width:4px;border-radius:10px;
-background:var(--warn-soft);color:var(--fg);font-size:.94rem;max-width:960px}
-.note[hidden]{display:none}.note b{display:block;color:var(--warn)}
-.card{background:linear-gradient(180deg,var(--surface-raise),var(--surface));border:1px solid var(--line);border-radius:18px;padding:22px 26px;min-width:0;box-shadow:var(--highlight),var(--shadow-sm)}
-.bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
-.seg{display:inline-flex;max-width:100%;border:1px solid var(--line-2);border-radius:999px;padding:3px;gap:2px;background:var(--surface-2)}
-.seg button{font-size:.94rem;border:0;background:transparent;color:var(--muted);padding:7px 16px;min-height:38px;border-radius:999px;cursor:pointer;white-space:nowrap}
-.seg button[aria-pressed=true]{background:var(--accent);color:var(--bg);font-weight:700}
-#when{color:var(--muted);font-size:.94rem;min-height:1.4em;margin-top:8px}
-#cloud{position:relative;height:clamp(250px,50vw,440px);overflow:hidden;margin-top:6px}
-#cloud span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:650;line-height:1;cursor:pointer;
+.navlink{display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:10px;color:#f5f6f9;font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap}
+.navlink:hover{background:rgba(255,255,255,.08)}
+.icon{display:inline-grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid #2a2f42;border-radius:10px;background:transparent;color:#f5f6f9;cursor:pointer}
+.icon:hover{background:rgba(255,255,255,.08)}
+.top :focus-visible{outline-color:#22e4f0}
+main{max-width:calc(var(--page-w) + 2*var(--gutter));margin:0 auto;padding:48px var(--gutter) 72px;display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+h1{margin:0;font-size:clamp(1.75rem,1.2rem + 1.6vw,2.5rem);font-weight:700;line-height:1.15;letter-spacing:-.025em}
+.embed h1{font-size:clamp(24px,1.1rem + 1vw,30px);letter-spacing:-.02em}
+h2{margin:0;font-size:15px;font-weight:700}
+.sub{margin:6px 0 0;color:var(--fg-2);font-size:15px}
+.sub[hidden],.demo[hidden],[hidden]{display:none}
+.demo{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;max-width:980px;margin:14px 0 0;padding:12px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2);color:var(--fg-2);font-size:14px}
+.demo p{margin:0}
+.demo-label{display:inline-flex;align-items:center;gap:8px;color:var(--fg);font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--warn)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.seg{display:inline-flex;max-width:100%;padding:3px;gap:2px;border:1px solid var(--line-2);border-radius:10px}
+.seg button{min-height:36px;padding:0 14px;border:0;border-radius:7px;background:transparent;color:var(--fg-2);font-size:14px;white-space:nowrap;cursor:pointer}
+.seg button:hover{background:var(--surface-2);color:var(--fg)}
+.seg button[aria-pressed=true]{background:var(--accent-soft);color:var(--accent);font-weight:700}
+#when{color:var(--muted);font-family:var(--mono);font-size:13px}
+.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:24px;align-items:start}
+.col{display:grid;gap:24px;min-width:0}
+.panel{min-width:0;padding:22px 24px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+.panel-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin:0 0 6px}
+.meta{color:var(--muted);font-family:var(--mono);font-size:12px}
+.later{margin-top:28px}
+ol.rank,ol.rise,ol.repos{margin:0;padding:0;list-style:none}
+.row{display:grid;align-items:center;gap:12px;width:100%;min-height:44px;padding:8px 6px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;cursor:pointer}
+.rank .row{grid-template-columns:28px minmax(0,1fr) minmax(56px,32%) 36px}
+.rise .row{grid-template-columns:minmax(0,1fr) auto 56px}
+.row:hover{background:var(--surface-2)}
+.rk{color:var(--muted);font-family:var(--mono);font-size:12px}
+.kw-name{overflow:hidden;font-family:var(--mono);font-size:14px;text-overflow:ellipsis;white-space:nowrap}
+.row.on .kw-name{color:var(--accent);font-weight:600}
+.track{height:4px;border-radius:2px;background:var(--line)}
+.fill{display:block;height:100%;border-radius:2px;background:var(--muted)}
+.row.on .fill{background:var(--accent)}
+.num{font-family:var(--mono);font-size:13px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.was{color:var(--fg-2)}
+.chg{font-family:var(--mono);font-size:13px;text-align:right}
+.pos{color:var(--accent)}.flat{color:var(--muted)}
+.new{display:inline-block;padding:0 8px;border:1px solid var(--accent);border-radius:999px;color:var(--accent);font-size:12px;line-height:20px}
+.none{padding:10px 0;color:var(--muted);font-size:14px}
+#cloud{position:relative;height:clamp(250px,36vw,400px);overflow:hidden}
+#cloud span{position:absolute;left:0;top:0;border-radius:4px;font-weight:650;line-height:1;white-space:nowrap;cursor:pointer;
 transition:transform .55s cubic-bezier(.2,.7,.2,1),font-size .55s,opacity .4s;will-change:transform}
-#cloud span:hover{filter:brightness(1.2)}#cloud span.sel{text-decoration:underline;text-underline-offset:5px}
+#cloud .f1{color:var(--muted)}#cloud .f2{color:var(--fg-2)}#cloud .f3{color:var(--fg)}#cloud .sel{color:var(--accent)}
 #cloud .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
-.tip{position:fixed;pointer-events:none;background:var(--fg);color:var(--bg);font-size:.82rem;padding:6px 9px;border-radius:8px;
-opacity:0;transition:opacity .12s;z-index:5;max-width:min(260px,80vw)}
-#timeline{margin-top:8px;border-top:1px solid var(--line);padding-top:12px}
-#timeline svg{display:block;width:100%;height:150px;cursor:crosshair;touch-action:pan-y}
-#tl-head{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-size:.9rem;color:var(--muted)}
-#tl-head b{color:var(--fg)}#tl-head a{color:var(--accent)}
-.chips{display:flex;flex-wrap:wrap;gap:6px;min-height:28px;margin-top:8px}
-.chip{font-size:.86rem;padding:6px 12px;min-height:32px;border-radius:999px;background:var(--accent-soft);color:var(--fg);border:1px solid transparent;cursor:pointer}
-.chip:hover{border-color:var(--accent-line)}.chip i{font-style:normal;color:var(--muted);margin-left:4px}
-.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:20px}
-ol{margin:0;padding-left:24px}li{margin:10px 0;overflow-wrap:anywhere}li::marker{color:var(--muted)}
-li a{text-decoration:none;border-bottom:1px solid var(--line-2)}li a:hover{border-color:var(--accent);color:var(--accent)}
-.n{color:var(--muted);font-size:.88rem;margin-left:6px;white-space:nowrap}
-.stars{color:var(--star);font-size:.88rem;margin-left:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
-.desc{display:block;color:var(--muted);font-size:.86rem;line-height:1.4;margin-top:2px}
-.up{color:var(--w4);font-size:.88rem;margin-left:6px;white-space:nowrap}.muted{color:var(--muted)}
-.foot{font-size:.84rem;color:var(--muted);margin:12px 0 0}
-svg text{fill:var(--muted);font-size:11px}
+.tip{position:fixed;z-index:5;max-width:min(260px,80vw);padding:6px 9px;border-radius:8px;background:var(--fg);color:var(--bg);font-size:.82rem;opacity:0;pointer-events:none;transition:opacity .12s}
+.kicker{color:var(--muted);font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.kw{margin:2px 0 0;color:var(--accent);font-family:var(--mono);font-size:24px;font-weight:600;overflow-wrap:anywhere}
+.kw-count{margin:2px 0 0;color:var(--fg-2);font-size:14px}
+#timeline{margin-top:18px}
+#tl-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 12px;color:var(--muted);font-size:13px}
+#tl-head b{color:var(--fg);font-weight:600}
+#timeline svg{display:block;width:100%;height:150px;margin-top:6px;cursor:crosshair;touch-action:pan-y}
+#chart .grid{stroke:var(--line);stroke-width:1}
+#chart .area{fill:var(--accent);opacity:.12}
+#chart .line{fill:none;stroke:var(--accent);stroke-width:2}
+#chart .cursor{stroke:var(--fg);stroke-opacity:.35;stroke-dasharray:3 3}
+#chart .dot{fill:var(--accent)}
+svg text{fill:var(--muted);font-family:var(--mono);font-size:11px}
+.repos-head,.repos li{display:grid;grid-template-columns:minmax(0,1fr) 72px 64px;gap:12px}
+.repos-head{margin:22px 0 0;padding-bottom:6px;border-bottom:1px solid var(--line);color:var(--muted);font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.repos-head span+span{text-align:right}
+.repos li{align-items:baseline;padding:10px 0;border-bottom:1px solid var(--line)}
+.repos li.none{display:block}
+.repo{font-family:var(--mono);font-size:14px;text-decoration:none;overflow-wrap:anywhere}
+.repo:hover,.repo:focus-visible{text-decoration:underline}
+.desc{display:-webkit-box;margin-top:2px;overflow:hidden;color:var(--muted);font-size:13px;line-height:1.4;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.stars,.g{font-family:var(--mono);font-size:13px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stars{color:var(--fg-2)}.g.pos{color:var(--accent)}.g.flat,.g.none{color:var(--muted)}
+.link-btn{min-height:36px;margin-top:10px;padding:0;border:0;background:none;color:var(--fg);font-size:14px;font-weight:600;text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px;cursor:pointer}
+.link-btn:hover{text-decoration-color:currentColor}
+.foot{margin:10px 0 0;color:var(--muted);font-size:13px}
+details.posts{padding-top:12px;border-top:1px solid var(--line)}
+details.posts summary{display:flex;align-items:center;gap:8px;min-height:36px;color:var(--fg-2);font-weight:600;list-style:none;cursor:pointer}
+details.posts summary::-webkit-details-marker{display:none}
+details.posts summary::before{content:"+";width:16px;color:var(--muted);font-family:var(--mono)}
+details.posts[open] summary::before{content:"\2013"}
+#posts{margin:6px 0 0;padding-left:24px;color:var(--fg-2)}#posts li{margin:6px 0;overflow-wrap:anywhere}#posts a{color:var(--fg)}
+.n{margin-left:6px;color:var(--muted);font-family:var(--mono);font-size:12px;white-space:nowrap}
 .embed .top{display:none}.embed body{background:transparent}.embed main{padding:8px 0 0}
-@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
-@media (max-width:720px){.top-in{padding:10px 14px;gap:8px}.top nav{gap:6px}.logo{height:22px}.navlink{padding:9px 8px;font-size:14px}.icon{width:38px;height:38px}main{padding:20px 14px 40px}.embed main{padding:6px 0 0}
-.card{padding:16px}.bar{gap:8px}.seg{display:flex;width:100%}.seg button{flex:1;padding:6px 8px}}
+@media (max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:720px){.top-in{padding:10px 14px;gap:8px}.top nav{gap:6px}.logo{height:22px}.navlink{padding:0 10px;font-size:14px}.icon{width:38px;height:38px}main{padding:24px 14px 48px}.embed main{padding:6px 0 0}
+.panel{padding:16px}.bar{gap:8px}.seg{display:flex;width:100%}.seg button{flex:1;padding:0 8px}}
 @media (max-width:359px){.logo{height:20px}}
-@media (pointer:coarse){.seg button{min-height:40px}.icon{width:44px;height:44px}.navlink{min-height:44px;display:inline-flex;align-items:center}.chip{min-height:38px}}
+@media (pointer:coarse){.seg button{min-height:44px}.icon{width:44px;height:44px}.navlink{min-height:44px}.row{min-height:48px}.link-btn{min-height:44px}details.posts summary{min-height:44px}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
 </style></head><body>
 <header class="top"><div class="top-in"><a class="brand" href="/">__LOGO__</a><nav aria-label="Site"><a class="navlink" href="/">Ask a question</a><button class="icon" id="theme" type="button" aria-label="Switch theme"></button></nav></div></header>
 <main>
 <header><h1>Question trends</h1>
-<p class="sub" id="sub">What people have been asking FOMOsavior about, and the projects behind it.</p><p class="note" id="sample" role="note" hidden></p></header>
-<section class="card">
-  <div class="bar">
-    <span class="seg" id="kind"><button data-v="keywords" aria-pressed="true">Keywords</button><button data-v="areas" aria-pressed="false">Areas</button></span>
-    <span class="seg" id="win"><button data-v="24" aria-pressed="false">24 hours</button><button data-v="72" aria-pressed="false">3 days</button><button data-v="168" aria-pressed="true">7 days</button></span>
-  </div>
-  <div id="when"></div>
-  <div id="cloud"></div>
-  <div id="timeline">
-    <div id="tl-head"><span id="tl-title"></span><span>Past 30 days · hover or drag to travel in time · pick a word to follow it</span></div>
-    <svg id="chart" viewBox="0 0 800 150" preserveAspectRatio="none" role="img" aria-label="Timeline"></svg>
-    <div class="chips" id="chips"></div>
-  </div>
-</section>
-<div class="grid">
-  <section class="card"><h2 id="lead-title">Most-starred repos</h2><ol id="leaders"></ol><p class="foot" id="lead-foot"></p></section>
-  <section class="card"><h2>Most cited posts</h2><ol id="posts"></ol></section>
-  <section class="card"><h2 id="rising-title">Rising</h2><ol id="rising"></ol></section>
+<p class="sub" id="sub">What people have been asking FOMOsavior about, and the projects behind it.</p>
+<div class="demo" id="sample" role="note" hidden><span class="demo-label"><span class="dot" aria-hidden="true"></span>Demo data</span><p id="sample-text"></p></div></header>
+<div class="bar">
+  <span class="seg" id="view" role="group" aria-label="View"><button type="button" data-v="ranked" aria-pressed="true">Ranked</button><button type="button" data-v="cloud" aria-pressed="false">Word cloud</button></span>
+  <span class="seg" id="kind" role="group" aria-label="Count"><button type="button" data-v="keywords" aria-pressed="true">Keywords</button><button type="button" data-v="areas" aria-pressed="false">Areas</button></span>
+  <span class="seg" id="win" role="group" aria-label="Period"><button type="button" data-v="24" aria-pressed="false">24 hours</button><button type="button" data-v="72" aria-pressed="false">3 days</button><button type="button" data-v="168" aria-pressed="true">7 days</button></span>
 </div>
+<div id="when"></div>
+<div class="cols">
+  <div class="col">
+    <section class="panel">
+      <div id="asked-box"><div class="panel-head"><h2 id="asked-title">Most asked</h2><span class="meta" id="asked-meta"></span></div><ol class="rank" id="asked" aria-labelledby="asked-title"></ol></div>
+      <div id="cloud-box" hidden><div class="panel-head"><h2>Word cloud</h2><span class="meta" id="cloud-meta"></span></div><div id="cloud"></div></div>
+      <div class="later"><div class="panel-head"><h2 id="rising-title">Rising</h2><span class="meta" id="rising-meta"></span></div><ol class="rise" id="rising" aria-labelledby="rising-title"></ol></div>
+      <p class="foot">Pick a keyword to follow it.</p>
+    </section>
+  </div>
+  <section class="panel" id="follow" aria-labelledby="kw">
+    <span class="kicker">Following</span>
+    <h2 class="kw" id="kw"></h2>
+    <p class="kw-count" id="kw-count"></p>
+    <div id="timeline">
+      <div id="tl-head"><span id="tl-title"></span><span id="tl-note"></span></div>
+      <svg id="chart" viewBox="0 0 800 150" preserveAspectRatio="none" role="img" aria-label="Timeline"></svg>
+    </div>
+    <div class="repos-head"><span id="lead-title">Most-starred repos</span><span>Stars</span><span>30 days</span></div>
+    <ol class="repos" id="leaders"></ol>
+    <button type="button" class="link-btn" id="more" hidden></button>
+    <p class="foot" id="lead-foot"></p>
+  </section>
+</div>
+<details class="posts"><summary id="posts-title">Most cited posts</summary><ol id="posts"></ol></details>
 <p class="foot" id="prov"></p>
 </main><div class="tip" id="tip"></div>
 <script>
@@ -540,14 +593,12 @@ if (EMBED) document.documentElement.classList.add("embed");
 const IDX = {keywords:1, areas:2};
 const $ = s => document.querySelector(s);
 const ROWS = D.rows, T = ROWS.map(r => r[0]), H = 3600;
-const PAL = ["--w1","--w2","--w3","--w4","--w5","--w6"];
-let kind = "keywords", win = 168, end = D.end, sel = null, raf = 0;
+let view = "ranked", kind = "keywords", win = 168, end = D.end, sel = null, raf = 0, allRepos = false;
 // a made-up log (training.demand sample) is never shown as what visitors asked: the page says so in full view
-if (D.sample){ const n = $("#sample"); n.hidden = false;
-  n.innerHTML = "<b>Demo preview · simulated questions.</b><span>The questions and cited posts on this page are generated "
-    + "samples, not real visitor activity." + (D.leaders && D.leaders.as_of ? " The repos and their star counts are real "
-    + "data, as of " + esc(D.leaders.as_of) + "." : "") + "</span>";
-  $("#sub").textContent = "What a question-trends report shows, drawn from a simulated sample of questions."; }
+if (D.sample){ $("#sample").hidden = false; $("#sub").hidden = true;
+  $("#sample-text").textContent = "Simulated questions and cited posts are for demonstration, not real visitor activity."
+    + (D.leaders && D.leaders.as_of ? " Repository metrics are real, as of " + D.leaders.as_of + "." : "");
+  $("#posts-title").textContent = "Sample cited posts (simulated)"; }
 if (D.leaders && D.leaders.data_version) $("#prov").textContent = "Repos and star counts: data release " + D.leaders.data_version +
   (D.leaders.as_of ? ", as of " + D.leaders.as_of : "") + ".";
 
@@ -559,20 +610,46 @@ function topN(c, n){ return [...c].sort((a,b) => b[1]-a[1] || String(a[0]).local
 function fmt(t, withHour){ const d=new Date(t*1000); return d.toLocaleDateString("en-US",{month:"short",day:"numeric"}) +
   (withHour ? ", " + d.toLocaleTimeString("en-US",{hour:"numeric",minute:"2-digit"}) : ""); }
 function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
-function color(t){ let h=0; for (const ch of String(t)) h=(h*31+ch.charCodeAt(0))>>>0; return `var(${PAL[h%PAL.length]})`; }
 const isUrl = u => typeof u === "string" && /^https?:\/\/[^\s"'<>`]+$/i.test(u);
 const isRepo = n => typeof n === "string" && /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/.test(n);
 function k(n){ return n == null ? "" : n >= 1000 ? (n/1000).toFixed(n >= 10000 ? 0 : 1) + "k" : String(n); }
 const label = {24:"past 24 hours", 72:"past 3 days", 168:"past 7 days"};
-function pick(t){ sel = sel === t ? null : t; draw(); }
+const span = {24:"24-hour", 72:"3-day", 168:"7-day"};
+const plural = (n, w) => `${n} ${w}${n == 1 ? "" : "s"}`;
+function pick(t){ sel = t; allRepos = false; draw(); }
 
-// ---------- word cloud: placed on a spiral from the centre, size proportional to the number of questions ----------
+// what is counted now, and the keyword the panel follows: the one picked, else the most asked
+function now(){ const c = count(slice(end, win), IDX[kind]), top = topN(c, 10);
+  return {c, top, word: sel || (top[0] && top[0][0]) || null}; }
+
+// ---------- ranked: the most asked words, and what is rising ----------
+function drawRanked(s){
+  const max = s.top.length ? s.top[0][1] : 1;
+  $("#asked-meta").textContent = label[win];
+  $("#asked").innerHTML = s.top.length ? s.top.map(([t, n], i) =>
+    `<li><button type="button" class="row${t === s.word ? " on" : ""}" data-t="${esc(t)}" aria-pressed="${t === s.word}" aria-label="${esc(t)}, ${plural(n, "question")}">` +
+    `<span class="rk">${String(i + 1).padStart(2, "0")}</span><span class="kw-name">${esc(t)}</span>` +
+    `<span class="track"><span class="fill" style="width:${(100 * n / max).toFixed(1)}%"></span></span><span class="num">${n}</span></button></li>`).join("")
+    : `<li class="none">No questions in this window.</li>`;
+  const nowC = s.c, before = count(slice(end - win*H, win), IDX[kind]);
+  const up = [...nowC].map(([t, n]) => [t, n, before.get(t) || 0]).filter(([, n, b]) => n >= 3 && n > b)
+    .sort((a, b) => (b[1]-b[2]) - (a[1]-a[2]) || b[1]-a[1]).slice(0, 6);
+  $("#rising-meta").textContent = `vs the ${label[win].replace("past ", "")} before`;
+  $("#rising").innerHTML = up.length ? up.map(([t, n, b]) => { const d = n - b;
+    const change = b === 0 ? `<span class="new">new</span>` : d > 0 ? `<span class="pos">+${d}</span>` : `<span class="flat">${d === 0 ? "+0" : "−" + (-d)}</span>`;
+    return `<li><button type="button" class="row${t === s.word ? " on" : ""}" data-t="${esc(t)}" aria-pressed="${t === s.word}" aria-label="${esc(t)}, ${b} to ${n}${b === 0 ? ", new" : ""}">` +
+      `<span class="kw-name">${esc(t)}</span><span class="num was">${b} → ${n}</span><span class="chg">${change}</span></button></li>`; }).join("")
+    : `<li class="none">Nothing rising yet.</li>`;
+  document.querySelectorAll("#asked button, #rising button").forEach(b => b.onclick = () => pick(b.dataset.t));
+}
+
+// ---------- word cloud (the other view): placed on a spiral from the centre, size by the number of questions ----------
 const cloud = $("#cloud"), spans = new Map(), ctx = document.createElement("canvas").getContext("2d");
-let shown = [];
-function drawCloud(){
-  const terms = topN(count(slice(end, win), IDX[kind]), 55); shown = terms;
+function drawCloud(s){
+  const terms = topN(s.c, 55);
+  $("#cloud-meta").textContent = label[win];
   const W = cloud.clientWidth, Hh = cloud.clientHeight, cx = W/2, cy = Hh/2;
-  const max = terms.length ? terms[0][1] : 1, big = Math.min(70, W/7), small = 12;
+  const max = terms.length ? terms[0][1] : 1, big = Math.min(64, W/7), small = 12;
   const placed = [], keep = new Set();
   for (const [t, n] of terms){
     const f = small + (big - small) * n / max;
@@ -587,100 +664,116 @@ function drawCloud(){
     }
     if (!spot) continue;
     placed.push(spot); keep.add(t);
-    let s = spans.get(t);
-    if (!s){ s = document.createElement("span"); s.textContent = t; s.style.opacity = 0; cloud.appendChild(s); spans.set(t, s);
-      s.style.transform = `translate(${cx - w/2}px,${cy - h/2}px)`;
-      s.onclick = () => pick(t);
-      s.onmousemove = ev => tip(ev, `<b>${esc(t)}</b> · ${s.dataset.n} question${s.dataset.n == 1 ? "" : "s"}`);
-      s.onmouseleave = () => tip(); }
-    s.dataset.n = n; s.style.color = color(t); s.style.fontSize = f + "px";
-    s.classList.toggle("sel", t === sel);
-    requestAnimationFrame(() => { s.style.opacity = 0.62 + 0.38 * n / max; s.style.transform = `translate(${spot.x}px,${spot.y}px)`; });
+    let el = spans.get(t);
+    if (!el){ el = document.createElement("span"); el.textContent = t; el.style.opacity = 0; el.tabIndex = 0; el.setAttribute("role", "button");
+      cloud.appendChild(el); spans.set(t, el);
+      el.style.transform = `translate(${cx - w/2}px,${cy - h/2}px)`;
+      el.onclick = () => pick(t);
+      el.onkeydown = ev => { if (ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); pick(t); } };
+      el.onmousemove = ev => tip(ev, `<b>${esc(t)}</b> · ${plural(el.dataset.n, "question")}`);
+      el.onmouseleave = () => tip(); }
+    el.dataset.n = n; el.style.fontSize = f + "px";
+    el.className = t === s.word ? "sel" : n / max > 0.6 ? "f3" : n / max > 0.3 ? "f2" : "f1";   // neutral by frequency, the followed word in the accent
+    el.setAttribute("aria-pressed", String(t === s.word)); el.setAttribute("aria-label", `${t}, ${plural(n, "question")}`);
+    requestAnimationFrame(() => { el.style.opacity = 1; el.style.transform = `translate(${spot.x}px,${spot.y}px)`; });
   }
-  for (const [t, s] of spans) if (!keep.has(t)){ spans.delete(t); s.style.opacity = 0; setTimeout(() => s.remove(), 420); }
+  for (const [t, el] of spans) if (!keep.has(t)){ spans.delete(t); el.style.opacity = 0; setTimeout(() => el.remove(), 420); }
   let empty = cloud.querySelector(".empty");
   if (!terms.length){ if (!empty){ empty = document.createElement("div"); empty.className = "empty"; cloud.appendChild(empty); }
     empty.textContent = "No questions in this window."; } else if (empty) empty.remove();
-  $("#when").textContent = `${label[win]}, up to ${fmt(end, true)}`;
-  $("#chips").innerHTML = terms.slice(0, 5).map(([t, n]) => `<button class="chip" data-t="${esc(t)}">${esc(t)}<i>${n}</i></button>`).join("");
-  document.querySelectorAll("#chips .chip").forEach(b => b.onclick = () => pick(b.dataset.t));
 }
 
-// ---------- timeline: questions (or the chosen word) in the chosen window, every 6 hours ----------
-// the drawing is as wide as the chart is on the screen, so dates and the marker keep their shape on a phone
+// ---------- the keyword followed: its count, its line over 30 days, its repos ----------
+// each point counts the questions in the chosen window (24 hours, 3 or 7 days) up to it, every 6 hours
 const svg = $("#chart"), VH = 150, PAD = 16;
-let VW = 800;
-let pts = [];
-function series(){
+let VW = 800, pts = [], chartKey = "", x = () => 0, y = () => 0;
+function series(word){
   // start where the window is full: a log younger than 30 days + the window would otherwise begin with a false climb
   const start = Math.max(D.end - D.days * 86400, T[0] + win * H), step = 6 * H, out = [];
-  const selTimes = sel ? ROWS.filter(r => r[IDX[kind]].includes(sel)).map(r => r[0]) : null;
+  const times = word ? ROWS.filter(r => r[IDX[kind]].includes(word)).map(r => r[0]) : T;
   const inWin = (arr, a, b) => { let lo=0,hi=arr.length; while(lo<hi){const m=(lo+hi)>>1; if(arr[m]<=a) lo=m+1; else hi=m;} let i=lo, n=0; while(i<arr.length && arr[i]<=b){n++;i++;} return n; };
   for (let t = D.end; t >= start || !out.length; t -= step)      // back from the latest question, so the last point is "now"
-    out.unshift({t, total: lower(t) - lower(t - win*H), word: selTimes ? inWin(selTimes, t - win*H, t) : null});
+    out.unshift({t, n: inWin(times, t - win*H, t)});
   return out;
 }
-function drawChart(){
-  VW = Math.max(240, Math.round(svg.getBoundingClientRect().width) || 800);
-  svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
-  pts = series();
-  const key = sel ? "word" : "total", maxT = Math.max(1, ...pts.map(p => p.total)), maxW = Math.max(1, ...pts.map(p => p[key]));
-  const x = i => PAD + i * (VW - 2*PAD) / Math.max(1, pts.length - 1);
-  const y = (v, m) => VH - 22 - v * (VH - 40) / m;
-  const line = (kk, m) => pts.map((p,i) => `${i?"L":"M"}${x(i).toFixed(1)},${y(p[kk], m).toFixed(1)}`).join("");
-  const area = d => `${d}L${x(pts.length-1)},${VH-22}L${x(0)},${VH-22}Z`;
+// The line is drawn again only when the word, the window or the width changes; travelling in time moves the cursor
+// and its dot (nothing under the pointer is replaced while it hovers).
+function drawChart(word){
+  const width = Math.max(240, Math.round(svg.getBoundingClientRect().width) || 800), key = `${word}|${kind}|${win}|${width}`;
+  if (key !== chartKey){
+    chartKey = key; VW = width;
+    svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
+    pts = series(word);
+    const max = Math.max(1, ...pts.map(p => p.n));
+    x = i => PAD + i * (VW - 2*PAD) / Math.max(1, pts.length - 1);
+    y = v => VH - 22 - v * (VH - 40) / max;
+    const line = pts.map((p, i) => `${i?"L":"M"}${x(i).toFixed(1)},${y(p.n).toFixed(1)}`).join("");
+    const grid = [0, 0.5, 1].map(f => { const g = (VH - 22 - f * (VH - 40)).toFixed(1); return `<line class="grid" x1="${PAD}" x2="${VW - PAD}" y1="${g}" y2="${g}" vector-effect="non-scaling-stroke"/>`; }).join("");
+    const ticks = [0, Math.floor(pts.length/2), pts.length-1].map(j => `<text x="${x(j)}" y="${VH-5}" text-anchor="${j?(j===pts.length-1?"end":"middle"):"start"}">${fmt(pts[j].t)}</text>`).join("");
+    svg.innerHTML = `${grid}<path class="area" d="${line}L${x(pts.length-1)},${VH-22}L${x(0)},${VH-22}Z"/>
+      <path class="line" d="${line}" vector-effect="non-scaling-stroke"/>
+      <line class="cursor" y1="10" y2="${VH-22}" vector-effect="non-scaling-stroke"/><circle class="dot" r="4"/>${ticks}`;
+    $("#tl-title").innerHTML = `Questions ${word ? `mentioning <b>${esc(word)}</b>` : "in all"}: a rolling ${span[win]} total, every 6 hours`;
+    $("#tl-note").textContent = `Past ${D.days} days · hover or drag to travel in time`;
+    svg.setAttribute("aria-label", `Questions ${word ? "mentioning " + word : ""} in each ${span[win]} window over the past ${D.days} days`);
+  }
   let cur = pts.findIndex(p => p.t >= end - 1); if (cur < 0) cur = pts.length - 1;
-  const ticks = [0, Math.floor(pts.length/2), pts.length-1].map(j => `<text x="${x(j)}" y="${VH-5}" text-anchor="${j?(j===pts.length-1?"end":"middle"):"start"}">${fmt(pts[j].t)}</text>`).join("");
-  svg.innerHTML = `<defs><linearGradient id="g" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
-    <path d="${area(line("total", maxT))}" fill="url(#g)" opacity="${sel ? .35 : 1}"/>
-    <path d="${line("total", maxT)}" fill="none" stroke="var(--accent)" stroke-width="${sel?1:2}" opacity="${sel?.4:1}" vector-effect="non-scaling-stroke"/>
-    ${sel ? `<path d="${line("word", maxW)}" fill="none" stroke="${color(sel)}" stroke-width="2.5" vector-effect="non-scaling-stroke"/>` : ""}
-    <line x1="${x(cur)}" x2="${x(cur)}" y1="10" y2="${VH-22}" stroke="var(--fg)" stroke-opacity=".35" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"/>
-    <circle cx="${x(cur)}" cy="${y(pts[cur][key], sel ? maxW : maxT)}" r="4" fill="${sel ? color(sel) : "var(--accent)"}"/>${ticks}`;
-  const p = pts[cur];
-  $("#tl-title").innerHTML = sel
-    ? `<b>${esc(sel)}</b>: ${p.word} question${p.word==1?"":"s"} in the ${label[win]} up to ${fmt(p.t, true)} · <a href="#" id="clear">show all</a>`
-    : `<b>${p.total}</b> questions in the ${label[win]} up to ${fmt(p.t, true)}`;
-  const c = $("#clear"); if (c) c.onclick = ev => { ev.preventDefault(); sel = null; draw(); };
+  const c = svg.querySelector(".cursor"), d = svg.querySelector(".dot");
+  c.setAttribute("x1", x(cur)); c.setAttribute("x2", x(cur));
+  d.setAttribute("cx", x(cur)); d.setAttribute("cy", y(pts[cur].n));
 }
 svg.addEventListener("pointermove", ev => {
   const r = svg.getBoundingClientRect(), f = (ev.clientX - r.left) / r.width;
   const i = Math.min(pts.length - 1, Math.max(0, Math.round((f * VW - PAD) / (VW - 2*PAD) * (pts.length - 1))));
-  if (pts[i].t !== end){ end = pts[i].t; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
+  if (pts[i] && pts[i].t !== end){ end = pts[i].t; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
 });
 svg.addEventListener("pointerleave", () => { end = D.end; draw(); });
 
-// ---------- leaderboard, posts, rising ----------
-function drawLists(){
-  const word = sel || (shown[0] && shown[0][0]);
-  const L = D.leaders, rows = L && word ? (L[kind] || {})[word] : null;
-  const hotList = kind === "areas" && L && L.areas_hot;
-  $("#lead-title").textContent = word ? (hotList ? `Hottest in ${word}` : `Most-starred repos: ${word}`) : "Most-starred repos";
-  $("#leaders").innerHTML = rows && rows.length ? rows.filter(([name]) => isRepo(name)).map(([name, stars, s30, desc]) =>
-      `<li><a href="https://github.com/${encodeURI(name)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a><span class="stars">&#9733; ${k(stars)}</span>` +
-      (s30 ? `<span class="n">+${k(s30)} in 30 days</span>` : "") + (desc ? `<span class="desc">${esc(desc)}</span>` : "") + `</li>`).join("")
-    : `<li class="muted">${L ? "No tracked repo matches this word." : "Star counts are not included in this build."}</li>`;
+function growth(s30){
+  if (s30 == null) return `<span class="g none"><span aria-hidden="true">—</span><span class="sr">no data</span></span>`;
+  if (s30 > 0) return `<span class="g pos">+${k(s30)}</span>`;
+  return `<span class="g flat">${s30 === 0 ? "+0" : "−" + k(-s30)}</span>`;
+}
+function drawPanel(s){
+  const word = s.word, n = word ? (s.c.get(word) || 0) : 0;
+  $("#kw").textContent = word || "—";
+  $("#kw-count").textContent = word ? `${plural(n, "question")} in the ${label[win]} up to ${fmt(end, true)}` : "No questions in this window.";
+  drawChart(word);
+  const L = D.leaders, hotList = kind === "areas" && L && L.areas_hot;
+  const rows = L && word ? ((L[kind] || {})[word] || []).filter(([name]) => isRepo(name)) : [];
+  $("#lead-title").textContent = hotList ? "Hottest in this area" : "Most-starred repos";
+  $("#leaders").innerHTML = rows.length ? (allRepos ? rows : rows.slice(0, 5)).map(([name, stars, s30, desc]) =>
+    `<li><div><a class="repo" href="https://github.com/${encodeURI(name)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>` +
+    (desc ? `<span class="desc">${esc(desc)}</span>` : "") + `</div><span class="stars">★ ${k(stars)}</span>${growth(s30)}</li>`).join("")
+    : `<li class="none">${L ? "No tracked repo matches this word." : "Star counts are not included in this build."}</li>`;
+  const more = $("#more");
+  more.hidden = rows.length <= 5;
+  more.textContent = allRepos ? "Show fewer" : `Show all ${rows.length}`;
+  more.setAttribute("aria-expanded", String(allRepos));
   $("#lead-foot").textContent = hotList ? "The corpus's hot list: ranked by stars gained in the last 30 days." + (L.as_of ? ` Stars as of ${L.as_of}.` : "")
-    : L && L.as_of ? `Click a word to change the list. Stars as of ${L.as_of}.` : "";
+    : L && L.as_of ? `Ranked by stars. Stars as of ${L.as_of}.` : "";
+}
+$("#more").onclick = () => { allRepos = !allRepos; drawPanel(now()); };
+
+function drawPosts(){
   const ps = topN(count(slice(end, win), 3), 5);
   $("#posts").innerHTML = ps.length ? ps.map(([i, n]) => { const [title, url] = D.posts[i];
     return `<li>${isUrl(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(title)}</a>` : esc(title)}<span class="n">${n}&times;</span></li>`; }).join("")
-    : `<li class="muted">No posts cited in this window.</li>`;
-  const now = count(slice(end, win), IDX[kind]), before = count(slice(end - win*H, win), IDX[kind]);
-  const up = [...now].map(([t, n]) => [t, n, before.get(t) || 0]).filter(([, n, b]) => n >= 3 && n > b)
-    .sort((a, b) => (b[1]-b[2]) - (a[1]-a[2]) || b[1]-a[1]).slice(0, 6);
-  $("#rising-title").textContent = `Rising: ${label[win]} vs. the period before`;
-  $("#rising").innerHTML = up.length ? up.map(([t, n, b]) => `<li><a href="#" data-t="${esc(t)}">${esc(t)}</a><span class="up">${b} &rarr; ${n}${b ? "" : " · new"}</span></li>`).join("")
-    : `<li class="muted">Nothing rising yet.</li>`;
-  document.querySelectorAll("#rising a").forEach(a => a.onclick = ev => { ev.preventDefault(); pick(a.dataset.t); });
+    : `<li class="none">No posts cited in this window.</li>`;
 }
 
 function tip(ev, html){ const t = $("#tip"); if (!ev){ t.style.opacity = 0; return; }
   t.innerHTML = html; t.style.left = (ev.clientX + 12) + "px"; t.style.top = (ev.clientY + 12) + "px"; t.style.opacity = 1; }
 function seg(id, set){ document.querySelectorAll(`#${id} button`).forEach(b => b.onclick = () => {
   document.querySelectorAll(`#${id} button`).forEach(o => o.setAttribute("aria-pressed", o === b)); set(b.dataset.v); draw(); }); }
-seg("kind", v => { kind = v; sel = null; }); seg("win", v => { win = +v; });
-function draw(){ if (!ROWS.length){ cloud.innerHTML = '<div class="empty">No questions yet.</div>'; return; } drawCloud(); drawChart(); drawLists(); }
+seg("view", v => { view = v; $("#asked-box").hidden = v !== "ranked"; $("#cloud-box").hidden = v !== "cloud"; });
+seg("kind", v => { kind = v; sel = null; allRepos = false; }); seg("win", v => { win = +v; allRepos = false; });
+function draw(){
+  if (!ROWS.length){ $("#asked").innerHTML = '<li class="none">No questions yet.</li>'; return; }
+  const s = now();
+  $("#when").textContent = `${label[win]}, up to ${fmt(end, true)} · ${plural(slice(end, win).length, "question")}`;
+  drawRanked(s); if (view === "cloud") drawCloud(s); drawPanel(s); drawPosts();
+}
 let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 150); });
 // ---------- theme: shared with the main page (same key); in a frame the main page says when it changes ----------
 const SUN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';

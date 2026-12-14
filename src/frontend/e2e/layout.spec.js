@@ -72,11 +72,14 @@ for (const width of PHONES) {
 
     await page.locator("#trends").scrollIntoViewIfNeeded();              // the frame at the foot loads when it is near
     const frame = page.frameLocator("#trends iframe");
-    await expect(frame.locator("#cloud span").first()).toBeVisible();
+    await expect(frame.locator("#asked button").first()).toBeVisible();
     expect(await overflow(frame.locator("html"))).toBeLessThanOrEqual(0);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
     await page.goto("/trends.html");
+    await expect(page.locator("#asked button").first()).toBeVisible();
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await page.getByRole("button", { name: "Word cloud" }).click();
     await expect(page.locator("#cloud span").first()).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     expect(problems).toEqual([]);
@@ -191,6 +194,64 @@ test("the main page and the trends page state the same data release, and say the
   await page.goto("/trends.html");
   await expect(page.locator("#prov")).toContainText(release);
   await expect(page.getByRole("note")).toContainText("not real visitor activity");
+});
+
+test("trends: ranked by default, the view switch, the filters and keyword picks work; colours are neutral but the accent", async ({ page }) => {
+  const problems = watch(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/trends.html");
+  await expect(page.getByRole("note")).toContainText("Demo data");                    // said in words, not by colour alone
+  await expect(page.locator("#asked button")).toHaveCount(10);
+  await expect(page.locator("#cloud-box")).toBeHidden();
+  const first = (await page.locator("#asked .kw-name").first().innerText()).trim();
+  await expect(page.locator("#kw")).toHaveText(first);                                // the most asked word is followed
+  const third = page.locator("#asked button").nth(2);
+  const word = (await third.locator(".kw-name").innerText()).trim();
+  await third.click();
+  await expect(page.locator("#kw")).toHaveText(word);
+  await expect(page.locator("#asked button").nth(2)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#tl-title")).toContainText(`mentioning ${word}: a rolling 7-day total, every 6 hours`);
+
+  expect(await page.locator("#leaders li").count()).toBeLessThanOrEqual(5);        // the top five first
+  const more = page.getByRole("button", { name: /^Show all \d+$/ });
+  if (await more.count()) {
+    await more.click();
+    expect(await page.locator("#leaders li").count()).toBeGreaterThan(5);
+  }
+  const latest = await page.locator("#kw-count").innerText();
+  await page.locator("#chart").scrollIntoViewIfNeeded();
+  const box = await page.locator("#chart").boundingBox();                             // hover travels in time
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height / 2);
+  await expect(page.locator("#kw-count")).not.toHaveText(latest);
+  await page.mouse.move(box.x - 40, box.y + box.height / 2);                         // leaving (sideways, on screen) comes back
+  await expect(page.locator("#kw-count")).toHaveText(latest);
+
+  await page.getByRole("button", { name: "24 hours" }).click();
+  await expect(page.locator("#when")).toContainText("past 24 hours");
+  await expect(page.locator("#tl-title")).toContainText("rolling 24-hour total");
+  await page.getByRole("button", { name: "Areas", exact: true }).click();
+  await expect(page.locator("#asked .kw-name").first()).toBeVisible();
+  await page.getByRole("button", { name: "Word cloud" }).click();
+  await expect(page.locator("#cloud span").first()).toBeVisible();
+  await expect(page.locator("#asked-box")).toBeHidden();
+  await expect(page.locator("details.posts")).not.toHaveAttribute("open");
+  await expect(page.locator("details.posts summary")).toHaveText("Sample cited posts (simulated)");
+
+  // colour: the cloud in neutral steps or the accent, stars neutral, growth in the accent
+  const colours = await page.evaluate(() => {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name) => { const el = document.createElement("i"); el.style.color = `var(${name})`; document.body.appendChild(el);
+                          const c = getComputedStyle(el).color; el.remove(); return c; };
+    const allowed = ["--muted", "--fg-2", "--fg", "--accent"].map(v);
+    const cloud = [...document.querySelectorAll("#cloud span")].map((el) => getComputedStyle(el).color);
+    const star = document.querySelector(".stars");
+    return { cloudOk: cloud.every((c) => allowed.includes(c)), star: star ? getComputedStyle(star).color : v("--fg-2"),
+             fg2: v("--fg-2"), scheme: css.colorScheme };
+  });
+  expect(colours.cloudOk).toBe(true);
+  expect(colours.star).toBe(colours.fg2);
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  expect(problems).toEqual([]);
 });
 
 // desktop windows at 100% zoom (one CSS pixel per screen pixel), a scrollbar's width under 1440 included

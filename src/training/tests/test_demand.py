@@ -341,7 +341,8 @@ def test_embedded_json_cannot_end_the_script_and_reads_back():
 
 def test_sample_page_says_the_data_is_simulated(tmp_path):
     out = demand.page(demand.page_data([ask(day=1, keywords=["x"], sample=True)]))
-    assert '"sample":true' in out and "simulated questions" in out
+    assert '"sample":true' in out and "Simulated questions and cited posts are for demonstration, not real visitor activity." in out
+    assert "Sample cited posts (simulated)" in out
 
 
 def test_leaders_name_the_snapshots_data_release(tmp_path):
@@ -401,6 +402,55 @@ def test_page_keeps_the_main_pages_width_and_header():
     assert ".top-in{max-width:calc(var(--page-w) + 2*var(--gutter));" in page
     logo = re.search(r"\.logo-svg \{[^}]*height: (\d+px);", styles).group(1)
     assert f".logo{{display:block;height:{logo};" in page
+
+
+def test_page_ranks_by_default_and_keeps_the_word_cloud_as_the_other_view():
+    out = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
+    assert '<button type="button" data-v="ranked" aria-pressed="true">Ranked</button>' in out
+    assert '<button type="button" data-v="cloud" aria-pressed="false">Word cloud</button>' in out
+    assert '<div id="cloud-box" hidden>' in out and 'id="asked"' in out and 'id="rising"' in out
+    assert 'id="kind"' in out and 'id="win"' in out                       # the filters stay
+    assert 'id="chips"' not in out                                        # the ranked list picks a word now
+
+
+def test_page_uses_the_main_pages_colours_and_one_accent():
+    """No rainbow: the cloud is drawn in neutral steps with the followed word in the accent, stars are neutral,
+    and the amber is only the demo dot. The tokens are the main page's, in both themes."""
+    import re
+    out = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
+    assert not re.search(r"--w[1-6]:|--star:|PAL\b|linear-gradient", out)
+    assert "#cloud .f1{color:var(--muted)}#cloud .f2{color:var(--fg-2)}#cloud .f3{color:var(--fg)}#cloud .sel{color:var(--accent)}" in out
+    assert ".stars{color:var(--fg-2)}" in out and ".g.pos{color:var(--accent)}" in out
+    assert out.count("var(--warn)") == 1 and ".dot{" in out
+    css = Path(__file__).resolve().parents[3] / "src" / "frontend" / "src" / "styles.css"
+    if not css.is_file():
+        pytest.skip("src/frontend is not available next to src/training")
+    styles = css.read_text(encoding="utf-8")
+    pairs = {"bg": "bg", "surface": "surface", "surface-2": "surface-2", "border": "line", "border-strong": "line-2",
+             "text": "fg", "text-2": "fg-2", "muted": "muted", "accent": "accent", "accent-ink": "accent-ink"}
+    dark, light = styles.split(':root[data-theme="light"]', 1)
+    page_dark, page_light = out.split(":root[data-theme=light]", 1)
+    for theirs, ours in pairs.items():
+        for main, trends in ((dark, page_dark), (light, page_light)):
+            value = re.search(rf"--{theirs}: (#[0-9a-f]+);", main).group(1)
+            short = value if len(value) != 7 or value[1::2] != value[2::2] else "#" + value[1::2]   # #ffffff -> #fff
+            assert re.search(rf"--{ours}:({value}|{short})[;}}]", trends), (theirs, value)
+
+
+def test_page_names_the_charts_calculation():
+    """Each point counts the questions in the chosen window up to it: a rolling total, never daily counts."""
+    out = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
+    assert "a rolling ${span[win]} total, every 6 hours" in out
+    assert 'span = {24:"24-hour", 72:"3-day", 168:"7-day"}' in out
+    assert "per day" not in out.lower() and "daily" not in out.lower()
+
+
+def test_page_folds_the_cited_posts_and_marks_demo_data_in_words():
+    out = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
+    assert '<details class="posts"><summary id="posts-title">Most cited posts</summary>' in out   # closed, real data
+    assert '<div class="demo" id="sample" role="note" hidden><span class="demo-label"><span class="dot" aria-hidden="true"></span>Demo data</span>' in out
+    assert ".demo{" in out and "background:var(--surface-2)" in out and "--warn-soft" not in out
+    assert '<span class="sr">no data</span>' in out and '"+0"' in out    # missing and zero 30-day counts
 
 
 def test_a_cut_description_ends_in_an_ellipsis():
