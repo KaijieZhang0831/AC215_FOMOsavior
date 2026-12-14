@@ -338,7 +338,8 @@ describe("theme, logo and layout", () => {
     vi.stubGlobal("fetch", fetch);
     render(<App />);
     for (const [i, example] of EXAMPLES.entries()) {
-      const chip = screen.getByRole("button", { name: example });           // named by the whole question
+      // named by its label and the whole question (components.test.jsx has the exact names)
+      const chip = screen.getByRole("button", { name: (name) => name.startsWith(CHIP_LABELS[i]) && name.endsWith(example) });
       expect(chip).toHaveTextContent(CHIP_LABELS[i]);                       // showing its short label
       await userEvent.click(chip);
       expect(screen.getByRole("textbox")).toHaveValue(example);
@@ -353,7 +354,7 @@ describe("theme, logo and layout", () => {
     render(<App />);
     await ask("Which Rust databases are hot?");
     await screen.findByText("Turso gained the most stars.");
-    await userEvent.click(screen.getByRole("button", { name: EXAMPLES[1] }));
+    await userEvent.click(screen.getByRole("button", { name: "vLLM vs Ollama: Compare vLLM and Ollama." }));
     expect(screen.getByRole("textbox")).toHaveValue(EXAMPLES[1]);
     expect(fetch).toHaveBeenCalledTimes(1);
   });

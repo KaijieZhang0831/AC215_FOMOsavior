@@ -92,7 +92,8 @@ trends page's template repeats them. The logo's own colours (`public/logo/`, dra
   React elements built from plain text, so markup or a link inside an answer stays text. Links are made only
   for sources with a plain http(s) address (`links.js`) and for repo names in the result table (to github.com).
 - **Example questions** are four chips in a row (What is uv? / vLLM vs Ollama / Rising AI agents / Rising Python
-  repos), each named for assistive technology by the whole question it fills in; a click fills and focuses the
+  repos). For assistive technology each is named by its label and then the whole question it fills in ("vLLM vs
+  Ollama: Compare vLLM and Ollama."), so the name holds the words on the chip; a click fills and focuses the
   field, and the visitor sends it. The agent's tests read the list in `QuestionBox.jsx` and require an answer for
   each.
 - **Data on the page.** Areas, repo counts, dates and the data release come from `src/domains.json`; the trends

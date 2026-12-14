@@ -176,10 +176,13 @@ test("an example question fills the box and is sent only by the visitor", async 
   let asks = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/ask")) asks += 1; });
   await page.goto("/");
-  await page.getByRole("button", { name: "Compare vLLM and Ollama." }).click();       // the chip "vLLM vs Ollama"
+  // the browser's accessible name of a chip: the words on it, then the question it fills in
+  const chip = page.getByRole("button", { name: "vLLM vs Ollama: Compare vLLM and Ollama.", exact: true });
+  await expect(chip).toHaveText("vLLM vs Ollama");
+  await chip.click();
   await expect(page.getByRole("textbox")).toHaveValue("Compare vLLM and Ollama.");
   await expect(page.getByRole("textbox")).toBeFocused();
-  await page.getByRole("button", { name: "What is uv?" }).click();
+  await page.getByRole("button", { name: "What is uv?", exact: true }).click();
   await expect(page.getByRole("textbox")).toHaveValue("What is uv?");
   await page.waitForTimeout(300);
   expect(asks).toBe(0);

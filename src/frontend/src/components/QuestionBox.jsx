@@ -12,8 +12,11 @@ export const EXAMPLES = [
   "Which AI agent frameworks gained the most stars in the past 30 days?",
   "Which Python projects have gained the most stars in the past 30 days?",
 ];
-// what each chip shows; its accessible name is the whole question it fills in
+// what each chip shows. Its accessible name starts with these words and goes on with the whole question it fills
+// in, so a screen reader announces the question and a voice-control user can say what is written on the chip
+// (WCAG 2.5.3 Label in Name). The tooltip keeps the question alone.
 export const CHIP_LABELS = ["What is uv?", "vLLM vs Ollama", "Rising AI agents", "Rising Python repos"];
+const chipName = (label, question) => (question.startsWith(label) ? question : `${label}: ${question}`);
 const MAX = 2000; // the API's limit (src/agent/agent/contracts.py)
 
 const Arrow = () => (
@@ -73,12 +76,15 @@ export default function QuestionBox({ value, onChange, onSubmit, loading, placeh
       <p id="ask-hint" className="ask-hint">Enter to ask · Shift+Enter for a new line</p>
       <div className="suggestions" role="group" aria-label="Example questions">
         <span className="suggestions-label" aria-hidden="true">Try</span>
-        {EXAMPLES.map((q, i) => (
-          <button key={q} type="button" className="chip" aria-label={q} title={q}
-                  onClick={() => { onChange(q); box.current?.focus(); }}>
-            {CHIP_LABELS[i] || q}
-          </button>
-        ))}
+        {EXAMPLES.map((q, i) => {
+          const label = CHIP_LABELS[i] || q;
+          return (
+            <button key={q} type="button" className="chip" aria-label={chipName(label, q)} title={q}
+                    onClick={() => { onChange(q); box.current?.focus(); }}>
+              {label}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

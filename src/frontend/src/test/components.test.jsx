@@ -40,7 +40,15 @@ describe("QuestionBox", () => {
     expect(onChange).toHaveBeenCalledWith("What is uv?");
   });
 
-  it("shows the examples as one row of chips: a short label, the whole question as its name, a click only fills", async () => {
+  // what assistive technology announces for each chip: the words on it, then the question it fills in
+  const CHIP_NAMES = [
+    "What is uv?",
+    "vLLM vs Ollama: Compare vLLM and Ollama.",
+    "Rising AI agents: Which AI agent frameworks gained the most stars in the past 30 days?",
+    "Rising Python repos: Which Python projects have gained the most stars in the past 30 days?",
+  ];
+
+  it("shows the examples as one row of chips: a short label, a click only fills", async () => {
     const onChange = vi.fn();
     const onSubmit = vi.fn();
     render(<QuestionBox value="" onChange={onChange} onSubmit={onSubmit} loading={false} />);
@@ -49,12 +57,26 @@ describe("QuestionBox", () => {
     expect(chips.map((c) => c.textContent)).toEqual(["What is uv?", "vLLM vs Ollama", "Rising AI agents", "Rising Python repos"]);
     expect(CHIP_LABELS).toHaveLength(EXAMPLES.length);
     for (const [i, chip] of chips.entries()) {
-      expect(screen.getByRole("button", { name: EXAMPLES[i] })).toBe(chip);
+      expect(screen.getByRole("button", { name: CHIP_NAMES[i] })).toBe(chip);
       await userEvent.click(chip);
       expect(onChange).toHaveBeenLastCalledWith(EXAMPLES[i]);
       expect(screen.getByRole("textbox")).toHaveFocus();
     }
     expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("names each chip by the words on it and then the whole question (WCAG 2.5.3 Label in Name)", () => {
+    render(<QuestionBox value="" onChange={() => {}} onSubmit={() => {}} loading={false} />);
+    const chips = [...screen.getByRole("group", { name: "Example questions" }).querySelectorAll("button.chip")];
+    expect(chips).toHaveLength(CHIP_NAMES.length);
+    for (const [i, chip] of chips.entries()) {
+      expect(chip).toHaveAccessibleName(CHIP_NAMES[i]);
+      expect(CHIP_NAMES[i].startsWith(chip.textContent)).toBe(true);   // the name begins with the visible label
+      expect(CHIP_NAMES[i].endsWith(EXAMPLES[i])).toBe(true);          // and ends with the question it fills in
+      expect(chip).toHaveAttribute("title", EXAMPLES[i]);              // the tooltip shows the question alone
+    }
+    // a label that is the question itself is not said twice
+    expect(chips[0]).toHaveAccessibleName("What is uv?");
   });
 
   it("puts the logo's face inside the field, decorative, and moves its eyes only while waiting", () => {
