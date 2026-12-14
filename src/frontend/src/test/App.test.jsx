@@ -48,12 +48,19 @@ describe("App", () => {
     return waitFor(() => expect(frame.style.height).toBe("1234px"));
   });
 
-  it("lists the tracked areas and fills the question box from one", async () => {
+  it("lists the tracked areas; one fills and focuses the question field and sends nothing", async () => {
+    const fetch = vi.fn(() => reply(ANSWER));
+    vi.stubGlobal("fetch", fetch);
     render(<App />);
-    expect(screen.getByText(/\d+ tracked areas/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /AI agents and agent frameworks/ }));
+    expect(screen.getByText(`${DOMAINS.domains.length} areas · ${DOMAINS.repos.toLocaleString("en-US")} repos. A repo in more than one area counts in each.`))
+      .toBeInTheDocument();
+    const area = screen.getByRole("button", { name: /^AI agents and agent frameworks, \d+ repos$/ });
+    await userEvent.click(area);
     expect(screen.getByRole("textbox")).toHaveValue(
       "Which projects in AI agents and agent frameworks gained the most stars in the past 30 days?");
+    expect(screen.getByRole("textbox")).toHaveFocus();
+    expect(area).toHaveAttribute("aria-pressed", "true");
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("asks whether the answer helped and sends a comment when it did not", async () => {
@@ -288,14 +295,11 @@ describe("theme, logo and layout", () => {
     expect(container.querySelector(".pixel-field")).toBeNull();
   });
 
-  it("the header's Areas link opens the folded areas first, and on a phone the menu holds Areas and Trends", async () => {
+  it("the header's Areas link goes to the areas, and on a phone the menu holds Areas and Trends", async () => {
     media({ narrow: true });
     render(<App />);
-    const toggle = screen.getByRole("button", { name: /Browse areas/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await userEvent.click(screen.getByRole("link", { name: "Areas" }));
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Areas" })).toHaveAttribute("href", "#areas");
+    expect(document.getElementById("areas")).toBe(screen.getByRole("region", { name: "Browse areas" }));
     const menu = screen.getByRole("button", { name: "Menu" });
     expect(menu).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(menu);
@@ -305,15 +309,13 @@ describe("theme, logo and layout", () => {
     expect(menu).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("folds the areas on a phone and opens them on request", async () => {
+  it("shows four areas of the first category on a phone, with the search and every way to the rest", async () => {
     media({ narrow: true });
-    render(<App />);
-    const toggle = screen.getByRole("button", { name: /Browse areas/ });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("searchbox", { name: "Search areas" })).not.toBeInTheDocument();
-    await userEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const { container } = render(<App />);
+    expect(container.querySelectorAll("#areas .area-row")).toHaveLength(4);
     expect(screen.getByRole("searchbox", { name: "Search areas" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: `View all ${DOMAINS.domains.length} areas` }));
+    expect(container.querySelectorAll("#areas .area-row")).toHaveLength(DOMAINS.domains.length);
   });
 
   it("an example chip fills and focuses the field and waits for the visitor to send it", async () => {
@@ -353,7 +355,7 @@ describe("theme, logo and layout", () => {
     ]);
     const perArea = DOMAINS.domains.reduce((n, d) => n + (d.repo_count || 0), 0);
     expect(perArea).toBeGreaterThanOrEqual(DOMAINS.repos);
-    expect(screen.getByText(/a repo in more than one area counts in each/)).toBeInTheDocument();
+    expect(screen.getByText(/A repo in more than one area counts in each/)).toBeInTheDocument();
     const foot = container.querySelector(".site-footer").textContent;
     expect(foot).toContain(DOMAINS.as_of);
     expect(foot).toContain(DOMAINS.data_version);

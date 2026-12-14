@@ -174,41 +174,137 @@ describe("EvidencePanel", () => {
 });
 
 describe("DomainsPanel", () => {
-  const DOMAINS = [
-    { id: "a", name: "Rust databases", description: "Rust databases - engines", group: "data", repo_count: 11, example: "Which projects in Rust databases…?" },
-    { id: "b", name: "Python packaging", description: "Python packaging - installers", group: "data", repo_count: 6, example: "e" },
-    { id: "c", name: "World models", description: "World models - simulators", group: "AI", repo_count: null, example: "e" },
+  // twelve areas in one category and three in another: more than the first nine of a category
+  const AREAS = [
+    ...Array.from({ length: 12 }, (_, i) => ({
+      id: `d${i}`, name: i === 10 ? "Rust databases" : `Data area ${i + 1}`, description: i === 10 ? "Rust databases - engines" : `data ${i}`,
+      group: "data and systems", repo_count: 30 + i, example: `Which projects in area ${i + 1} gained the most stars?`,
+    })),
+    { id: "w", name: "World models", description: "World models - simulators", group: "AI", repo_count: 7, example: "w?" },
+    { id: "r", name: "Robotics", description: "Robotics - robots", group: "AI", repo_count: 5, example: "r?" },
+    { id: "s", name: "Speech", description: "Speech - audio", group: "AI", repo_count: null, example: "s?" },
   ];
+  const rows = () => [...document.querySelectorAll(".area-row")];
+  const panel = (props = {}) => render(
+    <DomainsPanel domains={AREAS} repos={40} asOf="2026-12-13" selected={null} onSelect={() => {}} {...props} />);
 
-  it("lists the areas in their groups and reports the one clicked", async () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("starts with the first nine areas of the first category, a head line from the data and counts in the rows", () => {
+    panel();
+    expect(screen.getByRole("heading", { level: 2, name: "Browse areas" })).toBeInTheDocument();
+    expect(screen.getByText("15 areas · 40 repos. A repo in more than one area counts in each.")).toBeInTheDocument();
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["Data and systems 12", "AI 3"]);
+    expect(tabs.map((t) => t.getAttribute("aria-selected"))).toEqual(["true", "false"]);
+    expect(rows()).toHaveLength(9);
+    expect(screen.getByRole("button", { name: "Data area 1, 30 repos" })).toBeInTheDocument();
+    expect(screen.queryByText(/tracked repos/)).toBeNull();                       // the head line explains the number
+    expect(screen.getByText(/Repo counts as of 2026-12-13/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show all 12" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "View all 15 areas" })).toBeInTheDocument();
+  });
+
+  it("switches category by click and by the arrow keys, Home and End", async () => {
+    panel();
+    const [data, ai] = screen.getAllByRole("tab");
+    await userEvent.click(ai);
+    expect(ai).toHaveAttribute("aria-selected", "true");
+    expect(rows().map((r) => r.getAttribute("aria-label"))).toEqual(["World models, 7 repos", "Robotics, 5 repos", "Speech"]);
+    expect(screen.queryByRole("button", { name: /^Show all/ })).toBeNull();      // three areas: nothing more to show
+    await userEvent.keyboard("{ArrowRight}");                                   // wraps around to the first
+    expect(data).toHaveAttribute("aria-selected", "true");
+    expect(data).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    expect(ai).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(data).toHaveAttribute("aria-selected", "true");
+    expect([data.tabIndex, ai.tabIndex]).toEqual([0, -1]);                      // one tab stop for the list of tabs
+  });
+
+  it("shows all of a category and fewer again, the toggle keeping the focus", async () => {
+    panel();
+    const toggle = screen.getByRole("button", { name: "Show all 12" });
+    await userEvent.click(toggle);
+    expect(rows()).toHaveLength(12);
+    expect(toggle).toHaveTextContent("Show fewer");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(toggle);
+    expect(rows()).toHaveLength(9);
+    expect(toggle).toHaveTextContent("Show all 12");
+    expect(toggle).toHaveFocus();
+  });
+
+  it("views all areas, grouped under their categories, and goes back", async () => {
+    panel();
+    const all = screen.getByRole("button", { name: "View all 15 areas" });
+    await userEvent.click(all);
+    expect(rows()).toHaveLength(15);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Data and systems 12", "AI 3"]);
+    expect(all).toHaveTextContent("Show fewer");
+    await userEvent.click(all);
+    expect(rows()).toHaveLength(9);
+    expect(all).toHaveFocus();
+  });
+
+  it("searches every area whatever is shown, marks the match, and Escape or Clear brings the view back", async () => {
+    panel();
+    await userEvent.click(screen.getAllByRole("tab")[1]);                       // AI selected
+    const search = screen.getByRole("searchbox", { name: "Search areas" });
+    await userEvent.type(search, "rust");                                       // in the other, unselected category
+    expect(screen.getByRole("status")).toHaveTextContent("1 area match “rust”");
+    expect(screen.getByRole("button", { name: "Rust databases, 40 repos" }).querySelector("mark")).toHaveTextContent("Rust");
+    expect(screen.getByRole("tablist")).toHaveClass("is-dim");
+    await userEvent.clear(search);
+    await userEvent.type(search, "simulat");                                    // found by its description
+    expect(screen.getByRole("button", { name: "World models, 7 repos" })).toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    expect(search).toHaveValue("");
+    expect(screen.getAllByRole("tab")[1]).toHaveAttribute("aria-selected", "true");   // the tab from before
+    await userEvent.type(search, "data area 1");
+    expect(rows().length).toBe(3);                                              // 1, 10 and 12
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveValue("");
+    expect(rows().map((r) => r.getAttribute("aria-label"))[0]).toBe("World models, 7 repos");
+  });
+
+  it("says when nothing matches, with a button that clears the search", async () => {
+    panel();
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search areas" }), "zzz");
+    expect(screen.getByText("No areas match “zzz”.")).toBeInTheDocument();
+    const clears = screen.getAllByRole("button", { name: "Clear search" });  // the field's x, and the one under the message
+    expect(clears).toHaveLength(2);
+    await userEvent.click(clears[1]);
+    expect(rows()).toHaveLength(9);
+  });
+
+  it("reports the area picked and marks it as pressed", async () => {
     const onSelect = vi.fn();
-    render(<DomainsPanel domains={DOMAINS} asOf="2026-10-28" selected="a" onSelect={onSelect} />);
-    expect(screen.getByText("11 tracked repos")).toBeInTheDocument();
-    expect(screen.getByText("3 tracked areas")).toBeInTheDocument();
-    expect(screen.getByText("data")).toBeInTheDocument();
-    expect(screen.getByText(/Repo counts as of 2026-10-28/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Python packaging/ }));
-    expect(onSelect).toHaveBeenCalledWith(DOMAINS[1]);
+    panel({ onSelect, selected: "d1" });
+    expect(screen.getByRole("button", { name: "Data area 2, 31 repos" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Data area 1, 30 repos" })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(screen.getByRole("button", { name: "Data area 3, 32 repos" }));
+    expect(onSelect).toHaveBeenCalledWith(AREAS[2]);
   });
 
-  it("filters the areas by the search box", async () => {
-    render(<DomainsPanel domains={DOMAINS} selected={null} onSelect={() => {}} />);
-    await userEvent.type(screen.getByRole("searchbox", { name: "Search areas" }), "simulat");
-    expect(screen.getByRole("button", { name: /World models/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Rust databases/ })).not.toBeInTheDocument();
-    await userEvent.type(screen.getByRole("searchbox"), "zzz");
-    expect(screen.getByText(/No area matches/)).toBeInTheDocument();
+  it("shows the first four on a phone", () => {
+    vi.stubGlobal("matchMedia", (query) => ({ matches: query.includes("max-width"), media: query,
+                                              addEventListener: () => {}, removeEventListener: () => {} }));
+    panel();
+    expect(rows()).toHaveLength(4);
+    expect(screen.getByRole("button", { name: "Show all 12" })).toBeInTheDocument();
   });
 
-  it("heads each group with how many areas it has, and lists them all without a scrollbar of its own", () => {
-    render(<DomainsPanel domains={DOMAINS} asOf="2026-10-28" selected={null} onSelect={() => {}} />);
-    expect(screen.getByRole("heading", { level: 3, name: "data 2" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "AI 1" })).toBeInTheDocument();
-    expect(screen.getByText(/a repo in more than one area counts in each/)).toBeInTheDocument();
+  it("leaves every area a plain button, and no part of the section scrolls on its own", async () => {
+    panel();
+    await userEvent.click(screen.getByRole("button", { name: "View all 15 areas" }));
+    expect(rows().every((r) => r.tagName === "BUTTON" && r.tabIndex === 0)).toBe(true);
     // the style sheet as text (Vitest hands a test an empty string for an imported .css file)
     const css = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
-    const list = /\.domain-list \{([^}]*)\}/.exec(css)[1];
-    expect(list).not.toMatch(/max-height|overflow/);                   // the page scrolls, not the list
+    for (const rule of [".areas", ".area-panel", ".area-list"]) {
+      const body = new RegExp(`\\${rule} \\{([^}]*)\\}`).exec(css)[1];
+      expect(body, rule).not.toMatch(/max-height|overflow/);
+    }
   });
 });
 
@@ -319,13 +415,5 @@ describe("the redesigned cards", () => {
     document.execCommand = vi.fn(() => { throw new Error("refused"); });
     expect(await copyText("SELECT 1")).toBe(false);
     delete document.execCommand;
-  });
-
-  it("starts the areas folded when asked to", () => {
-    render(<DomainsPanel domains={[{ id: "a", name: "Rust databases", group: "data", repo_count: 1, example: "e" }]}
-                         selected={null} onSelect={() => {}} defaultOpen={false} />);
-    expect(screen.getByRole("button", { name: /Browse areas/ })).toHaveAttribute("aria-expanded", "false");
-    expect(screen.getByText("1 tracked areas")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Rust databases/ })).not.toBeInTheDocument();
   });
 });

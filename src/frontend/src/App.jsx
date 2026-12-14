@@ -9,7 +9,7 @@
 //
 // Layout, top to bottom: header (logo, Areas, Trends, theme, New chat) / the hero: headline, the question field
 // with the logo's face and the example chips, the data in three numbers / the answer with its evidence / the
-// tracked areas (folded on a phone) / question trends / where the data comes from.
+// tracked areas (categories, the first few of one, a search over all) / question trends / where the data comes from.
 import { useEffect, useRef, useState } from "react";
 import { ask, forgetSession } from "./api.js";
 import { useTheme } from "./theme.js";
@@ -37,11 +37,6 @@ function healthUrl() {
   return new URL(`${base}/health`, window.location.href).href;
 }
 
-// A phone-sized window when the page loads: the areas start folded there.
-function isNarrow() {
-  return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 720px)").matches;
-}
-
 // "2026-12-13" -> "Dec 13, 2026" (the date as written in the data, no time zone shift)
 export function longDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
@@ -61,9 +56,9 @@ export default function App() {
   const [answers, setAnswers] = useState(0);             // counts responses, so each gets a fresh feedback row
   const [elapsed, setElapsed] = useState(0);             // seconds since the question was sent
   const [theme, toggleTheme] = useTheme();
-  const [areasOpen, setAreasOpen] = useState(() => !isNarrow());   // the areas panel: open on a wide screen
   const sending = useRef(false);                         // true from the click until the response: one request at a time
   const askBox = useRef(null);
+  const field = useRef(null);                            // the question's text area
 
   // while waiting: count the seconds, so a slow answer does not look like a frozen page
   useEffect(() => {
@@ -106,11 +101,14 @@ export default function App() {
     setError(null);
   }
 
-  // an area fills the question box and brings it back into view (the areas sit below it)
+  // An area fills the question field, focuses it and brings it back into view (the areas sit below it); nothing
+  // is sent. No smooth scrolling for visitors who asked for less motion.
   function pickDomain(d) {
     setDomain(d.id);
     setQuestion(d.example);
-    askBox.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    const still = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    askBox.current?.scrollIntoView?.({ block: "center", behavior: still ? "auto" : "smooth" });
+    field.current?.focus({ preventScroll: true });
   }
 
   const behavior = result?.behavior;
@@ -120,8 +118,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <SiteHeader busy={loading} theme={theme} onToggleTheme={toggleTheme} onNewChat={newChat}
-                  onAreas={() => setAreasOpen(true)} />
+      <SiteHeader busy={loading} theme={theme} onToggleTheme={toggleTheme} onNewChat={newChat} />
 
       <main className="main">
         <section className={`hero${started ? " is-compact" : ""}`} aria-labelledby="hero-title">
@@ -144,6 +141,7 @@ export default function App() {
                 onChange={setQuestion}
                 onSubmit={() => submit()}
                 loading={loading}
+                inputRef={field}
                 placeholder={behavior === "clarify" ? "Type your answer to the question above..." : undefined}
               />
             </div>
@@ -205,8 +203,8 @@ export default function App() {
             </section>
           )}
 
-          <DomainsPanel domains={DOMAINS.domains} asOf={DOMAINS.as_of} selected={domain} onSelect={pickDomain}
-                        open={areasOpen} onOpenChange={setAreasOpen} />
+          <DomainsPanel domains={DOMAINS.domains} repos={repos} asOf={DOMAINS.as_of} selected={domain}
+                        onSelect={pickDomain} />
 
           <TrendsSection theme={theme} />
         </div>

@@ -62,10 +62,12 @@ for (const width of PHONES) {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("link", { name: "Trends" })).toHaveCount(0);
 
-    const areas = page.getByRole("button", { name: /Browse areas/ });
-    await expect(areas).toHaveAttribute("aria-expanded", "false");       // the 63 areas do not fill the phone
-    await areas.click();
+    const rows = page.locator("#areas .area-row");
+    await expect(rows).toHaveCount(4);                                   // the 63 areas do not fill the phone
+    const lefts = await rows.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+    expect(new Set(lefts).size).toBe(1);                                 // one column
     await expect(page.getByRole("searchbox", { name: "Search areas" })).toBeVisible();
+    await page.getByRole("button", { name: /^View all \d+ areas$/ }).click();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
     await page.locator("#trends").scrollIntoViewIfNeeded();              // the frame at the foot loads when it is near
@@ -205,7 +207,6 @@ for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
       const px = (sel, prop) => parseFloat(getComputedStyle(document.querySelector(sel))[prop]);
       const rect = (sel) => document.querySelector(sel).getBoundingClientRect();
       const chips = [...document.querySelectorAll(".suggestions .chip")].map((b) => b.getBoundingClientRect());
-      const list = document.querySelector(".domain-list");
       return {
         h1: px(".hero h1", "fontSize"), logo: rect(".site-header .logo-svg").height,
         face: rect(".ask-field .mascot svg"), field: rect(".ask-field"), box: rect(".ask-input"),
@@ -214,7 +215,10 @@ for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
         chips: chips.length, chipRows: new Set(chips.map((r) => Math.round(r.top))).size,
         chipsBottom: rect(".suggestions").bottom, h1Top: rect(".hero h1").top,
         tile: document.querySelector(".hero-inner > .mascot"), tagline: document.querySelector(".tagline"),
-        listScrolls: list ? list.scrollHeight > list.clientHeight + 1 || /auto|scroll/.test(getComputedStyle(list).overflowY) : false,
+        areas: rect("#areas").height, areaRows: document.querySelectorAll("#areas .area-row").length,
+        areaColumns: new Set([...document.querySelectorAll("#areas .area-row")].map((r) => Math.round(r.getBoundingClientRect().left))).size,
+        listScrolls: [...document.querySelectorAll("#areas, #areas *")].some((el) => /auto|scroll/.test(getComputedStyle(el).overflowY)
+                                                                                    || el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== "visible"),
       };
     });
     expect(m.h1).toBeGreaterThanOrEqual(60);                           // clamp(40px, 5.4vw, 68px) on a desktop
@@ -231,7 +235,9 @@ for (const [width, height] of [[1366, 768], [1440, 900], [1920, 1080]]) {
     expect([m.chips, m.chipRows]).toEqual([4, 1]);                     // one row of chips
     expect([m.tile, m.tagline]).toEqual([null, null]);                 // no tile above the headline, no tagline
     if (height >= 900) expect(m.chipsBottom).toBeLessThanOrEqual(height);   // headline, field and chips on the first screen
-    expect(m.listScrolls).toBe(false);                                 // open, the areas have no scrollbar of their own
+    expect(m.areas).toBeLessThanOrEqual(560);                          // the default areas: short
+    expect([m.areaRows, m.areaColumns]).toEqual([9, 3]);
+    expect(m.listScrolls).toBe(false);                                 // nothing in the areas scrolls on its own
     await expect(page.getByRole("searchbox", { name: "Search areas" })).toBeVisible();
     expect(problems).toEqual([]);
   });
@@ -281,7 +287,7 @@ test("the answer, the areas and the trends page keep the main page's width and h
   await page.getByRole("textbox").fill(QUESTION);
   await page.getByRole("button", { name: "Ask" }).click();
   await expect(page.getByRole("table")).toBeVisible();
-  for (const part of [".hero .ask-field", ".results", ".domains"]) {
+  for (const part of [".hero .ask-field", ".results", ".areas"]) {
     expect(Math.round((await page.locator(part).boundingBox()).width), part).toBe(content);
   }
   await page.locator("#trends").scrollIntoViewIfNeeded();
@@ -292,4 +298,36 @@ test("the answer, the areas and the trends page keep the main page's width and h
   expect((await page.locator(".top .logo").boundingBox()).height).toBe(logo);
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   expect(problems).toEqual([]);
+});
+
+test("every area is reachable by keyboard, a search finds areas in any category, and picking one sends nothing", async ({ page }) => {
+  let asks = 0;
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/ask")) asks += 1; });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  const tabs = page.getByRole("tab");
+  await tabs.first().focus();
+  await page.keyboard.press("End");                                     // the last category, by keyboard
+  await expect(tabs.last()).toHaveAttribute("aria-selected", "true");
+  const total = Number((await tabs.last().innerText()).match(/(\d+)\s*$/)[1]);
+  const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim() || "");
+  for (let i = 0; i < 20 && !/^Show all/.test(await focused()); i += 1) await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");                                   // "Show all N"
+  await expect(page.locator("#areas .area-row")).toHaveCount(total);
+  await page.keyboard.press("Shift+Tab");                               // back to the last area of the category
+  const last = await page.evaluate(() => document.activeElement.getAttribute("aria-label"));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox")).toHaveValue(new RegExp(`^Which projects in ${last.replace(/, \d+ repos$/, "")}`));
+  await expect(page.getByRole("textbox")).toBeFocused();
+
+  await tabs.first().click();
+  await page.getByRole("searchbox", { name: "Search areas" }).fill("quantum");      // not in the selected category
+  await expect(page.getByRole("status").filter({ hasText: "match" })).toContainText("1 area match “quantum”");
+  await page.getByRole("button", { name: /^Quantum computing software, \d+ repos$/ }).click();
+  await expect(page.getByRole("textbox")).toHaveValue(/Quantum computing software/);
+  await page.getByRole("searchbox", { name: "Search areas" }).fill("");
+  await page.getByRole("button", { name: /^View all \d+ areas$/ }).click();
+  await expect(page.locator("#areas .area-row")).toHaveCount(63);
+  await page.waitForTimeout(300);
+  expect(asks).toBe(0);
 });
