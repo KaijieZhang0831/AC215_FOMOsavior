@@ -140,7 +140,7 @@ def test_page_data_keeps_derived_fields_only_and_a_week_before_the_chart():
 def test_page_embeds_the_data_safely_and_loads_nothing():
     out = demand.page(demand.page_data([ask(day=0, keywords=["</script><b>x"])]))
     assert "</script><b>" not in out.split("const D =")[1].split(";\n")[0]
-    assert "What our users care about?" in out and 'href="/"' in out
+    assert "<h1>Question trends</h1>" in out and 'href="/"' in out
     assert "<script src" not in out and "<link" not in out and "fetch(" not in out   # no network: nothing loaded
 
 
@@ -336,7 +336,7 @@ def test_embedded_json_cannot_end_the_script_and_reads_back():
     assert json.loads(text) == data
     page = demand.page({"end": None, "days": 30, "sample": False, "posts": [["</script>", "javascript:x"]],
                         "rows": [], "leaders": None})
-    assert page.count("</script>") == 1                                                 # only the page's own
+    assert page.count("</script>") == 2          # only the page's own two: the theme before the first paint, the page
 
 
 def test_sample_page_says_the_data_is_simulated(tmp_path):
@@ -353,3 +353,39 @@ def test_leaders_name_the_snapshots_data_release(tmp_path):
         con.execute("INSERT INTO export_meta VALUES (TIMESTAMP '2026-12-14', 'v3-x', '')")
     assert demand.leaders(db, [], [])["data_version"] == "v3-x"
     assert demand.page_data([ask(day=1, keywords=["poetry"])], db=db)["leaders"]["data_version"] == "v3-x"
+
+
+# ---------- the page's look: one theme and one logo with the main page ----------
+
+def test_sample_page_never_reads_as_what_visitors_asked():
+    out = demand.page(demand.page_data([ask(day=1, keywords=["x"], sample=True)]))
+    assert "if (D.sample)" in out and "not real visitor activity" in out          # said in full view, only for a sample
+    assert 'role="note"' in out and "What our users care about" not in out
+
+
+def test_page_shares_the_main_pages_theme_and_reports_no_progress():
+    out = demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
+    head = out.split("<style>")[0]
+    assert 'localStorage.getItem("fomo-theme")' in head and '"data-theme"' in head    # before the first paint
+    assert ":root[data-theme=light]" in out and "prefers-color-scheme" in head         # the system's setting by default
+    assert '"fomo-theme"' in out.split("</style>")[1] and "pointermove" in out          # a later change; touch as well as mouse
+
+
+def test_page_logo_is_the_frontends_logo():
+    """The page draws the logo inline so it loads nothing; the drawing is the frontend's file, shape for shape."""
+    import re
+    svg = Path(__file__).resolve().parents[3] / "src" / "frontend" / "public" / "logo" / "fomosavior_logo_pill_eyes.svg"
+    if not svg.is_file():
+        pytest.skip("src/frontend is not available next to src/training")
+    shape = re.compile(r"<(?:polyline|circle|rect|polygon|path|ellipse)\b[^>]*/>")
+    theirs, ours = shape.findall(svg.read_text(encoding="utf-8")), shape.findall(demand._LOGO)
+    assert len(theirs) >= 5 and ours == theirs
+    assert re.search(r'viewBox="([^"]+)"', demand._LOGO).group(1) == re.search(r'viewBox="([^"]+)"', svg.read_text(encoding="utf-8")).group(1)
+    assert "<script" not in demand._LOGO and "href" not in demand._LOGO and "url(" not in demand._LOGO
+    assert demand._LOGO in demand.page(demand.page_data([ask(day=0, keywords=["x"])]))
+
+
+def test_a_cut_description_ends_in_an_ellipsis():
+    assert demand.shorten("short") == "short" and demand.shorten("x" * 100) == "x" * 100
+    cut = demand.shorten("word " * 40)
+    assert len(cut) <= 100 and cut.endswith("…") and not cut[:-1].endswith(" ")

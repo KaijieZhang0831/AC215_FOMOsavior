@@ -12,7 +12,7 @@ Keywords are made singular again here, so older logs count the same way.
 
   report  for developers: counts for the whole log or the last N days (--since 7d), refusals and partial
           answers, the terms rising against the period before, possible data gaps. --html also writes the
-          page for users, "What our users care about?": a keyword or area cloud for the past 24 hours,
+          page for users, "Question trends": a keyword or area cloud for the past 24 hours,
           3 or 7 days, a 30-day timeline (hover a point to see the cloud at that time, click a word to see its
           trend), the most-starred repos for the chosen keyword (from --db, a metrics snapshot opened
           read-only) or the corpus's own hot list for the chosen area (from --hot, the pipeline's hot.json:
@@ -305,6 +305,11 @@ def report(summary: dict, trends: dict | None = None, window: str = "whole log",
     return "\n".join(lines)
 
 
+def shorten(text: str, limit: int = 100) -> str:
+    """A description for a list row: at most `limit` characters, ending in an ellipsis when it was cut."""
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+
+
 def leaders(db: Path | str, words: list[str], areas: list[str], top: int = LEADERS) -> dict:
     """The most-starred repos for each keyword and area, from a metrics snapshot opened read-only.
 
@@ -334,7 +339,7 @@ def leaders(db: Path | str, words: list[str], areas: list[str], top: int = LEADE
             for name, stars, s30, desc in con.execute(base.format(where), [arg, top * 2]).fetchall():
                 if not _REPO_NAME.match(name or "") or blocked_repo(name):
                     continue
-                out.append([name, stars, s30, "" if not desc or flagged(desc) else desc[:100]])
+                out.append([name, stars, s30, "" if not desc or flagged(desc) else shorten(desc)])
             return out[:top]
 
         match = "regexp_matches(lower(repo_name || ' ' || coalesce(d, '') || ' ' || a), ?)"
@@ -359,7 +364,7 @@ def hot_lists(path: Path | str, top: int = LEADERS) -> dict:
     for area, rows in (data.get("hot") or {}).items():
         ranked = sorted(rows, key=lambda r: (r.get("rank") is None, r.get("rank") or 0))
         out[area] = [[r["repo_name"], r.get("stars"), r.get("stars_30d"),
-                      "" if not r.get("description") or flagged(r["description"]) else r["description"][:100]]
+                      "" if not r.get("description") or flagged(r["description"]) else shorten(r["description"])]
                      for r in ranked if _REPO_NAME.match(r.get("repo_name") or "") and not blocked_repo(r["repo_name"])][:top]
     return {"data_version": data.get("data_version"), "generated_at": data.get("generated_at"), "areas": out}
 
@@ -402,8 +407,9 @@ def page_data(entries: list[dict], days: int = PAGE_DAYS, db: Path | str | None 
 
 
 def page(data: dict) -> str:
-    """A self-contained HTML page (no network) with `page_data` embedded as JSON."""
-    return _PAGE.replace("__DATA__", embed_json(data))
+    """A self-contained HTML page (no network) with `page_data` embedded as JSON. The logo in its header is
+    drawn inline (_LOGO), so the page still loads nothing."""
+    return _PAGE.replace("__LOGO__", _LOGO).replace("__DATA__", embed_json(data))
 
 
 def embed_json(data) -> str:
@@ -415,51 +421,92 @@ def embed_json(data) -> str:
     return text
 
 
+# The logo of the page's header: the shapes of src/frontend/public/logo/fomosavior_logo_pill_eyes.svg, copied so the
+# page needs no second file (tests/test_demand.py fails when the two differ).
+_LOGO = ('<svg class="logo" viewBox="-40 0 1640 340" role="img" aria-label="FOMOsavior"><title>FOMOsavior</title><polyline points="44,302 20,64 140,124" fill="none" stroke="#27D9EE" stroke-width="40" stroke-linejoin="miter"/><circle cx="140" cy="124" r="20" fill="#27D9EE"/><rect x="34" y="184" width="70" height="36" fill="#27D9EE"/><rect x="166" y="120" width="136" height="160" rx="68" fill="none" stroke="#F3F5FA" stroke-width="40"/><rect x="238" y="140" width="44" height="44" fill="#27D9EE"/><polygon points="338.79,290 376.69,173.92 412,221 447.31,173.92 485.21,290 453.65,290 436.69,238.08 412,271 387.31,238.08 370.35,290" fill="#F3F5FA"/><rect x="522" y="120" width="136" height="160" rx="68" fill="none" stroke="#F3F5FA" stroke-width="40"/><rect x="594" y="140" width="44" height="44" fill="#27D9EE"/><path transform="translate(700 100)" d="M0,-36 C6,-24 21,-6 21,10 A21,21 0 0 1 -21,10 C-21,-6 -6,-24 0,-36 Z" fill="#27D9EE"/><path d="M774.48 302.4Q758.16 302.4 745.92 297.24Q733.68 292.08 726.8399999999999 282.96Q720.0 273.84 720.0 261.6H756.0Q756.0 267.36 761.1600000000001 270.84000000000003Q766.32 274.32 774.48 274.32H785.04Q794.88 274.32 800.04 270.72Q805.2 267.12 805.2 260.64Q805.2 254.64 800.6400000000001 251.39999999999998Q796.08 248.16 786.48 246.96L771.12 245.04Q746.4 241.92000000000002 735.12 233.04000000000002Q723.84 224.16 723.84 205.92000000000002Q723.84 186.72 737.04 176.16Q750.24 165.6 775.68 165.6H784.8Q809.04 165.6 823.44 176.16Q837.84 186.72 837.84 204.48000000000002H801.84Q801.84 199.68 797.1600000000001 196.68Q792.48 193.68 784.8 193.68H775.68Q766.8 193.68 762.72 196.68Q758.64 199.68 758.64 205.68Q758.64 211.2 762.36 214.07999999999998Q766.08 216.96 774.24 218.16L790.8 220.32Q815.76 223.44 827.88 232.8Q840.0 242.16 840.0 260.64Q840.0 280.8 826.0799999999999 291.6Q812.16 302.4 785.04 302.4ZM906.96 302.4Q887.04 302.4 875.4 291.6Q863.76 280.8 863.76 262.32Q863.76 242.4 877.56 231.72000000000003Q891.36 221.04000000000002 917.28 221.04000000000002H944.64V211.2Q944.64 203.52 939.24 198.96Q933.84 194.4 924.72 194.4Q916.3199999999999 194.4 910.8 198.24Q905.28 202.07999999999998 904.08 208.8H869.28Q871.44 188.88 886.6800000000001 177.24Q901.92 165.6 925.92 165.6Q951.12 165.6 965.88 177.95999999999998Q980.64 190.32 980.64 211.2V300.0H945.84V278.4H940.08L946.08 270.0Q946.08 284.88 935.4000000000001 293.64Q924.72 302.4 906.96 302.4ZM920.4 276.0Q930.96 276.0 937.8 270.36Q944.64 264.72 944.64 255.6V241.44H918.0Q909.84 241.44 904.8 246.12Q899.76 250.8 899.76 258.48Q899.76 266.64 905.28 271.32Q910.8 276.0 920.4 276.0ZM1045.68 300.0 1002.48 168.0H1039.68L1061.76 242.16Q1063.68 248.88 1065.6 256.8Q1067.52 264.72 1068.48 269.52Q1069.68 264.72 1071.48 256.8Q1073.28 248.88 1074.96 242.4L1096.8 168.0H1133.52L1090.8 300.0ZM1156.8 300.0V267.36H1202.4V200.4H1162.8V168.0H1236.0V267.36H1274.4V300.0ZM1356.0 302.4Q1338.48 302.4 1325.52 295.79999999999995Q1312.56 289.2 1305.48 277.32Q1298.4 265.44 1298.4 249.6V218.4Q1298.4 202.56 1305.48 190.68Q1312.56 178.8 1325.52 172.2Q1338.48 165.6 1356.0 165.6Q1373.76 165.6 1386.6 172.2Q1399.44 178.8 1406.52 190.68Q1413.6 202.56 1413.6 218.4V249.6Q1413.6 265.44 1406.52 277.32Q1399.44 289.2 1386.6 295.79999999999995Q1373.76 302.4 1356.0 302.4ZM1356.0 271.2Q1366.56 271.2 1372.08 265.56Q1377.6 259.92 1377.6 249.6V218.4Q1377.6 207.84 1372.08 202.32Q1366.56 196.8 1356.0 196.8Q1345.68 196.8 1340.04 202.32Q1334.4 207.84 1334.4 218.4V249.6Q1334.4 259.92 1340.04 265.56Q1345.68 271.2 1356.0 271.2ZM1447.68 300.0V168.0H1481.28V193.2H1490.4L1480.08 208.56Q1480.08 187.2 1489.92 176.39999999999998Q1499.76 165.6 1518.72 165.6Q1540.56 165.6 1552.6799999999998 178.8Q1564.8 192.0 1564.8 216.0V226.8H1526.4V218.4Q1526.4 207.60000000000002 1520.52 201.60000000000002Q1514.64 195.60000000000002 1504.8 195.60000000000002Q1494.48 195.60000000000002 1489.08 201.60000000000002Q1483.68 207.60000000000002 1483.68 218.4V300.0Z" fill="#F3F5FA"/><ellipse transform="rotate(-12 1216.8 121.7)" cx="1216.8" cy="121.7" rx="36.8" ry="13.1" fill="none" stroke="#27D9EE" stroke-width="11.4"/></svg>')
+
+
+# The page. Its colours and header follow the main page (src/frontend/src/styles.css): the same tokens, the same
+# <html data-theme> and the same stored choice, so both change together. Edit the look here, then write the page
+# again (`report --html`): public/trends.html is this template with the data in it.
 _PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What our users care about? · FOMOsavior</title>
+<meta name="color-scheme" content="dark light">
+<title>Question trends · FOMOsavior</title>
+<script>/* the theme before the first paint: the visitor's choice on the main page (same key), else the system's */
+(function(){var t=null;try{t=localStorage.getItem("fomo-theme")}catch(e){t=null}
+if(t!=="light"&&t!=="dark")t=window.matchMedia&&window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
+document.documentElement.setAttribute("data-theme",t)})();</script>
 <style>
-:root{--bg:#f6f5f1;--fg:#1c2127;--muted:#69717b;--line:#e1dfd8;--card:#fffefb;--accent:#2f5bd3;--accent-soft:rgba(47,91,211,.12);
---w1:#2f5bd3;--w2:#0e7c72;--w3:#7a3fd1;--w4:#b5560b;--w5:#c0264a;--w6:#3b6b2f;--star:#b7791f;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#121519;--fg:#e9ebee;--muted:#9aa2ab;--line:#2a3038;--card:#181c21;--accent:#86a8ff;
---accent-soft:rgba(134,168,255,.15);--w1:#86a8ff;--w2:#3dd6c3;--w3:#c3a6ff;--w4:#ffb35c;--w5:#ff7d96;--w6:#9bd67f;--star:#f2c14e;color-scheme:dark}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-main{max-width:1120px;margin:0 auto;padding:20px 16px 48px;display:grid;gap:16px}
-a{color:inherit}.back{font-size:.9rem;color:var(--muted);text-decoration:none}.back:hover{color:var(--fg)}
-h1{font-size:1.7rem;letter-spacing:-.01em;margin:6px 0 0}h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:600}
-.sub{color:var(--muted);margin:4px 0 0}.note{display:inline-block;margin:8px 0 0;padding:2px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:.78rem}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;min-width:0}
+:root{color-scheme:dark;--bg:#080a10;--surface:#0f141d;--surface-2:#161c28;--surface-3:#1f2737;--line:#242c3c;--line-2:#3a4560;
+--fg:#f3f5fa;--fg-2:#cbd2df;--muted:#98a3b8;--accent:#27d9ee;--accent-soft:rgba(39,217,238,.12);--accent-line:rgba(39,217,238,.42);
+--warn:#f5b54a;--warn-soft:rgba(245,181,74,.1);--star:#f5c451;
+--w1:#27d9ee;--w2:#8ab4ff;--w3:#c4a7ff;--w4:#ffb65c;--w5:#ff8fa3;--w6:#8fe3a2}
+:root[data-theme=light]{color-scheme:light;--bg:#f2f5f9;--surface:#fff;--surface-2:#f3f6fa;--surface-3:#e7ecf3;--line:#d6dde8;--line-2:#aeb9cb;
+--fg:#0b1220;--fg-2:#2b3648;--muted:#55617a;--accent:#0a7c90;--accent-soft:rgba(10,124,144,.1);--accent-line:rgba(10,124,144,.45);
+--warn:#8f5200;--warn-soft:rgba(203,128,0,.1);--star:#8a5a00;
+--w1:#0a7c90;--w2:#1d4ed8;--w3:#6d28d9;--w4:#a84a00;--w5:#be123c;--w6:#15803d}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+a{color:inherit}button{font:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.top{background:#080a10;color:#f3f5fa;border-bottom:1px solid #1d2433}
+.top-in{max-width:1120px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:12px;min-width:0}
+.brand{display:inline-flex;flex:none;border-radius:6px}.logo{display:block;height:30px;width:auto}
+.top nav{display:flex;align-items:center;gap:6px;margin-left:auto}
+.navlink{color:#f3f5fa;text-decoration:none;font-size:14px;font-weight:600;padding:9px 12px;border-radius:999px;white-space:nowrap}
+.navlink:hover{background:rgba(255,255,255,.09)}
+.icon{display:inline-grid;place-items:center;width:38px;height:38px;padding:0;border:1px solid #2c3549;border-radius:999px;background:transparent;color:#f3f5fa;cursor:pointer}
+.icon:hover{background:rgba(39,217,238,.14);border-color:rgba(39,217,238,.5)}
+.top :focus-visible{outline-color:#27d9ee}
+main{max-width:1120px;margin:0 auto;padding:24px 20px 48px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+h1{font-size:clamp(1.5rem,4vw,2rem);line-height:1.15;letter-spacing:-.02em;margin:0}
+h2{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 10px;font-weight:700;overflow-wrap:anywhere}
+.sub{color:var(--fg-2);margin:6px 0 0;max-width:720px}
+.note{margin:12px 0 0;padding:10px 14px;border:1px solid var(--warn);border-left-width:4px;border-radius:10px;
+background:var(--warn-soft);color:var(--fg);font-size:.9rem;max-width:860px}
+.note[hidden]{display:none}.note b{display:block;color:var(--warn)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:18px 20px;min-width:0}
 .bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px;background:var(--bg)}
-.seg button{font:inherit;font-size:.9rem;border:0;background:transparent;color:var(--muted);padding:5px 14px;border-radius:999px;cursor:pointer}
-.seg button[aria-pressed=true]{background:var(--card);color:var(--fg);box-shadow:0 1px 3px rgba(0,0,0,.12);font-weight:600}
-#when{color:var(--muted);font-size:.9rem;min-height:1.4em}
-#cloud{position:relative;height:400px;overflow:hidden;margin-top:6px}
+.seg{display:inline-flex;max-width:100%;border:1px solid var(--line-2);border-radius:999px;padding:3px;gap:2px;background:var(--surface-2)}
+.seg button{font-size:.88rem;border:0;background:transparent;color:var(--muted);padding:6px 14px;min-height:34px;border-radius:999px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--bg);font-weight:700}
+#when{color:var(--muted);font-size:.9rem;min-height:1.4em;margin-top:8px}
+#cloud{position:relative;height:clamp(250px,62vw,400px);overflow:hidden;margin-top:6px}
 #cloud span{position:absolute;left:0;top:0;white-space:nowrap;font-weight:650;line-height:1;cursor:pointer;
 transition:transform .55s cubic-bezier(.2,.7,.2,1),font-size .55s,opacity .4s;will-change:transform}
-#cloud span:hover{filter:brightness(1.25)}#cloud span.sel{text-decoration:underline;text-underline-offset:5px}
+#cloud span:hover{filter:brightness(1.2)}#cloud span.sel{text-decoration:underline;text-underline-offset:5px}
 #cloud .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
 .tip{position:fixed;pointer-events:none;background:var(--fg);color:var(--bg);font-size:.82rem;padding:6px 9px;border-radius:8px;
-opacity:0;transition:opacity .12s;z-index:5;max-width:260px}
+opacity:0;transition:opacity .12s;z-index:5;max-width:min(260px,80vw)}
 #timeline{margin-top:8px;border-top:1px solid var(--line);padding-top:12px}
-#timeline svg{display:block;width:100%;height:150px;cursor:crosshair}
-#tl-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
-#tl-head b{color:var(--fg)}
+#timeline svg{display:block;width:100%;height:150px;cursor:crosshair;touch-action:pan-y}
+#tl-head{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
+#tl-head b{color:var(--fg)}#tl-head a{color:var(--accent)}
 .chips{display:flex;flex-wrap:wrap;gap:6px;min-height:28px;margin-top:8px}
-.chip{font:inherit;font-size:.82rem;padding:3px 10px;border-radius:999px;background:var(--accent-soft);color:var(--fg);border:0;cursor:pointer}
-.chip i{font-style:normal;color:var(--muted);margin-left:4px}
-.grid{display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:16px}@media (max-width:900px){.grid{grid-template-columns:1fr}}
-ol{margin:0;padding-left:24px}li{margin:7px 0}li a{text-decoration:none;border-bottom:1px solid var(--line)}
-li a:hover{border-color:var(--accent)}.n{color:var(--muted);font-size:.85rem;margin-left:6px;white-space:nowrap}
+.chip{font-size:.82rem;padding:5px 11px;min-height:30px;border-radius:999px;background:var(--accent-soft);color:var(--fg);border:1px solid transparent;cursor:pointer}
+.chip:hover{border-color:var(--accent-line)}.chip i{font-style:normal;color:var(--muted);margin-left:4px}
+.grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);gap:16px}
+ol{margin:0;padding-left:24px}li{margin:8px 0;overflow-wrap:anywhere}li::marker{color:var(--muted)}
+li a{text-decoration:none;border-bottom:1px solid var(--line-2)}li a:hover{border-color:var(--accent);color:var(--accent)}
+.n{color:var(--muted);font-size:.85rem;margin-left:6px;white-space:nowrap}
 .stars{color:var(--star);font-size:.85rem;margin-left:6px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .desc{display:block;color:var(--muted);font-size:.82rem;line-height:1.35;margin-top:1px}
-.up{color:var(--w4);font-size:.85rem;margin-left:6px;white-space:nowrap}.muted{color:var(--muted)}.foot{font-size:.8rem;color:var(--muted);margin:10px 0 0}
+.up{color:var(--w4);font-size:.85rem;margin-left:6px;white-space:nowrap}.muted{color:var(--muted)}
+.foot{font-size:.8rem;color:var(--muted);margin:10px 0 0}
 svg text{fill:var(--muted);font-size:11px}
-.embed .back{display:none}.embed main{padding-top:8px}.embed body{background:transparent}
-</style></head><body><main>
-<header><a class="back" href="/">&larr; Back to FOMOsavior</a><h1>What our users care about?</h1>
-<p class="sub">What people have been asking FOMOsavior about, and the projects behind it.</p><p class="note" id="sample" role="note" hidden></p></header>
+.embed .top{display:none}.embed body{background:transparent}.embed main{padding:8px 0 0}
+@media (max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:720px){.top-in{padding:10px 14px;gap:8px}.logo{height:22px}.navlink{padding:9px 8px}main{padding:18px 14px 36px}.embed main{padding:6px 0 0}
+.card{padding:14px}.bar{gap:8px}.seg{display:flex;width:100%}.seg button{flex:1;padding:6px 8px}}
+@media (pointer:coarse){.seg button{min-height:40px}.icon{width:44px;height:44px}.navlink{min-height:44px;display:inline-flex;align-items:center}.chip{min-height:38px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+</style></head><body>
+<header class="top"><div class="top-in"><a class="brand" href="/">__LOGO__</a><nav aria-label="Site"><a class="navlink" href="/">Ask a question</a><button class="icon" id="theme" type="button" aria-label="Switch theme"></button></nav></div></header>
+<main>
+<header><h1>Question trends</h1>
+<p class="sub" id="sub">What people have been asking FOMOsavior about, and the projects behind it.</p><p class="note" id="sample" role="note" hidden></p></header>
 <section class="card">
   <div class="bar">
     <span class="seg" id="kind"><button data-v="keywords" aria-pressed="true">Keywords</button><button data-v="areas" aria-pressed="false">Areas</button></span>
@@ -468,7 +515,7 @@ svg text{fill:var(--muted);font-size:11px}
   <div id="when"></div>
   <div id="cloud"></div>
   <div id="timeline">
-    <div id="tl-head"><span id="tl-title"></span><span>Past 30 days · hover to travel in time · click a word to follow it</span></div>
+    <div id="tl-head"><span id="tl-title"></span><span>Past 30 days · hover or drag to travel in time · pick a word to follow it</span></div>
     <svg id="chart" viewBox="0 0 800 150" preserveAspectRatio="none" role="img" aria-label="Timeline"></svg>
     <div class="chips" id="chips"></div>
   </div>
@@ -478,6 +525,7 @@ svg text{fill:var(--muted);font-size:11px}
   <section class="card"><h2>Most cited posts</h2><ol id="posts"></ol></section>
   <section class="card"><h2 id="rising-title">Rising</h2><ol id="rising"></ol></section>
 </div>
+<p class="foot" id="prov"></p>
 </main><div class="tip" id="tip"></div>
 <script>
 const D = __DATA__;
@@ -489,8 +537,14 @@ const $ = s => document.querySelector(s);
 const ROWS = D.rows, T = ROWS.map(r => r[0]), H = 3600;
 const PAL = ["--w1","--w2","--w3","--w4","--w5","--w6"];
 let kind = "keywords", win = 168, end = D.end, sel = null, raf = 0;
+// a made-up log (training.demand sample) is never shown as what visitors asked: the page says so in full view
 if (D.sample){ const n = $("#sample"); n.hidden = false;
-  n.textContent = "Demo preview · simulated questions"; }
+  n.innerHTML = "<b>Demo preview · simulated questions.</b><span>The questions and cited posts on this page are generated "
+    + "samples, not real visitor activity." + (D.leaders && D.leaders.as_of ? " The repos and their star counts are real "
+    + "data, as of " + esc(D.leaders.as_of) + "." : "") + "</span>";
+  $("#sub").textContent = "What a question-trends report shows, drawn from a simulated sample of questions."; }
+if (D.leaders && D.leaders.data_version) $("#prov").textContent = "Repos and star counts: data release " + D.leaders.data_version +
+  (D.leaders.as_of ? ", as of " + D.leaders.as_of : "") + ".";
 
 function lower(t){ let a=0,b=T.length; while(a<b){ const m=(a+b)>>1; if(T[m]<=t) a=m+1; else b=m; } return a; }
 function slice(e, hours){ return ROWS.slice(lower(e - hours*H), lower(e)); }
@@ -548,7 +602,9 @@ function drawCloud(){
 }
 
 // ---------- timeline: questions (or the chosen word) in the chosen window, every 6 hours ----------
-const svg = $("#chart"), VW = 800, VH = 150, PAD = 16;
+// the drawing is as wide as the chart is on the screen, so dates and the marker keep their shape on a phone
+const svg = $("#chart"), VH = 150, PAD = 16;
+let VW = 800;
 let pts = [];
 function series(){
   // start where the window is full: a log younger than 30 days + the window would otherwise begin with a false climb
@@ -560,6 +616,8 @@ function series(){
   return out;
 }
 function drawChart(){
+  VW = Math.max(240, Math.round(svg.getBoundingClientRect().width) || 800);
+  svg.setAttribute("viewBox", `0 0 ${VW} ${VH}`);
   pts = series();
   const key = sel ? "word" : "total", maxT = Math.max(1, ...pts.map(p => p.total)), maxW = Math.max(1, ...pts.map(p => p[key]));
   const x = i => PAD + i * (VW - 2*PAD) / Math.max(1, pts.length - 1);
@@ -580,12 +638,12 @@ function drawChart(){
     : `<b>${p.total}</b> questions in the ${label[win]} up to ${fmt(p.t, true)}`;
   const c = $("#clear"); if (c) c.onclick = ev => { ev.preventDefault(); sel = null; draw(); };
 }
-svg.addEventListener("mousemove", ev => {
+svg.addEventListener("pointermove", ev => {
   const r = svg.getBoundingClientRect(), f = (ev.clientX - r.left) / r.width;
   const i = Math.min(pts.length - 1, Math.max(0, Math.round((f * VW - PAD) / (VW - 2*PAD) * (pts.length - 1))));
   if (pts[i].t !== end){ end = pts[i].t; cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); }
 });
-svg.addEventListener("mouseleave", () => { end = D.end; draw(); });
+svg.addEventListener("pointerleave", () => { end = D.end; draw(); });
 
 // ---------- leaderboard, posts, rising ----------
 function drawLists(){
@@ -619,6 +677,19 @@ function seg(id, set){ document.querySelectorAll(`#${id} button`).forEach(b => b
 seg("kind", v => { kind = v; sel = null; }); seg("win", v => { win = +v; });
 function draw(){ if (!ROWS.length){ cloud.innerHTML = '<div class="empty">No questions yet.</div>'; return; } drawCloud(); drawChart(); drawLists(); }
 let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(draw, 150); });
+// ---------- theme: shared with the main page (same key); in a frame the main page says when it changes ----------
+const SUN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+const MOON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
+function theme(){ return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark"; }
+function setTheme(t, keep){ if (t !== "light" && t !== "dark") return;
+  document.documentElement.setAttribute("data-theme", t);
+  if (keep){ try { localStorage.setItem("fomo-theme", t); } catch (e) { /* applied now, not kept */ } }
+  const b = $("#theme"), next = t === "dark" ? "light" : "dark";
+  b.innerHTML = t === "dark" ? SUN : MOON; b.setAttribute("aria-label", `Switch to ${next} theme`); b.title = `Switch to ${next} theme`; }
+$("#theme").onclick = () => setTheme(theme() === "dark" ? "light" : "dark", true);
+addEventListener("storage", ev => { if (ev.key === "fomo-theme") setTheme(ev.newValue, false); });
+addEventListener("message", ev => { if (ev.origin === location.origin && ev.data && ev.data.type === "fomo-theme") setTheme(ev.data.theme, false); });
+setTheme(theme(), false);
 draw();
 if (EMBED && window.parent !== window && location.origin !== "null"){
   const send = () => parent.postMessage({type: "fomo-trends-height", height: document.documentElement.scrollHeight}, location.origin);
