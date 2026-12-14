@@ -1,8 +1,11 @@
 // Integration tests of the page: App with its components and the API client, the network replaced by a fake fetch.
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import App from "../App.jsx";
+import App, { longDate } from "../App.jsx";
+import { EXAMPLES } from "../components/QuestionBox.jsx";
+import DOMAINS from "../domains.json";
+import { THEME_KEY } from "../theme.js";
 
 function reply(body, status = 200) {
   return Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
@@ -195,5 +198,120 @@ describe("App", () => {
     render(<App />);
     await userEvent.click(screen.getByRole("button", { name: "Ask" }));
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("theme, logo and layout", () => {
+  // jsdom has no matchMedia: `light` is the system's colour scheme, `narrow` a phone-sized window
+  function media({ light = false, narrow = false } = {}) {
+    vi.stubGlobal("matchMedia", (query) => ({
+      matches: query.includes("prefers-color-scheme") ? light : narrow, media: query,
+      addEventListener: () => {}, removeEventListener: () => {},
+    }));
+  }
+
+  afterEach(() => {
+    window.localStorage.clear();
+    delete document.documentElement.dataset.theme;
+  });
+
+  it("follows the system's theme until the visitor picks one, and keeps the choice", async () => {
+    media({ light: true });
+    const first = render(<App />);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    await userEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(window.localStorage.getItem(THEME_KEY)).toBe("dark");
+    expect(screen.getByRole("button", { name: "Switch to light theme" })).toBeInTheDocument();
+    first.unmount();
+    render(<App />);                                   // the next visit: the choice, not the system's setting
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("is dark when the system says nothing, and tells the trends frame about a change", async () => {
+    const { container } = render(<App />);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    const post = vi.spyOn(container.querySelector("#trends iframe").contentWindow, "postMessage");
+    await userEvent.click(screen.getByRole("button", { name: "Switch to light theme" }));
+    expect(post).toHaveBeenCalledWith({ type: "fomo-theme", theme: "light" }, window.location.origin);
+  });
+
+  it("draws the team's logo in the header and moves its eyes only while an answer is on its way", async () => {
+    let answer;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise((resolve) => { answer = resolve; })));
+    const { container } = render(<App />);
+    const logo = screen.getByRole("img", { name: "FOMOsavior" });
+    expect(container.querySelector(".site-header .logo-svg")).toBe(logo);
+    expect(logo.querySelectorAll(".logo-eye")).toHaveLength(2);
+    expect(logo).not.toHaveClass("is-busy");
+    await ask("slow question");
+    expect(logo).toHaveClass("is-busy");
+    expect(screen.getByRole("status").querySelector(".mascot")).toHaveClass("is-busy");
+    expect(screen.getByRole("status")).not.toHaveTextContent(/plan|retriev|SQL|step/i);   // waiting, not made-up progress
+    answer({ ok: true, status: 200, json: () => Promise.resolve(ANSWER) });
+    await screen.findByText("Turso gained the most stars.");
+    expect(logo).not.toHaveClass("is-busy");
+  });
+
+  it("sends one question however fast it is submitted", async () => {
+    const fetch = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    const box = screen.getByRole("textbox");
+    await userEvent.type(box, "one question");
+    act(() => {                                        // twice before the page has drawn the disabled button
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(screen.getByRole("button", { name: "Thinking..." })).toBeDisabled();
+    await userEvent.type(box, "{Enter}");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("folds the areas on a phone and opens them on request", async () => {
+    media({ narrow: true });
+    render(<App />);
+    const toggle = screen.getByRole("button", { name: /Browse areas/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("searchbox", { name: "Search areas" })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("searchbox", { name: "Search areas" })).toBeInTheDocument();
+  });
+
+  it("an example question fills the box and waits for the visitor to send it", async () => {
+    const fetch = vi.fn(() => reply(ANSWER));
+    vi.stubGlobal("fetch", fetch);
+    render(<App />);
+    for (const example of EXAMPLES) {
+      await userEvent.click(screen.getByRole("button", { name: example }));
+      expect(screen.getByRole("textbox")).toHaveValue(example);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("states its data from domains.json: areas, repos, dates and the release, none typed into the page", () => {
+    const { container } = render(<App />);
+    const facts = container.querySelector(".facts").textContent;
+    expect(facts).toContain(`${DOMAINS.domains.length} areas tracked`);
+    expect(facts).toContain(`${DOMAINS.repos.toLocaleString("en-US")} repos`);
+    expect(facts).toContain(longDate(DOMAINS.as_of));
+    const foot = container.querySelector(".site-footer").textContent;
+    expect(foot).toContain(DOMAINS.as_of);
+    expect(foot).toContain(DOMAINS.data_version);
+    // the documents are older than the metrics, and the page says so (training.domains --docs-manifest)
+    expect(foot).toContain(DOMAINS.docs.generated_at);
+    expect(foot).toMatch(/not refreshed with the metrics/);
+    expect(screen.getByText(new RegExp(`Repo counts as of ${DOMAINS.as_of}`))).toBeInTheDocument();
+    expect(longDate("2026-12-13")).toBe("Dec 13, 2026");
+    expect(longDate("soon")).toBe("soon");
+  });
+
+  it("asks visitors to leave personal details out of a comment", async () => {
+    vi.stubGlobal("fetch", vi.fn((url) => (url.endsWith("/ask") ? reply(ANSWER) : reply({ ok: true, recorded: false }))));
+    render(<App />);
+    await ask("q");
+    await userEvent.click(await screen.findByRole("button", { name: "No" }));
+    expect(screen.getByText(/please leave out personal details/)).toBeInTheDocument();
   });
 });

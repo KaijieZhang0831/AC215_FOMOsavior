@@ -1,9 +1,10 @@
 // Unit tests: each component rendered on its own with a fixed AgentResponse (shape: src/agent/agent/contracts.py).
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import AnswerCard from "../components/AnswerCard.jsx";
-import EvidencePanel, { StepTimes } from "../components/EvidencePanel.jsx";
+import EvidencePanel, { StepTimes, copyText } from "../components/EvidencePanel.jsx";
+import Markdown, { blocks } from "../components/Markdown.jsx";
 import ErrorCard from "../components/ErrorCard.jsx";
 import QuestionBox from "../components/QuestionBox.jsx";
 import RefusalCard from "../components/RefusalCard.jsx";
@@ -145,5 +146,89 @@ describe("StepTimes and data freshness", () => {
     render(<AnswerCard result={{ behavior: "answer", answer: "a", table: null, sql: "SELECT 1",
                                  data_window: { start: "2026-09-28", end: "2026-10-28" } }} />);
     expect(screen.getByText("Metrics data up to 2026-10-28")).toBeInTheDocument();
+  });
+});
+
+describe("Markdown", () => {
+  it("lays out the light markdown a model writes", () => {
+    const { container } = render(
+      <Markdown text={"Top projects:\n\n- **a/b** gained 10\n* c/d\n\n1. first\n2. second\n\nUse `uv add`.\nSecond line."} />);
+    expect(container.querySelectorAll("ul li")).toHaveLength(2);
+    expect(container.querySelector("strong")).toHaveTextContent("a/b");
+    expect(container.querySelectorAll("ol li")).toHaveLength(2);
+    expect(container.querySelector("code")).toHaveTextContent("uv add");
+    expect(container.querySelectorAll("p")[1].querySelector("br")).not.toBeNull();     // a line break is kept
+  });
+
+  it("shows markup and links in an answer as text, never as elements", () => {
+    const text = '<img src=x onerror="alert(1)"> [click](javascript:alert(1)) <script>alert(1)</script>';
+    const { container } = render(<Markdown text={text} />);
+    expect(container.querySelector("img, a, script")).toBeNull();
+    expect(container.textContent).toBe(text);
+  });
+
+  it("leaves names with underscores and lone stars alone", () => {
+    const { container } = render(<Markdown text="stars_30d and repo_trends, 2 * 3 * 4" />);
+    expect(container.querySelector("em, strong")).toBeNull();
+    expect(container.textContent).toBe("stars_30d and repo_trends, 2 * 3 * 4");
+    expect(blocks("```\nSELECT 1\n```")).toEqual([{ type: "code", lines: ["SELECT 1"] }]);
+    expect(blocks(null)).toEqual([]);
+  });
+});
+
+describe("the redesigned cards", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("links a repo name to GitHub and nothing else in the table", () => {
+    render(<AnswerCard result={{ behavior: "answer", answer: "a", sql: "SELECT 1", table: {
+      columns: ["repo_name", "note"], truncated: false,
+      rows: [["astral-sh/uv", "x/y"], ["javascript:alert(1)//a/b", "https://evil.example/a"]] } }} />);
+    expect(screen.getByRole("link", { name: "astral-sh/uv" })).toHaveAttribute("href", "https://github.com/astral-sh/uv");
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link")).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("gives the metrics' date only to an answer that ran a query", () => {
+    const window_ = { start: "2026-03-31", end: "2026-12-13" };
+    render(<AnswerCard result={{ behavior: "answer", answer: "From the README.", table: null, sql: "", data_window: window_ }} />);
+    expect(screen.queryByText(/Metrics data up to/)).not.toBeInTheDocument();
+  });
+
+  it("folds the evidence away and back", async () => {
+    render(<EvidencePanel result={{ sql: "SELECT 1", sources: [], definition: "stars gained in 30 days" }} />);
+    const toggle = screen.getByRole("button", { name: /What this answer is based on/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Measured as")).toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("SELECT 1")).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.getByText("SELECT 1")).toBeInTheDocument();
+  });
+
+  it("copies with the clipboard API when the page has one", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    expect(await copyText("SELECT 1")).toBe(true);
+    expect(writeText).toHaveBeenCalledWith("SELECT 1");
+  });
+
+  it("copies the older way without it, as on the cluster's plain http address", async () => {
+    vi.stubGlobal("navigator", {});
+    document.execCommand = vi.fn(() => true);
+    expect(await copyText("SELECT 1")).toBe(true);
+    expect(document.execCommand).toHaveBeenCalledWith("copy");
+    expect(document.querySelector("textarea")).toBeNull();              // the helper element is gone again
+    document.execCommand = vi.fn(() => { throw new Error("refused"); });
+    expect(await copyText("SELECT 1")).toBe(false);
+    delete document.execCommand;
+  });
+
+  it("starts the areas folded when asked to", () => {
+    render(<DomainsPanel domains={[{ id: "a", name: "Rust databases", group: "data", repo_count: 1, example: "e" }]}
+                         selected={null} onSelect={() => {}} defaultOpen={false} />);
+    expect(screen.getByRole("button", { name: /Browse areas/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("1 tracked areas")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Rust databases/ })).not.toBeInTheDocument();
   });
 });

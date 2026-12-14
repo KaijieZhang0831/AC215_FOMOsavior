@@ -1,12 +1,18 @@
 // The logo on the page is the team's file (public/logo/, drawn by Jacky): every shape, unchanged, and nothing
 // else. The page draws it inline only to move its eyes; these tests fail when the two drift apart or when the
 // file gains anything a drawing does not need.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import Logo, { Mascot } from "../components/Logo.jsx";
 import { LOGO, LOGO_SOURCE, parseLogo } from "../logo.js";
 import darkGround from "../../public/logo/fomosavior_logo_pill_eyes_dark_bg.svg?raw";
 import favicon from "../../public/favicon.svg?raw";
+
+// the style sheet as text (Vitest hands a test an empty string for an imported .css file)
+const styles = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../styles.css"), "utf8");
 
 const SHAPES = ["polyline", "circle", "rect", "polygon", "path", "ellipse"];
 const parse = (text) => new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
@@ -55,6 +61,14 @@ describe("the logo", () => {
       <foreignObject><a href="https://example.org">x</a></foreignObject></svg>`);
     expect(logo.shapes).toEqual([{ tag: "rect", props: { x: "1", y: "1", width: "2", height: "2" }, eye: false }]);
     expect(logo.mascot).toBeNull();                                      // no face found: the page shows no mascot
+  });
+
+  it("sits on the ground the team drew it for, in the header and in the mascot's tile", () => {
+    const [ground, ...rest] = shapes(parse(darkGround));
+    expect(rest).toEqual(shapes(parse(LOGO_SOURCE)));                    // the dark variant: the same logo on a ground
+    const colour = ground[1].fill.toLowerCase();
+    expect(styles).toContain(`--brand-bg: ${colour};`);
+    expect(styles).toMatch(new RegExp(`\\.mascot \\{[^}]*background: ${colour};`));
   });
 
   it("gives the tab an icon cut from the logo: its first pill and eye", () => {
