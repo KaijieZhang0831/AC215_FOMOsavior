@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="src/frontend/public/logo/fomosavior_logo_pill_eyes_dark_bg.svg">
+    <img src="src/frontend/public/logo/fomosavior_logo_pill_eyes.svg" alt="FOMOsavior logo" width="360">
+  </picture>
+</p>
+
 # FOMOsavior
 
 **Know what's actually trending before you jump in.**
