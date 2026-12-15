@@ -165,3 +165,88 @@ The W&B key reaches the steps by secret name only (`WANDB_API_KEY_SECRET`, `trai
 a pipeline parameter, which the console would show.
 
 Credentials: Application Default Credentials for GCS and Vertex AI, `WANDB_API_KEY` for W&B; none in the repo.
+
+## Retraining check, deployment decision and the demand report (Milestone 5)
+
+The commands below are offline: they read local files, call no model and change no deployment. Run them from the
+repository root with [uv](https://docs.astral.sh/uv/) installed, and set `FOMO_LLM=fake` first, so that no
+command can reach a real model by accident (the `.env` file may select Vertex AI).
+
+```bash
+export FOMO_LLM=fake
+```
+
+### Is retraining due?
+
+The tuning data is built from the train and validation questions, their evidence results on
+the frozen snapshot and the agent's answer prompt. `check` rebuilds those files in a temporary folder and compares
+their sha256 with the files of the last tuning run, recorded in
+[`benchmark/evaluation/last_tuning.json`](../../benchmark/evaluation/last_tuning.json):
+
+```bash
+uv run --project src/training python -m training.retrain check          # add --json for a machine-readable answer
+```
+
+Exit code 0: up to date. 10: retraining is due; it prints which files changed and the plan (build the image, run
+the pipeline, run the gate, deploy on a pass, update the record). 2: no record to compare with. On `main` it has
+answered 10 since commit `0d1a0ff` changed the content filter and the answer prompt after run 2
+([evidence](../../docs/ms5_evidence/local_retrain.txt)); later changes to the prompt changed the training file again
+(on 2026-12-15 its sha256 began `1f61234b`). It starts nothing; a person authorised by the team runs the plan.
+
+### May a new model be deployed?
+
+`decide` runs the promotion gate
+([criteria and thresholds](../../benchmark/evaluation/promotion_gate.md)) on paired evaluation reports, one pair per
+run, and writes the decision:
+
+```bash
+uv run --project src/training python -m training.retrain decide \
+  --champion <deployed report, run 1> --challenger <tuned report, run 1> \
+  --champion <deployed report, run 2> --challenger <tuned report, run 2> \
+  --endpoint <tuned endpoint> --out decision.json
+```
+
+Exit code 0: promote; `decision.json` names the tuned endpoint as the answer model (`LLM_ANSWER_MODEL`). Exit
+code 1: keep the deployed model and change nothing. On the reports of Milestone 3 it says keep, and GKE serves the
+untuned `gemini-3.8-flash`. A person applies a decision to the cluster ([how](../../docs/deployment.md#7-which-model-answers)).
+
+### Demand logging and feedback (off by default)
+
+With `FOMO_DEMAND_LOG=1` on `agent-api`, each `/ask` log line
+also holds a few keywords, the repos named, the areas the SQL filtered on and the posts the answer cited (never
+the question itself), and `POST /feedback` records whether an answer helped and an optional comment. Without it,
+`/feedback` answers `{"ok": true, "recorded": false}` and records nothing. `GET /health` reports the setting as
+`demand_log`. No manifest in `k8s/` sets it, so the cluster runs with it off. What is recorded and why:
+[design](../../docs/design.md#demand-feedback-loop-milestone-5-designed-partly-built).
+
+### Rebuild the trends page and the Domains list
+
+From an exported `/ask` log, or a simulated one, with a metrics
+snapshot and the pipeline's `hot.json` for the repo lists:
+
+```bash
+uv run --project src/training python -m training.demand sample sample.jsonl     # a simulated log ("sample": true)
+uv run --project src/training python -m training.demand report sample.jsonl --since 7d   # the developers' report
+uv run --project src/training python -m training.demand report sample.jsonl \
+  --db fomo.duckdb --hot hot.json --projection --html src/frontend/public/trends.html
+uv run --project src/training python -m training.domains --db fomo.duckdb --out src/frontend/src/domains.json
+```
+
+The page and the list are files built into the frontend image, so they change when these run again and the
+frontend is deployed.
+
+### Known issues and limitations
+
+- Retraining is detected, not triggered: no CI/CD workflow runs `check` or starts training, by the team's rules
+  after the project's suspension. Training and evaluation (items 8 to 10 of the
+  [requirements](../../docs/ms5_evidence/requirements.md)) rest on the runs of Milestone 3; no model was trained or
+  evaluated again in Milestone 5.
+- The gate writes a decision; it is not connected to an automatic deployment step.
+- The gate's coverage comes from an LLM judge whose agreement with a person has not been measured.
+- Criterion 2 (behaviour) needs about 350 paired items for a fair test at a 5-point margin; two runs of the full
+  test split reach that, one run of the 85 rubric questions does not
+  ([why](../../benchmark/evaluation/promotion_gate.md#what-the-bar-implies-for-the-next-run)).
+- The trends page runs on simulated questions and says so; the repo lists on it are real data. Its projection has
+  been checked only on simulated questions.
+- Demand logging has not run on real traffic, and keywords and feedback comments are words users typed: turning
+  it on is a team decision.

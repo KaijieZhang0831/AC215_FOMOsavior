@@ -129,7 +129,7 @@ A new cluster answers with the offline stand-in; `scripts/deploy_gke.sh llm vert
 - Retraining and model promotion are not automated end to end: a check and a gate decide, and a person applies the result.
 - The live demo is plain HTTP on a temporary address; conversations and request limits reset when the agent restarts.
 
-More, with owners: [k8s/README.md](k8s/README.md#known-limitations), [docs/deployment.md](docs/deployment.md#14-open-safety-items).
+More, with owners: [k8s/README.md](k8s/README.md#known-limitations), [docs/deployment.md](docs/deployment.md#14-open-safety-items), [src/training/README.md](src/training/README.md#known-issues-and-limitations) (retraining, the model gate, the demand loop).
 
 ### Team
 
