@@ -1,0 +1,67 @@
+# Offline rehearsal of the ML pipeline: preprocessing -> training -> evaluation -> promotion gate
+# Run 2026-12-15 20:09 UTC on branch ms5-readme-mlworkflow (base f246aa6, with the gate step uncommitted), on a laptop.
+# FOMO_LLM=fake. No model call, no cloud call, no tuning job, no evaluation: the team's Milestone 5 rules forbid
+# running training or evaluation again (the last real runs are those of 2026-11-11 and 2026-11-12). This file shows
+# that the steps are one pipeline and that the parts which need no model work as the pipeline would call them.
+
+## 1. The whole pipeline compiles (KFP v2 spec; nothing submitted)
+$ uv run --project src/training --group pipeline python -m training pipeline compile --out pipeline.yaml --image example/training:rehearsal
+compiled pipeline.yaml (image example/training:rehearsal)
+$ # its steps, what each runs, and what it waits for
+  build-data  build tuning data                runs `python -m training build`  after: -
+  tune        tune (Vertex AI)                 runs `python -m training tune`  after: build-data
+  evaluate    evaluate deployed                runs `python -m training evaluate`  after: -
+  evaluate-2  evaluate base                    runs `python -m training evaluate`  after: -
+  evaluate-3  evaluate tuned                   runs `python -m training evaluate`  after: tune
+  gate        promotion gate (decision only)   runs `python -m training.retrain decide`  after: evaluate, evaluate-3, tune
+
+## 2. Preprocessing: the pipeline's first step, run locally (offline)
+$ uv run --project src/training python -m training build --out build
+  "kaijie_cc: clarify: decided by the plan step, never reaches the answer step": 47,
+  "kaijie_cc: refuse: decided by the plan step, never reaches the answer step": 44,
+  "kaijie_cc: evidence result differs from the benchmark's hash": 3,
+  "kaijie_cc_multiturn: refuse: decided by the plan step, never reaches the answer step": 28,
+  "kaijie_cc_multiturn: test": 23,
+  "kaijie_cc_multiturn: clarify: decided by the plan step, never reaches the answer step": 5
+ }
+}
+$ sha256sum build/*.jsonl
+1f61234bed96f118  sft_train.jsonl
+7aa983f1b8c0699d  sft_validation.jsonl
+
+## 3. Training and evaluation: not run (team rules); the last real runs are recorded
+  tune      run 2, 2026-11-12: pipeline fomosavior-finetune-20261112175208, gemini-3.5-flash, adapter 4, 2 epochs
+            (benchmark/evaluation/last_tuning.json)
+  evaluate  run 1 (2026-11-11) and run 2 (2026-11-12) reports: benchmark/evaluation/, docs/project-history.md
+
+## 4. Promotion gate: the pipeline's last step, as the pipeline calls it, on reports that exist
+$ # run 1: deployed model (champion) against the untuned base model (challenger); the tuned model's run-1 evaluation was denied
+$ uv run --project src/training python -m training.retrain decide --champion benchmark/evaluation/report_deployed.json \
+      --challenger benchmark/evaluation/report_base.json --name 'run 1' --endpoint none --out decision.json --exit-zero
+| coverage diff [95% CI] | -0.063 [-0.115, -0.012] |
+| behaviour accuracy diff | +0.015 (this run's lower bound -0.046) |
+| answers with a red flag | 29% -> 44% |
+| invalid items (champion / challenger) | 15% / 24% |
+
+Behaviour, pooled over 1 run(s), 65 paired items: +0.015, one-sided 95% lower bound -0.046 (must be above -0.05).
+
+- 1, 3, 4 hold in every run: **fail**
+- 2 behaviour not worse (pooled): pass
+- 5 replicated (at least 2 runs): **fail**
+
+**Decision: keep the champion.**
+(exit 0)
+$ cat decision.json   # the step's output artifact
+{
+ "promote": false,
+ "criteria": {
+  "1, 3, 4 hold in every run": false,
+  "2 behaviour not worse (pooled)": true,
+  "5 replicated (at least 2 runs)": false
+ },
+ "answer_model": null,
+ "action": "keep the deployed answer model; change nothing"
+}
+
+Result: one pipeline, build_data -> tune -> evaluate (deployed, base, tuned) -> gate. The gate deploys nothing; a
+person applies a promote decision (benchmark/evaluation/promotion_gate.md). On the existing reports it says keep.

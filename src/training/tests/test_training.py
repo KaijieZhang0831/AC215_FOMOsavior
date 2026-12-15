@@ -115,10 +115,18 @@ def test_pipeline_compiles_with_tuning_before_the_tuned_evaluation(tmp_path):
     from training.pipeline import compile_pipeline
     spec = yaml.safe_load(compile_pipeline(tmp_path / "p.yaml", image="example/training:t").read_text())
     tasks = spec["root"]["dag"]["tasks"]
-    assert set(tasks) == {"build-data", "tune", "evaluate", "evaluate-2", "evaluate-3"}
+    assert set(tasks) == {"build-data", "tune", "evaluate", "evaluate-2", "evaluate-3", "gate"}
     assert tasks["tune"]["dependentTasks"] == ["build-data"] and tasks["evaluate-3"]["dependentTasks"] == ["tune"]
     assert "dependentTasks" not in tasks["evaluate"] and "dependentTasks" not in tasks["evaluate-2"]  # run during tuning
     assert tasks["tune"]["cachingOptions"] == {}   # never cached: a cached tune would report an old job
+    # the promotion gate runs on the deployed and the tuned reports of this run, with the tuned endpoint
+    assert sorted(tasks["gate"]["dependentTasks"]) == ["evaluate", "evaluate-3", "tune"]
+    gate_in = tasks["gate"]["inputs"]
+    assert gate_in["artifacts"]["champion"]["taskOutputArtifact"]["producerTask"] == "evaluate"
+    assert gate_in["artifacts"]["challenger"]["taskOutputArtifact"]["producerTask"] == "evaluate-3"
+    assert gate_in["parameters"]["endpoint"]["taskOutputParameter"]["producerTask"] == "tune"
+    gate_cmd = [e for e in spec["deploymentSpec"]["executors"].values() if "training.retrain" in e["container"]["command"]]
+    assert len(gate_cmd) == 1 and "--exit-zero" in gate_cmd[0]["container"]["args"]
     images = {e["container"]["image"] for e in spec["deploymentSpec"]["executors"].values()}
     assert images == {"example/training:t"}
     assert "WANDB_API_KEY" not in json.dumps([e["container"].get("env") for e in spec["deploymentSpec"]["executors"].values()]).replace("WANDB_API_KEY_SECRET", "")
