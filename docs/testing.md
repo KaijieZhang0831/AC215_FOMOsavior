@@ -23,11 +23,14 @@ the package after 2026-12-12.
 **The final `main`.** CI run 145 (GitHub's Linux runners, Python 3.14) tested commit `a6be493` on 2026-12-15 and
 passed all eleven jobs: `src/agent` 471 tests passed and 8 skipped, 96.50% of its statements; `src/training` 186,
 95.07%; `src/rag` 85, 96.69%; `src/corpus` 95.23%; `infra` 201, 100%; 82 Vitest tests; and the 45 browser
-tests, in job `e2e` against the demo stack and in job `kubernetes` against a kind cluster. Runs 146 and 147
-tested the two documentation commits after it (`f44f75d` and `3c1dafa`, the same code) and passed all eleven jobs
-too ([run 147](ms5_evidence/github_tests_run_147.png), [the Actions page](ms5_evidence/github_actions_history.png)).
-The `src/agent` and `src/corpus` rows below, and their tables of unrun lines, are older: the agent's fixed queries
-(pull request 38) and a change to the corpus code on 2026-12-14 came after them.
+tests, in job `e2e` against the demo stack and in job `kubernetes` against a kind cluster. Runs 146 to 148
+tested the three documentation commits after it (`f44f75d`, `3c1dafa` and `df48b32`, the same code) and passed all
+eleven jobs too ([run 147](ms5_evidence/github_tests_run_147.png), [the Actions page](ms5_evidence/github_actions_history.png)).
+The Results table below gives the numbers of
+[run 148](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49460288625), read from its job logs.
+For `src/agent` and `src/corpus` they replace older numbers measured on a laptop before the agent's fixed queries
+(pull request 38) and a change to the corpus code on 2026-12-14; those numbers are kept under the table, with the
+tables of unrun lines that belong to them.
 
 ## How it was measured
 
@@ -46,20 +49,29 @@ model, a cloud project or any other host.
 
 ## Results
 
+CI run 148 (2026-12-15, commit `df48b32`, the code of the final deployment; GitHub's Linux runners, Python 3.14).
+The measurements described at the top of this page gave the same numbers for `src/rag`, `src/training`, `infra`
+and `src/frontend`.
+
 | Suite | What it is | Tests | Line coverage | Gate |
 |---|---|---|---|---|
-| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 373 | **96.17%** of 1,984 statements | 70% |
+| [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner, fixed queries | 471 passed, 8 skipped | **96.50%** of 2,398 statements | 70% |
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication, the review of the indexed content | 85 | **96.69%** of 605 | 70% |
-| [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
+| [`src/corpus`](../src/corpus/tests/) | data collection and processing | 62 | **95.23%** of 1,781 | 70% |
 | [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition, demand report and trends page, projection of question counts | 186 | **95.07%** of 1,827 | 70% |
 | [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (61), `scripts/deploy_gke.sh` and the helpers it shares with the local script against stand-ins (96), the two workflows read as data and the deploy workflow's two gates run as a runner runs them (17) | 201 | **100%** of 87 (the Pulumi program) | 70% |
 | [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 82 | not measured (the course's threshold is for the API and backend) | none |
+
+The `src/corpus` count is the number of passed tests in the job's progress line (with `-q` it printed no summary
+line). Earlier measurements, kept for the record: `src/agent` 373 tests, **96.17%** of 1,984 statements
+(2026-12-13, Linux, Python 3.12, before the fixed queries); `src/corpus` 57 tests, **95.15%** of 1,754 (2026-12-12,
+Windows, Python 3.14, before the corpus change of 2026-12-14).
 
 Beyond the suites, against running software:
 
 | Check | Runs against | Result |
 |---|---|---|
-| Browser tests, [`src/frontend/e2e`](../src/frontend/e2e/) (Playwright; 6 tests on 2026-12-12, 45 now) | the app on the local Kubernetes cluster | 6 passed on 2026-12-12 ([output](ms5_evidence/local_playwright.txt)); all 45 in CI run 145, against the demo stack and on a kind cluster |
+| Browser tests, [`src/frontend/e2e`](../src/frontend/e2e/) (Playwright; 6 tests on 2026-12-12, 45 now) | the app on the local Kubernetes cluster | 6 passed on 2026-12-12 ([output](ms5_evidence/local_playwright.txt)); all 45 in CI runs 145 to 148, against the demo stack and on a kind cluster |
 | `scripts/k8s_local.sh test` | the local Kubernetes cluster | 28 of 28 ([output](ms5_evidence/local_test.txt)) |
 | `scripts/k8s_local.sh scale-demo` | the same | 300 of 300 requests answered during 1 -> 3 -> 1 ([output](ms5_evidence/local_scale_demo.txt)) |
 | `scripts/k8s_local.sh failures` | the same | 10 of 10; 271 of 271 requests answered while `agent-api` was replaced ([output](ms5_evidence/local_failures.txt)) |
@@ -146,9 +158,11 @@ stand-in had a sign-in step that writes into the checkout.
 ### Lines inside the measured packages
 
 Every module that is not fully covered, and the functions its unrun lines belong to (the number is how many
-lines of that function no test runs). Produced from the coverage reports of the run above.
+lines of that function no test runs). Produced from the coverage reports of the measurements described at the top
+of this page; for `src/agent` and `src/corpus` these are the earlier measurements kept under the Results table (CI
+reports coverage per file, not per function: run 148's per-file numbers are in its job logs).
 
-**`src/agent` (76 of 1,984 statements not run)**
+**`src/agent` (76 of 1,984 statements not run; measured 2026-12-13, before the fixed queries)**
 
 | Module | Statements | Not run | Coverage | Where |
 |---|---|---|---|---|
@@ -169,7 +183,7 @@ lines of that function no test runs). Produced from the coverage reports of the 
 | `rag/audit.py` | 117 | 2 | 98% | `unpack_archive()` (2): copying a local archive where a link to it cannot be made. The download of an archive from Cloud Storage is the function `rag serve` uses; the test passes a stand-in for it |
 | `rag/chunker.py`, `rag/index.py`, `rag/logs.py` | | 1 each | 96% to 98% | single branches |
 
-**`src/corpus` (85 of 1,754)**
+**`src/corpus` (85 of 1,754; measured 2026-12-12, before the corpus change of 2026-12-14)**
 
 | Module | Statements | Not run | Coverage | Where |
 |---|---|---|---|---|
