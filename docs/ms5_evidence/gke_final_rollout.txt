@@ -101,8 +101,13 @@ with reduced motion the dots, the logo's eyes and the mascot hold still; an unre
 and the button back.
 requests the browser sent to the app: 59 GET; POST /api/ask 10 times, each answered inside the browser; nothing else.
 
-## seen from the server (02:53:05)
+## seen from the server
 
-frontend nginx, request lines since 02:51:10: 43, all GET; POST /api/ask: 0; other non-GET: 0
-agent-api "ask" log events since 02:51:10: 0
-Vertex AI model invocations of the project (Cloud Monitoring), 02:30 - 02:53: 0
+frontend nginx, all six frontend pods of the round (Cloud Logging: the two of ce23e75, the two the rollout started,
+and the two that replaced those at 02:52:04), 02:45:13 - 03:19:40: 85 request lines, all GET; no POST, no DELETE
+agent-api "ask" log events of the new pod (started 02:49:39), read at 03:19: 0
+Vertex AI model invocations of the project (Cloud Monitoring), 02:30 - 03:19: 0
+
+At 02:52:04, while the browser check ran, the cluster autoscaler deleted both frontend pods for a node scale-down
+("deleting pod for node scale down"; the frontend has no disruption budget). Their replacements were created at
+once and started at 02:52:07-08. No check failed.

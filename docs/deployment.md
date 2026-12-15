@@ -418,7 +418,8 @@ local cluster (`scripts/k8s_local.sh failures`) and against stand-ins, not on GK
 - **The half hour after a rollout.** After run 8 the autoscaler deleted the `agent-api` pod three times in
   that time ([section 10](#10-what-was-tested-where)). The disruption budgets added since were seen to end
   that for `agent-api` and `rag-api` the same day. The frontend has none, and a node's removal can still
-  replace both of its pods at once (seen once, on 2026-12-14; the page was back within seconds).
+  replace both of its pods at once (seen on 2026-12-14, and on 2026-12-15 a minute after the final rollout,
+  during a browser check that did not fail).
 - **The rollout of run 8 took two more nodes for a while, and the region's disk quota has room for exactly
   two**: 500 GB in `us-east1`, 100 GB a node, 280 GB in use with the cluster at rest
   ([section 10](#10-what-was-tested-where)).
