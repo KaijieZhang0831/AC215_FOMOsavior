@@ -632,12 +632,23 @@ calls each); it has been on since 2026-12-13.
 scripts/deploy_gke.sh destroy      # or scripts/destroy_gke.sh
 ```
 
-It names the project, the Pulumi stack and everything that will go, and asks for the word `destroy-fomo`.
-Then it deletes the namespace (which releases the load balancer) and runs `pulumi destroy`: the cluster, the
-four service accounts, their role bindings and the GitHub pool (Google keeps the deleted pool for 30 days,
-at no cost; the next `deploy` creates one with another id). It leaves the data bucket, the images, the
-Cloud Run services, the tuned model, the enabled APIs and the state bucket, and prints the three things you
-may want to remove by hand afterwards.
+**Not run against a real project yet (2026-12-15).** The cluster of 2026-12-12 still runs; its tear-down is
+planned for the evening of December 16. What is known of `destroy` comes from its tests in
+[`infra/tests/test_deploy_script.py`](../infra/tests/test_deploy_script.py), which run the script against
+stand-ins of `gcloud`, `kubectl` and `pulumi`: without the word `destroy-fomo` it changes nothing; it deletes
+the namespace before it runs `pulumi destroy`; it calls none of the commands that would delete the bucket, the
+images or the Cloud Run services; it stops when Google gives no answer about the cluster; and it reports a load
+balancer rule that outlived the cluster instead of deleting it. Whether Google then removes everything listed
+below has not been seen.
+
+What the script is written to do: it names the project, the Pulumi stack and everything that will go, and asks
+for the word `destroy-fomo`. Then it deletes the namespace (so that GKE releases the load balancer) and runs
+`pulumi destroy`, which deletes what the stack holds: the cluster, the four service accounts, their role
+bindings and the GitHub pool (Google keeps the deleted pool for 30 days, at no cost; the next `deploy` creates
+one with another id). It is not written to touch the data bucket, the images, the Cloud Run services, the tuned
+model, the enabled APIs or the state bucket, and it prints the three things you may want to remove by hand
+afterwards. After the first real run, check in the console that the cluster and the load balancer's forwarding
+rule are gone.
 
 The local cluster: `scripts/k8s_local.sh down`.
 
