@@ -91,6 +91,16 @@ def test_decide_keeps_the_deployed_model_otherwise(tmp_path):
     assert decision["action"].startswith("keep the deployed answer model")
 
 
+def test_the_pipelines_gate_step_exits_zero_and_keeps_the_decision_in_its_file(tmp_path):
+    a, b = reports(tmp_path, 0.6, 0.3)
+    out = tmp_path / "decision.json"
+    assert retrain.main(["decide", "--champion", a, "--challenger", b, "--name", "this run", "--endpoint", "e",
+                         "--out", str(out), "--exit-zero"]) == 0             # keep is a result, not a failed step
+    decision = json.loads(out.read_text())
+    assert not decision["promote"] and decision["runs"][0]["name"] == "this run"
+    assert decision["criteria"]["5 replicated (at least 2 runs)"] is False      # one run never promotes
+
+
 def test_decide_needs_one_challenger_per_champion(tmp_path):
     a, b = reports(tmp_path, 0.3, 0.6)
     with pytest.raises(ValueError):

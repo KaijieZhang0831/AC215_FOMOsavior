@@ -166,6 +166,13 @@ a pipeline parameter, which the console would show.
 
 Credentials: Application Default Credentials for GCS and Vertex AI, `WANDB_API_KEY` for W&B; none in the repo.
 
+Since Milestone 5 the pipeline ends in the promotion gate: a `gate` step runs
+`python -m training.retrain decide --exit-zero` on the deployed and the tuned reports of the run and writes its
+`decision` artifact (promote or keep, and the model setting to apply). It deploys nothing; a person applies a
+promote decision. One run is one paired comparison and the gate asks for two, so a single run's decision is keep.
+The whole pipeline was compiled, its first step run and the gate run on existing reports offline on 2026-12-15,
+with no model call: [`pipeline_rehearsal.txt`](../../docs/ms5_evidence/pipeline_rehearsal.txt).
+
 ## Retraining check, deployment decision and the demand report (Milestone 5)
 
 The commands below are offline: they read local files, call no model and change no deployment. Run them from the

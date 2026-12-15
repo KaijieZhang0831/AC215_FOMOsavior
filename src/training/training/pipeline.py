@@ -1,21 +1,30 @@
-"""Vertex AI pipeline (Kubeflow Pipelines v2): tuning data -> tuning job -> evaluation, every step tracked in W&B.
+"""Vertex AI pipeline (Kubeflow Pipelines v2): tuning data -> tuning job -> evaluation -> promotion gate, every step
+tracked in W&B.
 
     python -m training pipeline compile                 write pipeline.yaml (no GCP calls)
     python -m training pipeline run [--no-cache] [...]  compile and submit it to Vertex AI Pipelines
 
-    build_data ─► tune ─► evaluate_tuned      (answer step: the tuned endpoint)
-    evaluate_deployed                          (the agent as deployed: LLM_MODEL writes the answers too)
-    evaluate_base                              (answer step: the untuned base model)
+    build_data ─► tune ─► evaluate_tuned ─┐  (answer step: the tuned endpoint)
+    evaluate_deployed ─────────────────────┴► gate   (the agent as deployed: LLM_MODEL writes the answers too)
+    evaluate_base                                    (answer step: the untuned base model)
 
 Every step runs the training image (src/training/Dockerfile, pushed by scripts/run_pipeline.sh build), which
 holds the training and agent code and the benchmark, and calls the same CLI as on a laptop:
   build_data  python -m training build  (from the committed split; the split itself is frozen, not rebuilt)
   tune        python -m training tune   (waits for the Vertex tuning job, logs it to W&B, outputs the endpoint)
   evaluate_*  python -m training evaluate --answer-model ...  (test split, rubric judge, W&B)
+  gate        python -m training.retrain decide --exit-zero ...  (the promotion gate on the deployed and the tuned
+              reports of this run; writes decision.json, deploys nothing, calls no model)
 The two baseline evaluations do not depend on tuning, so they run while the tuning job runs; comparing
 evaluate_tuned with evaluate_base shows what tuning changed, and with evaluate_deployed whether it beats
 what is in production. Step outputs (tuning files, endpoint, reports) are kept as pipeline artifacts under
 the pipeline root in GCS.
+
+The gate step makes the thresholds part of the pipeline: its `decision` artifact says promote or keep, and
+which model setting to apply. It never changes a deployment; a person applies a promote decision
+(benchmark/evaluation/promotion_gate.md). One run is one paired comparison and the gate asks for two (criterion
+5), so a single run's decision is keep; `python -m training.retrain decide` with the reports of two runs gives
+the decision that counts.
 
 An evaluation step fails (exit code 3, evaluate.py) when the provider denies the model calls or none of them
 succeeds, so the pipeline run ends as failed instead of reporting scores from a run that had no model.
@@ -71,8 +80,18 @@ def make_pipeline(image: str = IMAGE, project: str = PROJECT, secret: str = SECR
                                  args=["--answer-model", answer_model, "--answer-location", answer_location,
                                        "--report-out", report.path])
 
+    @dsl.container_component
+    def gate(champion: dsl.Input[dsl.Artifact], challenger: dsl.Input[dsl.Artifact], endpoint: str,
+             decision: dsl.Output[dsl.Artifact]):
+        # the decision is the artifact; --exit-zero so that "keep" is a result of the run, not a failed step
+        return dsl.ContainerSpec(image=image, command=["python", "-m", "training.retrain", "decide"],
+                                 args=["--champion", champion.path, "--challenger", challenger.path,
+                                       "--name", "this run", "--endpoint", endpoint, "--out", decision.path,
+                                       "--exit-zero"])
+
     @dsl.pipeline(name=NAME, description="FOMOsavior answer-step fine-tuning: build data, tune Gemini on "
-                                         "Vertex AI, evaluate tuned vs base vs deployed on the test split")
+                                         "Vertex AI, evaluate tuned vs base vs deployed on the test split, "
+                                         "then the promotion gate")
     def pipeline(base_model: str = "gemini-3.5-flash", epochs: int = 3, lr_multiplier: float = 1.0,
                  adapter_size: int = 4, tuning_location: str = "us"):
         data = with_env(build_data(), "build tuning data")
@@ -80,10 +99,12 @@ def make_pipeline(image: str = IMAGE, project: str = PROJECT, secret: str = SECR
                               lr_multiplier=lr_multiplier, adapter_size=adapter_size,
                               tuning_location=tuning_location), "tune (Vertex AI)")
         tuned.set_caching_options(False)   # a cached step would report an old job as this run's result
-        with_env(evaluate(answer_model="", answer_location=""), "evaluate deployed")
+        deployed = with_env(evaluate(answer_model="", answer_location=""), "evaluate deployed")
         with_env(evaluate(answer_model=base_model, answer_location=tuning_location), "evaluate base")
-        with_env(evaluate(answer_model=tuned.outputs["endpoint"], answer_location=tuning_location),
-                 "evaluate tuned")
+        tuned_report = with_env(evaluate(answer_model=tuned.outputs["endpoint"], answer_location=tuning_location),
+                                "evaluate tuned")
+        with_env(gate(champion=deployed.outputs["report"], challenger=tuned_report.outputs["report"],
+                      endpoint=tuned.outputs["endpoint"]), "promotion gate (decision only)")
 
     return pipeline
 

@@ -100,7 +100,7 @@ def check(record: Path = RECORD, root: Path = ROOT, as_json: bool = False) -> in
 
 
 def decide(champions: list[str], challengers: list[str], endpoint: str | None = None, out: str | None = None,
-           names: list[str] | None = None, lenient: bool = False) -> int:
+           names: list[str] | None = None, lenient: bool = False, exit_zero: bool = False) -> int:
     if len(champions) != len(challengers):
         raise ValueError("give one challenger report per champion report")
     names = names or [f"run{i + 1}" for i in range(len(champions))]
@@ -119,7 +119,7 @@ def decide(champions: list[str], challengers: list[str], endpoint: str | None = 
     }
     if out:
         Path(out).write_text(json.dumps(decision, indent=1) + "\n", encoding="utf-8")
-    return 0 if promote else 1
+    return 0 if promote or exit_zero else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -135,10 +135,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--endpoint", help="the tuned model's endpoint, set as the answer model if promoted")
     d.add_argument("--out", help="write the decision as JSON")
     d.add_argument("--lenient", action="store_true")
+    d.add_argument("--exit-zero", action="store_true",
+                   help="exit 0 for keep too (the pipeline's gate step): the decision is in --out, not the exit code")
     args = p.parse_args(argv)
     if args.cmd == "check":
         return check(Path(args.record), as_json=args.json)
-    return decide(args.champion, args.challenger, args.endpoint, args.out, args.name, args.lenient)
+    return decide(args.champion, args.challenger, args.endpoint, args.out, args.name, args.lenient, args.exit_zero)
 
 
 if __name__ == "__main__":
