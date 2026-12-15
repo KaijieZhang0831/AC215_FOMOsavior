@@ -172,6 +172,27 @@ test("while an answer is on its way the page says so, the eyes move, and a secon
   expect(asks).toBe(1);
 });
 
+test("with reduced motion nothing moves while an answer is on its way: the dots, the logo's and the mascot's eyes", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/ask", async (route) => {       // the answer is held back for a moment, not replaced
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
+  await page.goto("/");
+  await page.getByRole("textbox").fill(QUESTION);
+  await page.getByRole("textbox").press("Enter");
+  await expect(page.getByRole("status")).toContainText("Working on it...");
+  const moving = await page.$$eval(".site-header .logo-eye, .card.progress .logo-eye, .progress-text .dots span",
+    (els) => els.map((el) => getComputedStyle(el).animationName).filter((name) => name !== "none"));
+  expect(moving).toEqual([]);
+  // held still, all three dots show
+  expect(await page.$$eval(".progress-text .dots span", (els) => els.map((el) => getComputedStyle(el).opacity))).toEqual(["1", "1", "1"]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });                      // and they move again when allowed
+  expect(await page.locator(".progress-text .dots span").nth(1).evaluate((el) => getComputedStyle(el).animationName)).toBe("fomo-dot2");
+  expect(await page.locator(".site-header .logo-eye").first().evaluate((el) => getComputedStyle(el).animationName)).toBe("fomo-look");
+  await expect(page.getByText("Answer", { exact: true })).toBeVisible();
+});
+
 test("an example question fills the box and is sent only by the visitor", async ({ page }) => {
   let asks = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/ask")) asks += 1; });

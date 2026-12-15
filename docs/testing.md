@@ -15,6 +15,11 @@ filter on the sources of a response). The `src/agent` row was measured once more
 way, after the content filter was put on the result table that `POST /ask` returns (three tests added). The
 other suites' code did not change.
 
+The `src/training` and `src/frontend` rows were measured again on 2026-12-14 (Windows, Python 3.14, Node 22) on
+the branch that adds the projection of question counts to the trends page (`training/forecast.py`, 70 tests). The
+training row also covers the demand report, the area summaries and the retraining record, which were added to
+the package after 2026-12-12.
+
 ## How it was measured
 
 ```bash
@@ -37,9 +42,9 @@ model, a cloud project or any other host.
 | [`src/agent`](../src/agent/tests/) | the API and backend: FastAPI app, workflow, SQL guard, retrieval clients, request limits, benchmark runner | 373 | **96.17%** of 1,984 statements | 70% |
 | [`src/rag`](../src/rag/tests/) | the retrieval service: chunking, index, API, index download and publication, the review of the indexed content | 85 | **96.69%** of 605 | 70% |
 | [`src/corpus`](../src/corpus/tests/) | data collection and processing | 57 | **95.15%** of 1,754 | 70% |
-| [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition | 57 | **93.11%** of 1,001 | 70% |
+| [`src/training`](../src/training/tests/) | tuning data, split, tuning job driver, evaluation wrapper, promotion gate, pipeline definition, demand report and trends page, projection of question counts | 186 | **95.07%** of 1,827 | 70% |
 | [`infra`](../infra/tests/) | the Pulumi program (27), the rendered Kubernetes manifests (61), `scripts/deploy_gke.sh` and the helpers it shares with the local script against stand-ins (96), the two workflows read as data and the deploy workflow's two gates run as a runner runs them (17) | 201 | **100%** of 87 (the Pulumi program) | 70% |
-| [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 28 | not measured (the course's threshold is for the API and backend) | none |
+| [`src/frontend`](../src/frontend/src/test/) | React components and the API client (Vitest) | 82 | not measured (the course's threshold is for the API and backend) | none |
 
 Beyond the suites, against running software:
 
@@ -167,14 +172,16 @@ lines of that function no test runs). Produced from the coverage reports of the 
 | `corpus/api.py` | 53 | 6 | 89% | `docs()` (5), `version()` (1), `hot()` (1) |
 | 11 more modules | | 1 to 4 each | 92% to 99% | `preflight()` in `checks.py`, `_consistent()` in `contract.py`, `selftest()`, `compute()` in `metrics.py`, and single lines elsewhere |
 
-**`src/training` (69 of 1,001)**
+**`src/training` (90 of 1,827)**
 
 | Module | Statements | Not run | Coverage | Where |
 |---|---|---|---|---|
 | `training/tune.py` | 405 | 39 | 90% | `main()` (21), `poll()` (7), `sync()` (4) and five more: the command line of a tuning run and branches of waiting for a Vertex AI tuning job. No test starts a tuning job; the job's replies are stand-ins |
 | `training/build_sft.py` | 189 | 21 | 89% | `build()` (17), `check()` (3), `example()` (1), `answer_examples()` (1): branches of building the tuning files |
+| `training/forecast.py` | 315 | 9 | 97% | the error raised for a non-finite forecast (no method gives one), the backtest table's lines for a log with no cases or no chosen method, and the `__main__` line |
+| `training/demand.py` | 355 | 7 | 98% | single branches for malformed log entries, a repo name the leader lists skip, and the `__main__` line |
 | `training/credentials.py` | 8 | 3 | 62% | `load_wandb_key()` (3): reading the W&B key from Secret Manager, which tests never contact |
-| `training/evaluate.py`, `gate.py`, `__main__.py`, `split.py` | | 1 or 2 each | 95% to 99% | command-line branches |
+| `training/domains.py`, `retrain.py`, `evaluate.py`, `gate.py`, `__main__.py`, `split.py` | | 1 to 3 each | 95% to 99% | command-line branches and a snapshot without export metadata |
 
 **`infra`**: the Pulumi program is fully covered.
 
@@ -191,7 +198,7 @@ Not part of any coverage number, and with no test that runs it:
 | `.github/workflows/deploy.yml` | continuous deployment | linted; its rules are checked by 17 tests that read both workflows as data, and its two gates (is this the newest commit, did the tests pass) are run with bash against a throw-away repository and a stand-in for GitHub's CLI. On GitHub by 10:36 UTC on 2026-12-12: three runs started by a push that rolled their commits out, one started by hand that found nothing to change, and one for an older commit that had to roll out nothing. Never seen there: a run refused because the tests had not passed, and a failing rollout |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
-| `src/frontend` | the React page | 82 Vitest tests and 30 browser tests (Playwright: user flows, phone and desktop widths, first screens, areas by keyboard and search, the trends page's views and colours, theme, logo, waiting state, one data release on both pages); line coverage is not measured |
+| `src/frontend` | the React page | 82 Vitest tests and 45 browser tests (Playwright; 9 in `e2e/app.spec.js`, 22 in `e2e/layout.spec.js`, 14 in `e2e/projection.spec.js`: user flows, phone and desktop widths, first screens, areas by keyboard and search, the trends page's views and colours, theme, logo, waiting state and, with reduced motion, nothing moving in it, one data release on both pages; since 2026-12-14 the trends page's projection: off by default, observed against projected, hover and time travel, keywords and areas, keyboard, both themes from 320 to 1440 px). On 2026-12-14 all 45 passed in one run against vite and the fake agent, and the 36 tests of the layout and projection files passed three times each (`--repeat-each=3`: 108 runs); line coverage is not measured |
 
 ### What no test here can show
 

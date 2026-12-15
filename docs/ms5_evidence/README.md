@@ -66,10 +66,14 @@ To repeat them: `scripts/k8s_local.sh up`, then the command in each file's third
 | File | Command | What it shows |
 |---|---|---|
 | [`demand_sample.txt`](demand_sample.txt) | `python -m training.demand sample`, then `report --since 7d --db --hot --html` | the developers' report on a made-up 30-day log over the corpus's areas: counts for the last 7 days, refusals and partial answers, the terms rising against the 7 days before (world-models 0 -> 10), and the feedback: which areas and keywords got unhelpful answers, with the latest comments, possible data gaps |
-| [`../../src/frontend/public/trends.html`](../../src/frontend/public/trends.html) | the same command's `--html` | the page for users ("Question trends") that the main page shows at its foot: keyword or area cloud over the past 24 hours, 3 or 7 days; a 30-day timeline to hover through; a word's trend and its most-starred repos on click; the most cited posts |
+| [`../../src/frontend/public/trends.html`](../../src/frontend/public/trends.html) | the same command's `--html`, with `--projection` since 2026-12-14 | the page for users ("Question trends") that the main page shows at its foot: keyword or area cloud over the past 24 hours, 3 or 7 days; a 30-day timeline to hover through; a word's trend and its most-starred repos on click; the most cited posts; and, behind a switch that is off by default, the projection of the followed word's questions |
+| [`projection_backtest.txt`](projection_backtest.txt) | `python -m training.forecast backtest` on the same made-up log | **the projection's choice of method** (added after the showcase, re-run after the final review): a rolling-origin backtest of naive, seasonal naive, the 7-day mean, exponential smoothing and damped Holt, with the mean of all days as a reference; MAE and RMSE of the next 1, 3 and 7 days' totals, for keywords and areas. The mean of all days has the lowest error at every horizon; exponential smoothing is selected by a product rule (it must follow a change) set after the first run. The coverage of the nominal 80% interval for each window the page shows, 1 to 7 days ahead, decides whether the page shows a band (keywords yes, areas no) |
 
 No model and no cloud were called; the repo lists come from data release `v3-20261213-d8896748` (structured data to 2026-12-13: its `fomo.duckdb` opened read-only, and the `hot.json` of the corpus run `23404f279c185388` it was built from); the log is made up (`"sample": true` on every entry), so these files show
 that the report works, not what real users ask ([design](../design.md#demand-feedback-loop-milestone-5-designed-partly-built)).
+The backtest's numbers in particular check the method on simulated questions; they are not evidence of how well
+real demand can be predicted, and the same log chose the method and checked its intervals (no held-out data)
+([design](../design.md#projection-of-question-counts-prototype-added-after-the-showcase)).
 
 ## The page for the showcase (local preview)
 
@@ -90,6 +94,12 @@ screenshots of the cluster.
 | [`ui/home_mobile_dark.png`](ui/home_mobile_dark.png) | home page on a 390 px phone: logo, introduction and question box on the first screen |
 | [`ui/answer_mobile_dark.png`](ui/answer_mobile_dark.png) | an answer on the phone: one column, the table scrolling inside its frame |
 | [`ui/trends_mobile_light.png`](ui/trends_mobile_light.png) | the trends page on the phone, light theme |
+| [`ui/trends_projection_desktop_dark.png`](ui/trends_projection_desktop_dark.png) | added after the showcase: the trends page's Following panel with the projection on (keyword `scanner`, 7-day window, 7 days ahead): the boundary at the last question, the dashed projection with its nominal 80% band, the latest and the projected total, the label and the notice that it is illustrative |
+| [`ui/trends_projection_mobile_light.png`](ui/trends_projection_mobile_light.png) | the same on a 390 px phone, light theme |
+
+The two projection pictures come from a later local run (vite's dev server and the demo's fake agent, taken again
+after the final review on 2026-12-14, about 23:20 UTC); the trends page needs no API, so they show what the
+committed page draws.
 
 Checked in the same run at 320, 375, 390 and 430 px and at 1280, 1440, 1536 and 1920 px (desktop windows at
 100% zoom), in 37 page states, a long question in the box included: no page is wider than its window (the main
