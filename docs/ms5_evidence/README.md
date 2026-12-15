@@ -1,9 +1,94 @@
 # Milestone 5 evidence
 
-Outputs of commands that were actually run, kept as text. Each file starts with what was run, at which commit
-and when. The `gke_*` and `cd_*` files of the first two tables are from the real cluster of 2026-12-12
-([`../deployment.md`](../deployment.md)); screenshots of the console for the video belong next to them and are
-not taken yet.
+Outputs of commands that were actually run, kept as text, and screenshots. Each text file starts with what was
+run, at which commit and when. The `gke_*` and `cd_*` text files are from the real cluster in the team's project
+([`../deployment.md`](../deployment.md)), of 2026-12-12 unless their table says otherwise. The screenshots of
+the final state come first; the pictures in [`ui/`](ui/) whose names do not start with `live_` are of a local
+run ([below](#the-page-for-the-showcase-local-preview)). Captions for the blog and the video:
+[`screenshot_index.md`](screenshot_index.md).
+
+## Screenshots of the final deployment (2026-12-15)
+
+Taken by hand in a desktop browser on 2026-12-15 between about 03:38 and 03:48 UTC, after the final rollout
+(`deploy` run 24) and the two documentation commits that followed it. No picture shows an answer of the app.
+Times inside the pictures are US Eastern (UTC-5): "Today at 9:37 PM" is 02:37 UTC
+on 2026-12-15. Five pictures are cropped: only empty page background and the page's own buttons and icons were
+cut, and the full screenshots are in [`original/`](original/) (two of them as the browser saved them, WebP).
+Nothing in a picture was edited.
+
+| # | Picture | Commit | Workflow run |
+|---|---|---|---|
+| 1 | [`github_actions_history.png`](github_actions_history.png): the Actions page, newest runs first | `3c1dafa` and earlier | `tests` [145](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49448294958), [146](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49453187319), [147](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49454330987); `deploy` [23](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49449151075), [24](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49449409666), [25](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49454012359), [26](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49455251267) |
+| 2 | [`github_tests_run_147.png`](github_tests_run_147.png): `tests` run 147, 11 of 11 jobs | `3c1dafa` (the code of `a6be493`) | [`tests` 147](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49454330987) |
+| 3 | [`github_deploy_run_24.png`](github_deploy_run_24.png): the final rollout, started by hand | `a6be493` (merge of pull request 39) | [`deploy` 24](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49449409666) |
+| 4 | [`gke_workloads_console.png`](gke_workloads_console.png): the console's Workloads page | `a6be493` (running since run 24) | |
+| 5 | [`ui/live_home_desktop_dark.png`](ui/live_home_desktop_dark.png): the live home page (not cropped) | `a6be493` | |
+| 6 | [`ui/live_trends_projection_desktop_dark.png`](ui/live_trends_projection_desktop_dark.png): the live trends page, projection on | `a6be493` | |
+
+**1. Every push tested; every rollout since the freeze started by hand.**
+
+![GitHub Actions, all workflows: tests runs 142 to 147 passed; deploy runs 20, 22, 23, 25 and 26 skipped; deploy runs 21 and 24 run by hand and passed](github_actions_history.png)
+
+The newest 13 of the repository's 172 workflow runs. Since continuous deployment was frozen (2026-12-14 01:52
+UTC, `GKE_DEPLOY_ENABLED=false`), each `deploy` run that a finished `tests` run on `main` started was skipped
+(the grey crossed circle: runs 20, 22, 23, 25 and 26 here). The two rollouts in the picture were started by
+hand: run 21 (`ce23e75`, the agent's fixed queries, 2026-12-14 14:49 UTC) and run 24 (`a6be493`, 2026-12-15
+02:45 UTC). The `tests` runs all passed: 142 for the merge of pull request 38 (`ce23e75`), 143 for `f6e0c7a`,
+144 for pull request 39 itself, 145 for its merge (`a6be493`), 146 and 147 for the two documentation commits
+after it (`f44f75d`, `3c1dafa`).
+
+**2. `tests` run 147: 11 of 11 jobs passed.**
+
+![GitHub Actions, tests run 147 for commit 3c1dafa: success in 6 min 48 s, all eleven jobs green](github_tests_run_147.png)
+
+The push of `3c1dafa` to `main`, success in 6 min 48 s: the seven jobs of `test.yml` and the matrix job `test`
+with its four suites (corpus, rag, agent, training), each with its duration (`kubernetes`, the app on a kind
+cluster with the browser tests, 6 min 45 s); below, the first rows of the corpus suite's coverage table. The run
+number is not in the picture (it is above the part of the page shown); the commit and picture 1 identify the
+run. `3c1dafa`
+changed only documentation, so this is the code of `a6be493`, whose run 145 gives the counts and coverage in
+[`../testing.md`](../testing.md).
+
+**3. `deploy` run 24: the final rollout of `a6be493`.**
+
+![GitHub Actions, deploy run 24: started by hand for a6be493 on main, success in 5 min 37 s, and the job summary with the Deployments, pods, Services, network policies and FOMO_LLM=vertex](github_deploy_run_24.png)
+
+Started by hand (`workflow_dispatch`) on `main` at `a6be493`; success, job `rollout` 5 min 32 s. The repository
+variable `GKE_DEPLOY_ENABLED` was `true` from 02:45:29 to 02:45:39 UTC for this run only
+([record](gke_final_rollout.txt)). The summary below is what the job wrote at its end: the tests had passed for
+`a6be493`; the three Deployments ready with the images tagged `a6be493` (`agent-api` 1/1, `frontend` 2/2,
+`rag-api` 1/1); the new pods running without a restart while the previous `agent-api` pod was still shutting
+down; the Services, of which only `frontend` is a LoadBalancer, still at 35.237.93.38 and 2 days 18 hours old
+(the rollout did not recreate them); the two network policies; `FOMO_LLM=vertex`, the real model, as before.
+
+**4. The console: three Deployments, all OK.**
+
+![Google Cloud console, Kubernetes Engine, Workloads: agent-api 1/1, frontend 2/2 and rag-api 1/1, status OK, namespace fomo, cluster fomo, Autopilot-managed](gke_workloads_console.png)
+
+Kubernetes Engine, Workloads, in the team's project (the picker shows its name, `ac215`; its ID is
+`ac215-508704`), system objects filtered out: `agent-api` 1/1, `frontend` 2/2 and `rag-api` 1/1, status OK,
+namespace `fomo`, cluster `fomo`, nodes managed by Autopilot. Taken about an hour after run 24, so these are the
+pods of picture 3. The picture shows the final state, not a scaling run: the scaling is in the log
+[`gke_scale_demo.txt`](gke_scale_demo.txt) (2 -> 4 -> 2, 753 of 753 requests answered).
+
+**5. The live home page.**
+
+![The home page served by the cluster at http://35.237.93.38, dark theme: Escape the hype. Find the signal., the question field, the example chips, 63 tracked areas, 2,433 unique repos, repo metrics through Dec 13, 2026](ui/live_home_desktop_dark.png)
+
+The page the cluster serves at http://35.237.93.38, dark theme, as in the local preview
+[`ui/home_desktop_dark.png`](ui/home_desktop_dark.png): 63 tracked areas, 2,433 unique repos in them, repo
+metrics through 2026-12-13 (data release `v3-20261213-d8896748`). It shows the page, not an answer.
+
+**6. The live trends page with the projection on.**
+
+![The trends page served by the cluster: Demo data note, keyword scanner followed, projection on for 7 days: 9 questions observed, about 8.9 projected, nominal 80% interval 5 to 13, Stable, and the notice that the forecast is illustrative](ui/live_trends_projection_desktop_dark.png)
+
+Keywords, 7 days; the keyword `scanner` followed, projection on, 7 days ahead: 9 questions in the 7-day window to
+2026-12-13 17:11 UTC (12:11 PM in the picture), about 8.9 projected for the window to 2026-12-20, nominal 80%
+interval 5 to 13, labelled Stable. The questions are simulated (the "Demo data" note) and the forecast says it is
+illustrative; the repository metrics are real. The numbers are those of the local picture
+[`ui/trends_projection_desktop_dark.png`](ui/trends_projection_desktop_dark.png): the cluster serves the committed
+page, whose sha256 is that of the file in git ([record](gke_final_rollout.txt)).
 
 ## On GKE (2026-12-12, project `ac215-508704`, cluster `fomo`, code of commit `c1bb58f`)
 
@@ -89,7 +174,8 @@ the **fake LLM** (`FOMO_LLM=fake`; its answers start with `[fake LLM]` and no re
 of data release `v3-20261213-d8896748`, and keyword search over the reviewed documents of 2026-10-28
 (`FOMO_RETRIEVER=corpus`). The vector index (`rag-api`) was not running, so retrieval in this run is weaker than
 the cluster's hybrid retrieval: the pictures show the page's layout, not answer quality, and they are not
-screenshots of the cluster.
+screenshots of the cluster. Two of the same views as the cluster serves them are pictures 5 and 6
+[above](#screenshots-of-the-final-deployment-2026-12-15).
 
 | File | What it shows |
 |---|---|

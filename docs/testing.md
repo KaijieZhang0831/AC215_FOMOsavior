@@ -23,9 +23,11 @@ the package after 2026-12-12.
 **The final `main`.** CI run 145 (GitHub's Linux runners, Python 3.14) tested commit `a6be493` on 2026-12-15 and
 passed all eleven jobs: `src/agent` 471 tests passed and 8 skipped, 96.50% of its statements; `src/training` 186,
 95.07%; `src/rag` 85, 96.69%; `src/corpus` 95.23%; `infra` 201, 100%; 82 Vitest tests; and the 45 browser
-tests, in job `e2e` against the demo stack and in job `kubernetes` against a kind cluster. The `src/agent` and
-`src/corpus` rows below, and their tables of unrun lines, are older: the agent's fixed queries (pull request 38)
-and a change to the corpus code on 2026-12-14 came after them.
+tests, in job `e2e` against the demo stack and in job `kubernetes` against a kind cluster. Runs 146 and 147
+tested the two documentation commits after it (`f44f75d` and `3c1dafa`, the same code) and passed all eleven jobs
+too ([run 147](ms5_evidence/github_tests_run_147.png), [the Actions page](ms5_evidence/github_actions_history.png)).
+The `src/agent` and `src/corpus` rows below, and their tables of unrun lines, are older: the agent's fixed queries
+(pull request 38) and a change to the corpus code on 2026-12-14 came after them.
 
 ## How it was measured
 
