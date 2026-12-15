@@ -80,7 +80,7 @@ In Docker, put the same three variables in `.env` (see `.env.example`), then
 `docker compose run --rm agent ask "..."` or `docker compose up agent-api`.
 
 **With Gemini**: `FOMO_LLM=vertex` (default) with `GCP_PROJECT` and your gcloud ADC, set
-up as in the main README ("Vertex AI authentication (ADC)"); the ADC override covers both
+up as in [`docs/credentials.md`](../../docs/credentials.md#vertex-ai-authentication-adc); the ADC override covers both
 `agent` and `agent-api`. Or `FOMO_LLM=gemini` with a `GEMINI_API_KEY` (no GCP project
 needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
 
@@ -233,7 +233,7 @@ and every gold SQL in `questions_ms2.json` runs on the synthetic snapshot.
 Two benchmark formats are supported:
 
 ```bash
-# gold SQL, scored by result rows (see the main README for filling and verifying expected results)
+# gold SQL, scored by result rows (see benchmark/README.md for filling and verifying expected results)
 docker compose run --rm agent evaluate --agent gold       # sanity check, should be 100%
 docker compose run --rm agent evaluate                    # baseline
 docker compose run --rm agent evaluate --agent workflow   # this agent

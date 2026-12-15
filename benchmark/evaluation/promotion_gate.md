@@ -43,7 +43,9 @@ had an agent error or a failed judge call are left out of both.
 
 Promote only if all five hold. Bounds come from a paired bootstrap (10,000 resamples, fixed seed), so the same
 reports always give the same decision. Switching the answer model is one setting on the running service
-(`LLM_ANSWER_MODEL`, see README "Champion and challenger"); removing it switches back.
+(`LLM_ANSWER_MODEL`, see "Champion and challenger" in the
+[project history](../../docs/project-history.md#2-model-performance-are-the-answers-still-good)); removing it
+switches back.
 
 ## Applied to the runs we have
 
@@ -64,8 +66,9 @@ python -m training.gate --champion benchmark/evaluation/report_deployed.json \
 | 5 replicated | **fail**: one run |
 | **decision** | **keep the deployed model** |
 
-**Run 2** (2026-11-12, team project, README "Run 2"): champion deployed, challenger tuned. The per-item reports
-are in the team bucket's pipeline artifacts; the paired numbers below are the ones published in the README.
+**Run 2** (2026-11-12, team project, [project history, "Run 2"](../../docs/project-history.md#run-2-2026-11-12-team-project-ac215-508704)):
+champion deployed, challenger tuned. The per-item reports are in the team bucket's pipeline artifacts; the paired
+numbers below are the ones the README published at the time (now in the project history).
 
 | criterion | run 2: tuned vs deployed |
 |---|---|
