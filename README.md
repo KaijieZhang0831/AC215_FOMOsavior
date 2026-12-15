@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="http://35.237.93.38"><b>Live demo</b></a> · <a href="https://youtu.be/DMSzrWrb3ao"><b>Watch demo</b></a> · <a href="#documentation--project-information"><b>Documentation</b></a><br>
+  <a href="http://35.237.93.38"><b>Live demo</b></a> · <a href="https://youtu.be/DMSzrWrb3ao"><b>Watch demo</b></a> · <a href="https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/fomosavior/"><b>Project blog</b></a> · <a href="#documentation--project-information"><b>Documentation</b></a><br>
   <sub>The live demo is a temporary course deployment; its availability may change.</sub>
 </p>
 
