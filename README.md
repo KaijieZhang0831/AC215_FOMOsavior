@@ -18,7 +18,7 @@ Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang. AC215, Harvard, Fall 20
 
 **Live app:** http://35.237.93.38 (Google Kubernetes Engine, answering with Gemini 3.8 Flash; plain HTTP, no domain).
 QR code: [`fomosavior_qr.png`](slides_n_screenshots/fomosavior_qr.png).
-**Video:** [link to be added](#) · **Blog post:** [link to be added](#)
+**Video:** [link to be added](#) · **Blog post:** [AC215 projects site](https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/fomosavior/)
 
 <table>
 <tr>
