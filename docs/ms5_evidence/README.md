@@ -3,9 +3,13 @@
 Outputs of commands that were actually run, kept as text, and screenshots. Each text file starts with what was
 run, at which commit and when. The `gke_*` and `cd_*` text files are from the real cluster in the team's project
 ([`../deployment.md`](../deployment.md)), of 2026-12-12 unless their table says otherwise. The screenshots of
-the final state come first; the pictures in [`ui/`](ui/) whose names do not start with `live_` are of a local
-run ([below](#the-page-for-the-showcase-local-preview)). Captions for the blog and the video:
-[`screenshot_index.md`](screenshot_index.md).
+the final state come first. In [`ui/`](ui/), pictures whose names start with `live_` show the live app,
+`replay_` pictures show a saved production answer replayed in the live page ([below](#the-answer-in-the-readme)),
+and the others are of a local run ([below](#the-page-for-the-showcase-local-preview)). Captions for the blog and
+the video: [`screenshot_index.md`](screenshot_index.md).
+
+**The requirements of Milestone 5, item by item, with their owners, evidence and status:
+[`requirements.md`](requirements.md).**
 
 ## Screenshots of the final deployment (2026-12-15)
 
@@ -88,13 +92,69 @@ Keywords, 7 days; the keyword `scanner` followed, projection on, 7 days ahead: 9
 interval 5 to 13, labelled Stable. The questions are simulated (the "Demo data" note) and the forecast says it is
 illustrative; the repository metrics are real. The numbers are those of the local picture
 [`ui/trends_projection_desktop_dark.png`](ui/trends_projection_desktop_dark.png): the cluster serves the committed
-page, whose sha256 is that of the file in git ([record](gke_final_rollout.txt)).
+page, whose sha256 is that of the file in git ([record](gke_final_rollout.txt)). The README shows
+[`ui/live_trends_projection_readme_dark.png`](ui/live_trends_projection_readme_dark.png): this picture cut at the
+bottom, below the second repository, where the left column is empty (1035 x 892, the pixels unchanged).
+
+## The answer in the README
+
+The README's main picture is a real answer of the deployed app, shown again in the live page from the saved
+response. No question was sent to make the picture.
+
+| | |
+|---|---|
+| Question | Which Python projects have gained the most stars in the past 30 days? |
+| Asked | once, on 2026-12-14 at 14:55:37 UTC, on the GKE app (commit `ce23e75`, data release `v3-20261213-d8896748`); HTTP 200 after 8.9 s |
+| How it was answered | route `language_ranking`: the agent's fixed query for this kind of question, with no retrieval and no planner call; `gemini-3.8-flash` wrote the text from the rows in one call (8,744 ms); no answer error |
+| Saved response | [`saved_answer_python_30d.json`](saved_answer_python_30d.json), **sanitized public evidence**: the body as it was received, except `session_id` (the handle of that conversation on the agent), which reads `"redacted"`. Everything else is byte for byte the original (sha256 `948e91fe3a906380…`, kept outside the repository; this copy: `765ff1d4f09d022a…`) |
+| Checked then | the 10 rows matched an independent query on a local copy of the same data release |
+
+**How the pictures were made (2026-12-15).** A headless Chromium loaded the live page by GET (commit `a6be493`,
+whose answer and evidence components are the same as those of `ce23e75`). The question was typed into the field
+and sent with Enter. The browser's `POST /api/ask` was answered inside the browser with the original body, byte for
+byte (the page does not display `session_id`, the one field the published copy changes), so nothing reached the
+agent or the model; any other request that was not a GET would have been refused.
+"Show SQL" and "Details" were opened, and the page's text was read back and compared with the JSON: the question,
+the answer, the 70 cells of the table, the metric definition, the data window, the SQL, the latency and the model
+all match. The window was 1,440 px wide at twice the pixel density. At that width the page puts the evidence
+beside the answer, and the SQL box shows the first part of each long line, as on any desktop. The pictures are
+crops of that screenshot, with nothing else changed; the dark and the light one come from the same run.
+
+- [`ui/replay_answer_desktop_dark.png`](ui/replay_answer_desktop_dark.png) and
+  [`ui/replay_answer_desktop_light.png`](ui/replay_answer_desktop_light.png): from the question field to the end
+  of the SQL box, as in the README (2544 x 2098)
+- [`ui/replay_answer_full_dark.png`](ui/replay_answer_full_dark.png): the whole answer, with the result table, the
+  evidence panel, the latency and the time per step (2544 x 2858)
+
+The metric definition, as the page shows it: "Stars gained in the 30 days to 2026-12-13 (repo_trends.stars_30d,
+from GitHub star history) by the repos whose GitHub language is Python, among those in the latest ranking of any
+area (one row per repo; areas lists the ones it is ranked in): status hot or seed; retained repos are left out
+because their 30-day count is from the day they were last hot. Top 10, ties by name; stars_total = latest total
+stars; burst = most of the 30-day stars arrived on one day." Metrics data: 2026-03-31 to 2026-12-13. The SQL in
+full:
+
+```sql
+SELECT t.repo_name,
+       max(t.stars_30d) AS stars_30d,
+       coalesce(max(r.stars_total), max(t.stars)) AS stars_total,
+       bool_or(t.burst) AS burst,
+       string_agg(DISTINCT t.area, ', ' ORDER BY t.area) AS areas,
+       any_value(t.description) AS description,
+       max(t.measured_at) AS measured_at
+FROM repo_trends t
+LEFT JOIN repos r USING (repo_id)
+WHERE t.status IN ('hot', 'seed') AND t.language = 'Python'
+GROUP BY t.repo_name
+ORDER BY max(t.stars_30d) DESC NULLS LAST, t.repo_name
+LIMIT 10
+```
 
 ## On GKE (2026-12-12, project `ac215-508704`, cluster `fomo`, code of commit `c1bb58f`)
 
 The app answered with the offline fake LLM throughout: no model was called, and what these files show about
 answers is that the path works, not how good a real model's answers are. The address in them is the cluster's
-load balancer, which became the showcase's public address (the QR code leads to it; see the README's status).
+load balancer, which became the showcase's public address (the QR code leads to it; see
+[`requirements.md`](requirements.md#the-final-state)).
 
 | File | Command | What it shows |
 |---|---|---|

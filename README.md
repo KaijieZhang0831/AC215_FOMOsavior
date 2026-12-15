@@ -1,207 +1,128 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="src/frontend/public/logo/fomosavior_logo_pill_eyes_dark_bg.svg">
-    <img src="src/frontend/public/logo/fomosavior_logo_pill_eyes.svg" alt="FOMOsavior logo" width="360">
+    <img src="src/frontend/public/logo/fomosavior_logo_pill_eyes.svg" alt="FOMOsavior" width="360">
   </picture>
 </p>
 
-# FOMOsavior
+<h3 align="center">Escape the hype. Find the signal.</h3>
 
-**Know what's actually trending before you jump in.**
+<p align="center">Explore open-source projects through GitHub metrics and project documentation.</p>
 
-Ask what is hot in an area of open source, or whether a project is still alive, and FOMOsavior answers from GitHub
-and Hacker News data it collects every day. Every answer shows its work: the SQL that ran, what the metric means,
-the time window and the documents it cited. A vague question gets one question back, and a question the data
-cannot answer gets a plain no.
+<p align="center">
+  <a href="http://35.237.93.38"><b>Live demo</b></a> · <a href="https://youtu.be/DMSzrWrb3ao"><b>Watch demo</b></a> · <a href="#documentation--project-information"><b>Documentation</b></a><br>
+  <sub>The live demo is a temporary course deployment; its availability may change.</sub>
+</p>
 
-Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang. AC215, Harvard, Fall 2026.
+<p align="center">
+  <a href="config/areas.yaml"><b>63</b></a> technical areas · <a href="src/frontend/src/domains.json"><b>2,433</b></a> repositories · <a href="docs/ms5_evidence/gke_deploy.txt"><b>139,307</b></a> indexed passages<br>
+  <sub>Repository metrics through 2026-12-13 · documents from a snapshot of 2026-10-28 · neither updates live</sub>
+</p>
 
-**Live app:** http://35.237.93.38 (Google Kubernetes Engine, answering with Gemini 3.8 Flash; plain HTTP, no domain).
-QR code: [`fomosavior_qr.png`](slides_n_screenshots/fomosavior_qr.png).
-**Video:** [link to be added](#) · **Blog post:** [AC215 projects site](https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/fomosavior/)
+## Every answer shows its work
 
-<table>
-<tr>
-<td width="62%"><img src="docs/ms5_evidence/ui/live_home_desktop_dark.png" alt="The home page of the live app: a question field, example questions and the tracked areas"></td>
-<td width="38%"><img src="docs/ms5_evidence/ui/answer_mobile_dark.png" alt="An answer on a phone: the result table and the evidence behind it"></td>
-</tr>
-<tr>
-<td align="center">The live app on GKE</td>
-<td align="center">An answer on a phone (local preview, offline model)</td>
-</tr>
-</table>
+<a href="docs/ms5_evidence/README.md#the-answer-in-the-readme">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/ms5_evidence/ui/replay_answer_desktop_light.png">
+    <img src="docs/ms5_evidence/ui/replay_answer_desktop_dark.png" alt="The answer to 'Which Python projects have gained the most stars in the past 30 days?': on the left a ranked list of ten repositories and the result table; on the right the evidence panel with the metric definition, the data window 2026-03-31 to 2026-12-13 and the SQL query">
+  </picture>
+</a>
 
-## Milestone 5
+<sub>Saved production response replay: the deployed app's Gemini answer of December 14, 2026, shown again in the live page ([full answer, SQL and saved response](docs/ms5_evidence/README.md#the-answer-in-the-readme)).</sub>
 
-| Requirement | Where it is | State |
-|---|---|---|
-| The app on a Kubernetes cluster | [`k8s/`](k8s/README.md), [`infra/`](infra/README.md) (Pulumi), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | Live on GKE since 12/12; real model since 12/13 |
-| Scaling up and down, with commands and logs | [Scaling](docs/deployment.md#9-scaling), [GKE log](docs/ms5_evidence/gke_scale_demo.txt) | 2 → 4 → 2 frontend pods, 753 of 753 requests answered |
-| Unit tests in every container, on every pull request | [`test.yml`](.github/workflows/test.yml), [`docs/testing.md`](docs/testing.md) | 11 CI jobs, all passing on the final `main` |
-| Integration tests of the API on every pull request | the `e2e`, `e2e-retrieval` and `kubernetes` jobs in [`test.yml`](.github/workflows/test.yml) | Passing: Docker Compose and a kind cluster, with a browser |
-| Deploy to the cluster on a merge to `main` | [`deploy.yml`](.github/workflows/deploy.yml) | Ran on every passing push from 12/12 to 12/14; frozen for the showcase since ([why](docs/deployment.md#8-ci-and-continuous-deployment)) |
-| At least 70% line coverage, and what is untested | [`docs/testing.md`](docs/testing.md) | Every Python service at 95% or more; the gate fails a suite under 70% |
-| Preprocessing, training and evaluation in one pipeline | [`src/training/`](src/training/), [ML workflow](#the-ml-workflow-and-the-model-gate) | Vertex AI pipeline, runs of 11/11 and 11/12 |
-| Retraining started by new data or code | [`training.retrain check`](benchmark/evaluation/promotion_gate.md#automated-retraining-and-the-deployment-decision-milestone-5) | Detects new data or a changed prompt; a person starts the run ([Known issues](#known-issues-and-limitations)) |
-| Only models past a threshold are deployed | [The model gate](#the-ml-workflow-and-the-model-gate) | The gate decides; the tuned model did not pass, so the base model serves |
+Beside every answer: the SQL behind the numbers, what was measured, the dates the data covers and the documents it cited. The numbers come from a read-only query, not from the model, which only writes the sentences. Vague questions can get a question back; questions outside the data, a refusal that says why.
 
-The evidence for each line, item by item, and the history of every milestone: [`docs/project-history.md`](docs/project-history.md).
+## Quick start
+
+**Online:** open the [live demo](http://35.237.93.38) and pick *Rising Python repos*.
+
+**On your machine:** you need git, Docker with Compose v2, and Bash (Linux, macOS, Git Bash) or PowerShell. No API key or cloud login; the first start downloads packages to build two images.
+
+```bash
+git clone https://github.com/KaijieZhang0831/AC215_FOMOsavior.git && cd AC215_FOMOsavior
+./scripts/run_all.sh --demo        # Windows: .\scripts\run_all.ps1 -Demo
+./scripts/run_all.sh --demo-down   # stop it; Windows: .\scripts\run_all.ps1 -DemoDown
+```
+
+Then open http://localhost:3000 (API docs: http://localhost:8000/docs). The demo runs the real code on a small synthetic database with an offline stand-in for Gemini, so its answers start with `[fake LLM]`: it shows how the parts fit together, not answer quality. The full pipeline on real data needs a GitHub token ([design.md, section 9](docs/design.md#9-local-startup-and-deployment-readiness)).
+
+## What you can ask
+
+| Question | What comes back |
+|---|---|
+| Which Python projects have gained the most stars in the past 30 days? | a ranking from a fixed SQL query, with the metric, the data window and a burst flag |
+| What is uv? | an answer from uv's README, with the passage cited |
+| How many repositories are tracked in the AI agents and agent frameworks area? | one exact count, defined the way the site counts |
+
+Each answer is JSON from the agent's `POST /ask`, with `sql`, `definition`, `data_window` and `sources` beside the text ([API contract](docs/design.md#7-api-contract)).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    src[(GitHub +<br/>Hacker News)] --> corpus[corpus<br/>collect, clean, version]
-    corpus --> db[(DuckDB<br/>metrics)]
-    corpus --> idx[(vector index<br/>139,307 chunks)]
-    you((you)) --> fe[frontend<br/>React]
-    fe --> agent[agent-api<br/>FastAPI]
-    agent --> rag[rag-api<br/>hybrid search]
-    rag --> idx
-    agent --> db
-    agent -.-> gemini[Gemini 3.8 Flash<br/>Vertex AI]
+    subgraph offline["Offline, run by hand"]
+        src[("GitHub +<br/>Hacker News")] --> corpus[corpus] --> db[("metrics<br/>DuckDB")]
+        corpus --> idx[("vector<br/>index")]
+    end
+    you(("you")) --> fe[frontend] --> agent[agent-api]
+    agent -->|"fixed query<br/>or planned SQL"| db
+    agent --> rag[rag-api] --> idx
+    agent -.-> gemini["Gemini on<br/>Vertex AI"]
 ```
 
-- **Data.** Once a day the corpus tracks 63 areas on GitHub and Hacker News and keeps the 20 fastest-growing
-  projects in each. It writes two things: a DuckDB database of metrics (stars, releases, pushes) and the documents
-  (READMEs, release notes, discussions). Each release is versioned in Cloud Storage.
-  [`src/corpus/`](src/corpus/)
-- **Retrieval.** The documents are cut into 139,307 chunks and embedded with MiniLM. Keyword and vector search
-  are merged by rank. [`src/rag/`](src/rag/)
-- **The agent.** For each question it retrieves up to five passages, has Gemini decide whether to answer, ask
-  back or refuse and write one SQL query, runs that query read-only, and has Gemini write the answer from what
-  came back. Common area rankings take a fast path with a fixed query and one model call.
-  [`src/agent/`](src/agent/)
-- **The page.** A React app that shows the answer next to its SQL, definition, time window and sources.
-  [`src/frontend/`](src/frontend/)
+An offline pipeline collects GitHub and Hacker News data for 63 areas into a DuckDB metrics database and a search index of READMEs, release notes and Hacker News threads; each data release is versioned in Cloud Storage. Questions that match a template, such as rankings by area or language and area counts, take a deterministic fast path: a fixed SQL query, then one model call to write the answer. Every other question goes to the planner: retrieval, a model call that plans the answer, a read-only SQL guard, and a second call that writes it.
 
-The full design, with data flow, sequence diagrams and the API contract: [`docs/design.md`](docs/design.md).
+| Metric | Result | Scope |
+|---|---|---|
+| Retrieval Hit@5 | 67.2% hybrid (keyword alone: 17.6%) | 131-question development benchmark of 2026-11-21, not a production evaluation ([report](benchmark/evaluation/retrieval_ms4.md)) |
+| Line coverage | agent 96.50%; every Python service above 95% | CI [run 148](https://github.com/KaijieZhang0831/AC215_FOMOsavior/actions/runs/49460288625) on the final `main` ([details](docs/testing.md)) |
+| Scaling | 753 of 753 health checks answered | frontend 2 → 4 → 2 replicas on GKE ([log](docs/ms5_evidence/gke_scale_demo.txt)) |
 
-## Prerequisites and setup
+## From interest to insight
 
-You need Docker (with Compose v2) and git. Nothing else, and no credentials, for the demo:
+<a href="docs/ms5_evidence/ui/live_trends_projection_desktop_dark.png"><img src="docs/ms5_evidence/ui/live_trends_projection_readme_dark.png" alt="The question trends page of the live app: a notice that the questions are demo data; a word cloud of the keywords of the past 7 days; the keyword 'scanner' followed with the projection on, showing 30 days of history, 7 days projected and a nominal 80% band; and the most-starred repositories for that keyword"></a>
 
-```bash
-git clone https://github.com/KaijieZhang0831/AC215_FOMOsavior.git
-cd AC215_FOMOsavior
-./scripts/run_all.sh --demo          # Windows: .\scripts\run_all.ps1 -Demo
-```
+The trends page shows which keywords and areas questions mention, beside the repositories they point to. For a followed keyword or area it projects the question count 1, 3 or 7 days ahead with simple exponential smoothing, computed offline without a model call. The questions are simulated, and the page says so; the repository metrics are real. The projection is a prototype, tested only on that simulated data ([method and backtest](docs/design.md#projection-of-question-counts-prototype-added-after-the-showcase)).
 
-Then open http://localhost:3000 (the API's interactive docs are at http://localhost:8000/docs). The demo runs the
-real code with an offline stand-in for Gemini and a synthetic database, so it shows how the parts work together,
-not how good the answers are. Stop it with `./scripts/run_all.sh --demo-down`.
+## Deployment
 
-To run the whole pipeline on real data, copy `.env.example` to `.env`, add a GitHub token, and sign in to Google
-Cloud with `gcloud auth application-default login`; then run `./scripts/run_all.sh`. The variables are explained
-in [`.env.example`](.env.example) and [`docs/project-history.md`](docs/project-history.md#credentials).
-
-## Deployment instructions
-
-The app runs on GKE Autopilot. One script does everything, and two of its steps are read-only rehearsals:
+The app runs on GKE Autopilot in the team's Google Cloud project (set in [`infra/Pulumi.gke.yaml`](infra/Pulumi.gke.yaml)). Pulumi creates the cluster and its keyless identities; one script does the rest. You need `gcloud` with the GKE auth plugin (after `gcloud auth login` and `gcloud auth application-default login`), `kubectl`, `pulumi`, `uv`, `git`, `curl` and owner rights on the project. **`deploy` creates resources that cost money.**
 
 ```bash
-export PULUMI_BACKEND_URL=gs://ac215-508704-pulumi-state PULUMI_CONFIG_PASSPHRASE=
-scripts/deploy_gke.sh check      # read-only: tools, login, project, data and quotas
-scripts/deploy_gke.sh plan       # read-only: what Pulumi and Kubernetes would create
-scripts/deploy_gke.sh deploy     # creates the cluster and deploys; asks first, about 12 minutes
+scripts/deploy_gke.sh check      # read-only: tools, login, project, data
+scripts/deploy_gke.sh plan       # read-only: what deploy would create
+scripts/deploy_gke.sh deploy     # cluster, images and app; about 12 minutes
 scripts/deploy_gke.sh destroy    # removes what deploy created, and nothing else
 ```
 
-You need `gcloud` (signed in, with the GKE auth plugin), `kubectl`, `pulumi` and `uv`. A new cluster answers with
-the offline model; the real one is switched on by hand:
+A new cluster answers with the offline stand-in; `scripts/deploy_gke.sh llm vertex` switches to Gemini once the agent's identity has Vertex AI access. GitHub Actions runs eleven test jobs on every pull request and push to `main`. Continuous deployment is built and was verified by eight automatic rollouts; it is paused for the final submission, so a push is tested but not deployed. Full guide, with cost and clean-up: [docs/deployment.md](docs/deployment.md).
 
-```bash
-scripts/deploy_gke.sh llm vertex   # the real model; asks for confirmation
-scripts/deploy_gke.sh llm fake     # stops every model call at once
-```
+## Documentation & project information
 
-After a merge to `main`, GitHub Actions runs the tests and, while the repository variable `GKE_DEPLOY_ENABLED`
-is `true`, builds the three images and rolls them out. The same app also runs on a local cluster with
-`scripts/k8s_local.sh up`. Everything about the deployment, from identities to cost: [`docs/deployment.md`](docs/deployment.md).
-
-## Usage details and examples
-
-Type a question on the page, or pick an example. Three that show the main behaviors:
-
-| Question | What you get |
+| Topic | Where |
 |---|---|
-| Which AI agents projects gained the most stars in the past 30 days? | An answer with a ranked table, the SQL and the time window |
-| What is uv? | An answer from the project's README, with the source linked |
-| Which companies use uv in production? | A refusal that says why: the data does not cover company adoption |
+| Design, data flow, API | [docs/design.md](docs/design.md) |
+| Deployment and operations | [docs/deployment.md](docs/deployment.md), [k8s/](k8s/README.md), [infra/](infra/README.md) |
+| Tests and coverage | [docs/testing.md](docs/testing.md) |
+| Retrieval and evaluation | [src/rag/](src/rag/README.md), [benchmark/](benchmark/README.md) |
+| Training and the model gate | [src/training/](src/training/README.md), [promotion_gate.md](benchmark/evaluation/promotion_gate.md) |
+| History of the milestones | [docs/project-history.md](docs/project-history.md) |
 
-The API behind the page:
+### AC215 evidence
 
-```bash
-curl -X POST http://35.237.93.38/api/ask -H 'Content-Type: application/json' \
-     -d '{"question": "Which AI agents projects gained the most stars in the past 30 days?"}'
-```
+[Milestone 5 requirements, item by item](docs/ms5_evidence/requirements.md) · [evidence files](docs/ms5_evidence/README.md) · [unit and integration tests](docs/testing.md) · [what is not tested](docs/testing.md#what-the-tests-do-not-run) · [Kubernetes and scaling](docs/deployment.md#9-scaling) · [CI/CD](docs/deployment.md#8-ci-and-continuous-deployment) · [ML workflow and model gate](benchmark/evaluation/promotion_gate.md) · [team contributions](docs/project-history.md#team-and-contributions)
 
-The response carries `behavior` (answer, partial, clarify, refuse or error), `answer`, `sql`, `table`,
-`definition`, `data_window` and `sources`. Reply to a clarifying question with the same `session_id` to continue
-the conversation. `GET /api/health` reports the model in use and whether model calls have been stopped.
+### Known limitations
 
-## The ML workflow and the model gate
+- The data is a snapshot: repository metrics through 2026-12-13, documents through 2026-10-28; nothing refreshes it automatically.
+- Answers take time: the median was 22.1 s over 37 questions on the deployed app on 2026-12-14 ([measured](src/agent/README.md#measured-in-production-2026-12-14)).
+- The agent can be too willing to answer: some questions it should decline get a partial answer ([evaluation](benchmark/evaluation/over_refusal_worklog.md)).
+- The question trends and their projection use simulated questions.
+- Retraining and model promotion are not automated end to end: a check and a gate decide, and a person applies the result.
+- The live demo is plain HTTP on a temporary address; conversations and request limits reset when the agent restarts.
 
-The training workflow fine-tunes the step that writes answers, and runs as a Vertex AI pipeline in three steps:
-build the tuning data from the benchmark with the same prompt the live agent sends, tune Gemini 3.5 Flash with
-LoRA, and evaluate the tuned, base and deployed models on the same 85 held-out questions. Every run is tracked
-in Weights & Biases (project `fomosavior`).
+More, with owners: [k8s/README.md](k8s/README.md#known-limitations), [docs/deployment.md](docs/deployment.md#14-open-safety-items).
 
-A new model replaces the deployed one only if it passes five criteria fixed before the results were seen: better
-rubric coverage with a 95% interval above zero, no drop in behavior accuracy beyond five points, no more red flags,
-fewer than 5% invalid items, and all of that in two runs. The tuned model scored 0.028 lower than the deployed
-one (95% interval −0.060 to +0.003), so the gate kept the deployed model. `python -m training.retrain check`
-detects new data or a changed prompt and says when a retraining run is due.
-Details: [`promotion_gate.md`](benchmark/evaluation/promotion_gate.md), [`src/training/`](src/training/).
+### Team
 
-## Testing
-
-| Suite | Tests | Line coverage |
-|---|---:|---:|
-| `src/agent` (API and backend) | 373 | 96.2% |
-| `src/rag` (retrieval service) | 85 | 96.7% |
-| `src/corpus` (data pipeline) | 57 | 95.2% |
-| `src/training` (tuning, evaluation, gate) | 186 | 95.1% |
-| `infra` (Pulumi, manifests, deploy script, workflows) | 201 | 100% of the Pulumi program |
-| `src/frontend` (Vitest) | 82 | not measured |
-
-Plus 45 browser tests (Playwright) and end-to-end checks on Docker Compose and a kind cluster. None of them needs
-credentials or a real model. How to run each suite, and what is not tested: [`docs/testing.md`](docs/testing.md).
-
-## Known issues and limitations
-
-- **Plain HTTP and no domain.** The address belongs to the load balancer and would change if the frontend Service
-  were created again.
-- **The documents are older than the metrics.** Repository metrics run through 2026-12-13; READMEs and release
-  notes come from the reviewed snapshot of 2026-10-28.
-- **Answers take 15 to 35 seconds**, almost all of it in two Gemini calls; area rankings on the fast path take
-  about 9 seconds.
-- **The agent can be too willing to answer.** Some questions it should refuse get a partial answer instead.
-- **Retraining and promotion are not automatic.** The check and the gate tell a person what to do; no workflow
-  starts training or changes the model.
-- **Continuous deployment is frozen** after the showcase, and while it is on, no reviewer stands between a push to
-  `main` and the public app.
-- **State lives in one pod.** Conversations and request limits reset when `agent-api` restarts; the stop after a
-  refused model call does too.
-- **The trends page uses simulated questions**, and says so.
-
-The full list, with owners: [`k8s/README.md`](k8s/README.md#known-limitations) and
-[`docs/deployment.md`](docs/deployment.md#14-open-safety-items).
-
-## Repository layout
-
-```
-src/corpus/     daily collection, cleaning and versioning of GitHub and Hacker News data
-src/rag/        chunking, embedding and the retrieval service
-src/agent/      the agent and its FastAPI service
-src/training/   fine-tuning, evaluation, the promotion gate and the Vertex AI pipeline
-src/frontend/   the React page
-k8s/            Kubernetes manifests (local and GKE)
-infra/          the GKE cluster and its identities in Pulumi
-scripts/        one-command start, deployment and helpers
-benchmark/      questions, gold queries and evaluation reports
-docs/           design, deployment, testing, evidence and the project history
-```
-
-Each service has its own README. Earlier milestones are on the branches `milestone2`, `milestone3` and
-`milestone4`.
+Zun Cao, Monica Liu, Zihan Su, Yixuan Xin and Kaijie Zhang. Harvard APCOMP 215 — Advanced Practical Data Science, Fall 2026. Who built what: [project history](docs/project-history.md#team-and-contributions).

@@ -63,6 +63,22 @@ and 3 (how a change gets there).
 - **Careful:** always say that the questions are simulated and that the forecast is not a prediction of real
   demand. Keywords get a band and areas do not (their backtest coverage was too low). The long-run mean had a
   lower backtest error; exponential smoothing was chosen because a projection must follow a change.
+- The README shows [`ui/live_trends_projection_readme_dark.png`](ui/live_trends_projection_readme_dark.png), the
+  same picture without the empty space at the bottom.
+
+## A real answer with its evidence (replay of a saved production response, 2026-12-15)
+
+[`ui/replay_answer_desktop_dark.png`](ui/replay_answer_desktop_dark.png) (also
+[light](ui/replay_answer_desktop_light.png), and [the whole answer](ui/replay_answer_full_dark.png)); how they were
+made: [the evidence index](README.md#the-answer-in-the-readme).
+
+- **Caption:** A real answer from the deployed app (December 14, 2026) with its evidence beside it: the metric's
+  definition, the dates of the metrics data and the SQL that produced the numbers. Replay of the saved production
+  response in the live page; no question was asked again.
+- **Video title:** Every answer shows its work
+- **Careful:** keep the word "replay". The SQL is the agent's fixed query for this kind of question; Gemini wrote
+  the sentences from the rows, in one call. The metrics run through 2026-12-13. The SQL box cuts long lines at this
+  window width; the full SQL is in the evidence index.
 
 ## The page, local preview (fake LLM, 2026-12-14)
 
