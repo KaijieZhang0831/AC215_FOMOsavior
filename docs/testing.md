@@ -20,6 +20,13 @@ the branch that adds the projection of question counts to the trends page (`trai
 training row also covers the demand report, the area summaries and the retraining record, which were added to
 the package after 2026-12-12.
 
+**The final `main`.** CI run 145 (GitHub's Linux runners, Python 3.14) tested commit `a6be493` on 2026-12-15 and
+passed all eleven jobs: `src/agent` 471 tests passed and 8 skipped, 96.50% of its statements; `src/training` 186,
+95.07%; `src/rag` 85, 96.69%; `src/corpus` 95.23%; `infra` 201, 100%; 82 Vitest tests; and the 45 browser
+tests, in job `e2e` against the demo stack and in job `kubernetes` against a kind cluster. The `src/agent` and
+`src/corpus` rows below, and their tables of unrun lines, are older: the agent's fixed queries (pull request 38)
+and a change to the corpus code on 2026-12-14 came after them.
+
 ## How it was measured
 
 ```bash
@@ -50,7 +57,7 @@ Beyond the suites, against running software:
 
 | Check | Runs against | Result |
 |---|---|---|
-| Browser tests, [`src/frontend/e2e`](../src/frontend/e2e/) (Playwright, 6 tests) | the app on the local Kubernetes cluster | 6 passed ([output](ms5_evidence/local_playwright.txt)) |
+| Browser tests, [`src/frontend/e2e`](../src/frontend/e2e/) (Playwright; 6 tests on 2026-12-12, 45 now) | the app on the local Kubernetes cluster | 6 passed on 2026-12-12 ([output](ms5_evidence/local_playwright.txt)); all 45 in CI run 145, against the demo stack and on a kind cluster |
 | `scripts/k8s_local.sh test` | the local Kubernetes cluster | 28 of 28 ([output](ms5_evidence/local_test.txt)) |
 | `scripts/k8s_local.sh scale-demo` | the same | 300 of 300 requests answered during 1 -> 3 -> 1 ([output](ms5_evidence/local_scale_demo.txt)) |
 | `scripts/k8s_local.sh failures` | the same | 10 of 10; 271 of 271 requests answered while `agent-api` was replaced ([output](ms5_evidence/local_failures.txt)) |
@@ -194,8 +201,8 @@ Not part of any coverage number, and with no test that runs it:
 | `scripts/deploy_cloudrun.sh`, `scripts/deploy_rag.sh`, `scripts/run_pipeline.sh`, `scripts/setup_monitoring.sh`, `scripts/bucket_sync.sh` | deployment, pipeline and data scripts of Milestones 2 to 4 that act on the cloud project | not run by any test; two tests read `setup_monitoring.sh` and `deploy_cloudrun.sh` as text. They were run by hand in their milestones |
 | `scripts/corpus_*.sh`, `scripts/snapshot.sh` | data collection helpers | not run by tests (one test checks how `run_all.sh` calls `snapshot.sh`) |
 | `scripts/k8s_local.sh`, `scripts/e2e_local.sh` | checks that need Docker | each is a CI job of its own; no unit test |
-| `scripts/deploy_gke.sh` | the GKE deployment | 96 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Run against the project for real on 2026-12-12: `check`, `plan`, `deploy`, `verify` and `scale-demo` by hand, and `rollout` four times by the deploy workflow, three of them started by a push ([evidence](ms5_evidence/)). Only ever run with stand-in tools: `llm`, `restart`, `destroy`, and the undoing of a rollout that does not finish |
-| `.github/workflows/deploy.yml` | continuous deployment | linted; its rules are checked by 17 tests that read both workflows as data, and its two gates (is this the newest commit, did the tests pass) are run with bash against a throw-away repository and a stand-in for GitHub's CLI. On GitHub by 10:36 UTC on 2026-12-12: three runs started by a push that rolled their commits out, one started by hand that found nothing to change, and one for an older commit that had to roll out nothing. Never seen there: a run refused because the tests had not passed, and a failing rollout |
+| `scripts/deploy_gke.sh` | the GKE deployment | 96 tests against stand-ins (eight of them for the helpers of `scripts/k8s_checks.sh`). Run against the project for real on 2026-12-12: `check`, `plan`, `deploy`, `verify` and `scale-demo` by hand, and `rollout` four times by the deploy workflow, three of them started by a push ([evidence](ms5_evidence/)); by 2026-12-15 the deploy workflow had rolled out eleven commits there (eight after a push, three started by hand), and `llm` had run there twice (2026-12-14). Only ever run with stand-in tools: `restart`, `destroy`, and the undoing of a rollout that does not finish |
+| `.github/workflows/deploy.yml` | continuous deployment | linted; its rules are checked by 17 tests that read both workflows as data, and its two gates (is this the newest commit, did the tests pass) are run with bash against a throw-away repository and a stand-in for GitHub's CLI. On GitHub by 10:36 UTC on 2026-12-12: three runs started by a push that rolled their commits out, one started by hand that found nothing to change, and one for an older commit that had to roll out nothing; by 2026-12-15, eleven rollouts and, since the freeze of 2026-12-14, eight runs skipped by the switch. Never seen there: a run refused because the tests had not passed, and a failing rollout |
 | `src/corpus/dashboard/app.py` | the Streamlit data dashboard | none |
 | `src/rag/scripts/`, `benchmark/audit/`, `benchmark/build_qa_pairs.py`, `benchmark/evaluation/analyze_eval.py` | one-off analysis and benchmark-building scripts | none that run them |
 | `src/frontend` | the React page | 82 Vitest tests and 45 browser tests (Playwright; 9 in `e2e/app.spec.js`, 22 in `e2e/layout.spec.js`, 14 in `e2e/projection.spec.js`: user flows, phone and desktop widths, first screens, areas by keyboard and search, the trends page's views and colours, theme, logo, waiting state and, with reduced motion, nothing moving in it, one data release on both pages; since 2026-12-14 the trends page's projection: off by default, observed against projected, hover and time travel, keywords and areas, keyboard, both themes from 320 to 1440 px). On 2026-12-14 all 45 passed in one run against vite and the fake agent, and the 36 tests of the layout and projection files passed three times each (`--repeat-each=3`: 108 runs); line coverage is not measured |
@@ -205,14 +212,15 @@ Not part of any coverage number, and with no test that runs it:
 - **Real services.** Cloud Storage, Vertex AI, Secret Manager, GitHub and W&B are replaced by stand-ins in
   every test. That the real ones accept our requests is shown only by the runs of earlier milestones and, for
   the new deployment, by the deployment to GKE of 2026-12-12: Cloud Storage, Artifact Registry, Cloud Build
-  and GKE itself. Vertex AI was not part of it.
+  and GKE itself. Vertex AI was not part of it; it serves that app since 2026-12-13, which no test checks.
 - **The model's answers.** Every test uses the offline fake LLM or an injected function. Answer quality is the
   subject of the benchmark evaluations of Milestones 3 and 4 (`benchmark/evaluation/`), which were not run
   again.
 - **GKE, beyond one day.** Autopilot's scheduling, Workload Identity, the downloads from the bucket and
   the cloud load balancer were seen to work on 2026-12-12: once by hand, then in four runs of `rollout` by
-  the deploy workflow, whose last step runs the same 11 checks against the cluster after every push. A
-  rollout that fails, the way back from it, the model switch and the tear-down are untested there. So is
-  what the cluster does on its own between rollouts: that day its autoscaler deleted the one `agent-api` pod
-  three times, which no check here looks for, and whether the disruption budgets added afterwards hold on
-  GKE had not been observed when this was written ([`deployment.md`](deployment.md#10-what-was-tested-where)).
+  the deploy workflow, whose last step runs the same checks against the cluster after every rollout (eleven
+  rollouts by 2026-12-15). A rollout that fails, the way back from it and the tear-down are untested there;
+  the model switch ran there by hand on 2026-12-14. No check here looks at what the cluster does on its own
+  between rollouts: on 2026-12-12 its autoscaler deleted the one `agent-api` pod three times. The disruption
+  budgets added afterwards held for the eight hours and two rollouts they were watched
+  ([`deployment.md`](deployment.md#10-what-was-tested-where)); one day is all that says.

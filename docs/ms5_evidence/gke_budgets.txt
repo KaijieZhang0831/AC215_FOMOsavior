@@ -1,0 +1,403 @@
+# The disruption budgets of agent-api and rag-api on the GKE cluster fomo (project ac215-508704, us-east1).
+# Real output of 2026-12-12, times in UTC. The cluster answered with the offline fake LLM: no model was called.
+#
+# The rollout that created the budgets (commit 865636a: tests run 118, deploy run 9), what the cluster's
+# autoscaler did in the hours after it, and the next rollout, which a teammate's merge started (commit
+# 5c6f6ab, deploy run 10). For comparison: after deploy run 8, without budgets, the autoscaler deleted the
+# agent-api pod three times within 24 minutes (cd_third_run.txt).
+# The laptop that watched from outside was asleep from 12:43 to 19:23. What is said here about that time
+# comes from Cloud Logging and from the cluster's state afterwards, not from a probe.
+# Pod addresses are written as <pod address>.
+
+## the cluster before the rollout
+
+=== 2026-12-12 11:47:31 UTC
+-- deployments (ready/wanted, image)
+agent-api  1/1  agent:40ea66a
+frontend  2/2  frontend-k8s:40ea66a
+rag-api  1/1  rag:40ea66a
+-- pods (ready, restarts, node, started, digest)
+agent-api-8c97bbdb-zwl5q  Running  ready=true  restarts=0  005ce52d-j97l  2026-12-12T10:58:54Z  agent@sha256:d86cfcd679bf
+frontend-69cc8c97fb-sx5tp  Running  ready=true  restarts=0  005ce52d-j97l  2026-12-12T10:58:54Z  frontend-k8s@sha256:9db6cb2394fa
+frontend-69cc8c97fb-vvkd7  Running  ready=true  restarts=0  0739872c-bbpc  2026-12-12T10:33:57Z  frontend-k8s@sha256:9db6cb2394fa
+rag-api-78bb967b6c-lbmg7  Running  ready=true  restarts=0  0739872c-bbpc  2026-12-12T10:33:57Z  rag@sha256:70ead1604e85
+-- nodes (created, unschedulable)
+005ce52d-j97l  2026-12-12T10:58:00Z  unschedulable=
+0739872c-bbpc  2026-12-12T09:54:53Z  unschedulable=
+-- disruption budgets (expected pods, healthy now, healthy wanted, disruptions allowed)
+-- model setting and health
+ConfigMap agent-llm: {"FOMO_LLM":"fake"}
+/healthz -> 200   /api/health -> {"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true}
+-- quotas of us-east1 (limit, in use)
+CPUS: 6 of 200
+IN_USE_ADDRESSES: 2 of 8
+SSD_TOTAL_GB: 280 of 500
+INSTANCES: 4 of 24
+
+## workflow tests, run 118: the jobs
+
+run 48970542993 #118 attempt 1 | workflow: tests | event: push | branch: main | commit: 865636a5d8955226a16a18f5b808e79ae602a63b | status: completed | conclusion: success | created: 2026-12-12T11:47:59Z | started: 2026-12-12T11:47:59Z | updated: 2026-12-12T11:53:18Z
+    infra              success  55 s
+    compose            success  105 s
+    e2e                success  86 s
+    test (agent)       success  111 s
+    test (rag)         success  20 s
+    test (corpus)      success  23 s
+    lint               success  10 s
+    test (training)    success  151 s
+    kubernetes         success  315 s
+    e2e-retrieval      success  94 s
+    frontend           success  28 s
+
+## workflow deploy, run 9: every step
+
+run 48971024423 #9 attempt 1 | workflow: deploy | event: workflow_run | branch: main | commit: 865636a5d8955226a16a18f5b808e79ae602a63b | status: completed | conclusion: success | created: 2026-12-12T11:53:20Z | started: 2026-12-12T11:53:20Z | updated: 2026-12-12T11:57:41Z
+job 150621639567 | rollout | completed | success | started 2026-12-12T11:53:22Z | completed 2026-12-12T11:57:41Z | 259 s | runner: ['ubuntu-latest']
+    step  1: success      0 s  Set up job
+    step  2: success      2 s  Run actions/checkout@v4
+    step  3: skipped      0 s  Did the tests pass for this commit? (asked when the run was started by hand)
+    step  4: success      2 s  Is this still the newest commit of main?
+    step  5: success      0 s  Sign in to Google Cloud (Workload Identity Federation, no key)
+    step  6: success     48 s  Run google-github-actions/setup-gcloud@v2
+    step  7: success      1 s  Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+    step  8: success    197 s  Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+    step  9: success      2 s  What is running
+    step 17: success      0 s  Post Sign in to Google Cloud (Workload Identity Federation, no key)
+    step 18: success      0 s  Post Run actions/checkout@v4
+    step 19: success      0 s  Complete job
+
+## the job's log of that step: what was pushed, applied and checked (docker's build output left out)
+
+2026-12-12 11:54:25 building us-east1-docker.pkg.dev/ac215-508704/fomo/agent:865636a (docker)
+865636a: digest: sha256:692828a4d448499d24de9e5e7123808d9701eb829231222ce66c1272beadd095 size: 856
+2026-12-12 11:54:44 building us-east1-docker.pkg.dev/ac215-508704/fomo/rag:865636a (docker)
+865636a: digest: sha256:d51b3fa8222c7ae2ca93902a33d80911343dcdee17757adef12e5a18ddf1024d size: 856
+2026-12-12 11:55:21 building us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:865636a (docker)
+865636a: digest: sha256:7863d92baa6df289b6e8bd4a1417a0c138120b7b9684b8a2ef6a4b1df3fd99f0 size: 856
+namespace/fomo configured
+2026-12-12 11:55:50 which model answers: FOMO_LLM=fake (the cluster's setting, left as it is)
+2026-12-12 11:55:50 applying k8s/overlays/gke with images 865636a
+namespace/fomo configured
+serviceaccount/agent-api unchanged
+serviceaccount/frontend unchanged
+serviceaccount/rag-api unchanged
+configmap/agent-api-8hgh787594 unchanged
+configmap/frontend-nginx-ccd62c5ftb unchanged
+configmap/rag-api-mdd7t6hcgc unchanged
+service/agent-api unchanged
+service/frontend unchanged
+service/rag-api unchanged
+deployment.apps/agent-api configured
+deployment.apps/frontend configured
+deployment.apps/rag-api configured
+poddisruptionbudget.policy/agent-api created
+poddisruptionbudget.policy/rag-api created
+networkpolicy.networking.k8s.io/agent-api-from-frontend unchanged
+networkpolicy.networking.k8s.io/rag-api-from-agent unchanged
+deployment "frontend" successfully rolled out
+deployment "rag-api" successfully rolled out
+deployment "agent-api" successfully rolled out
+2026-12-12 11:57:29 waiting for the load balancer's address
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=fake)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  agent-api reaches rag-api through its Service
+PASS  one question goes through the whole app and is answered by the fake LLM (no model call)
+PASS  its retrieval went through rag-api: chunks in the trace, no retrieval error
+deployment: all checks passed
+
+## the cluster one minute after the job
+
+=== 2026-12-12 11:58:31 UTC
+-- deployments (ready/wanted, image)
+agent-api  1/1  agent:865636a
+frontend  2/2  frontend-k8s:865636a
+rag-api  1/1  rag:865636a
+-- pods (ready, restarts, node, started, digest)
+agent-api-596b77d664-k5qnj  Running  ready=true  restarts=0  dc128885-6rmx  2026-12-12T11:56:38Z  agent@sha256:692828a4d448
+frontend-85b6fc8df4-nvr5k  Running  ready=true  restarts=0  0739872c-bbpc  2026-12-12T11:56:02Z  frontend-k8s@sha256:7863d92baa6d
+frontend-85b6fc8df4-z2q98  Running  ready=true  restarts=0  0739872c-bbpc  2026-12-12T11:55:57Z  frontend-k8s@sha256:7863d92baa6d
+rag-api-7bf6fdbf5c-j8mdq  Running  ready=true  restarts=0  005ce52d-j97l  2026-12-12T11:56:04Z  rag@sha256:d51b3fa8222c
+-- nodes (created, unschedulable)
+005ce52d-j97l  2026-12-12T10:58:00Z  unschedulable=
+0739872c-bbpc  2026-12-12T09:54:53Z  unschedulable=
+0739872c-zx9b  2026-12-12T11:56:39Z  unschedulable=
+dc128885-6rmx  2026-12-12T11:56:21Z  unschedulable=
+-- disruption budgets (expected pods, healthy now, healthy wanted, disruptions allowed)
+agent-api  minAvailable=1  selector={"app":"agent-api"}  expectedPods=1  currentHealthy=1  desiredHealthy=1  disruptionsAllowed=0
+rag-api  minAvailable=1  selector={"app":"rag-api"}  expectedPods=1  currentHealthy=1  desiredHealthy=1  disruptionsAllowed=0
+-- model setting and health
+ConfigMap agent-llm: {"FOMO_LLM":"fake"}
+/healthz -> 200   /api/health -> {"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true}
+-- quotas of us-east1 (limit, in use)
+CPUS: 16 of 200
+IN_USE_ADDRESSES: 4 of 8
+SSD_TOTAL_GB: 480 of 500
+INSTANCES: 6 of 24
+
+## does the cluster run what run 9 pushed?
+
+The three digests docker printed in the job are in the log above.
+
+# read 2026-12-12 11:58:35 UTC, tag 865636a
+$ kubectl get pods -n fomo   (image and the digest the container runs)
+agent-api-596b77d664-k5qnj  agent:865636a  agent@sha256:692828a4d448499d24de9e5e7123808d9701eb829231222ce66c1272beadd095
+frontend-85b6fc8df4-nvr5k  frontend-k8s:865636a  frontend-k8s@sha256:7863d92baa6df289b6e8bd4a1417a0c138120b7b9684b8a2ef6a4b1df3fd99f0
+frontend-85b6fc8df4-z2q98  frontend-k8s:865636a  frontend-k8s@sha256:7863d92baa6df289b6e8bd4a1417a0c138120b7b9684b8a2ef6a4b1df3fd99f0
+rag-api-7bf6fdbf5c-j8mdq  rag:865636a  rag@sha256:d51b3fa8222c7ae2ca93902a33d80911343dcdee17757adef12e5a18ddf1024d
+
+$ gcloud artifacts docker images describe <repository>/<image>:865636a   (the digest the tag points to)
+agent:865636a  sha256:692828a4d448499d24de9e5e7123808d9701eb829231222ce66c1272beadd095
+rag:865636a  sha256:d51b3fa8222c7ae2ca93902a33d80911343dcdee17757adef12e5a18ddf1024d
+frontend-k8s:865636a  sha256:7863d92baa6df289b6e8bd4a1417a0c138120b7b9684b8a2ef6a4b1df3fd99f0
+
+images whose pods all run the repository's digest for 865636a: 3 of 3 (mismatches: 0)
+
+## the cluster autoscaler's own log, 11:50 to 20:04
+
+Cloud Logging, log cluster-autoscaler-visibility of the cluster: 184 entries, of them
+0 scale-up decisions, 3 scale-down decisions, 7 reports of nodes it would not remove. One line per decision or report:
+
+2026-12-12T11:55:57Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-0739872c-bbpc: no.scale.down.node.pod.not.enough.pdb rag-api-78bb967b6c-lbmg7 (nodes in all: 1)
+2026-12-12T11:57:38Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-005ce52d-j97l: no.scale.down.node.pod.not.enough.pdb rag-api-7bf6fdbf5c-j8mdq (nodes in all: 1)
+2026-12-12T11:58:00Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-dc128885-6rmx: no.scale.down.node.pod.not.enough.pdb agent-api-596b77d664-k5qnj (nodes in all: 1)
+2026-12-12T11:59:23Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-0739872c-zx9b (its use is not given) | pods to move: kube-system/konnectivity-agent-5db79c4886-564km (1 in all)
+2026-12-12T12:02:49Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-005ce52d-j97l: no.scale.down.node.pod.not.enough.pdb rag-api-7bf6fdbf5c-j8mdq (nodes in all: 1)
+2026-12-12T12:03:11Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-dc128885-6rmx: no.scale.down.node.pod.not.enough.pdb agent-api-596b77d664-k5qnj (nodes in all: 1)
+2026-12-12T18:43:39Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-dc128885-6rmx: no.scale.down.node.pod.not.backed.by.controller lookahead-virtual-pod-default-1 (nodes in all: 1)
+2026-12-12T18:43:51Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-dc128885-6rmx (cpu 19%, mem 7%) | pods to move: fomo/frontend-6d877977b-2tkwq, kube-system/konnectivity-agent-5db79c4886-j5mk8 (2 in all)
+2026-12-12T18:43:51Z NO SCALE DOWN  | gk3-fomo-nap-xtuhvp76-005ce52d-j97l: no.scale.down.node.pod.not.enough.pdb rag-api-5c486cc875-hzhnf (nodes in all: 1)
+2026-12-12T18:46:14Z SCALE DOWN  node gk3-fomo-nap-xtuhvp76-005ce52d-xj6v (its use is not given) | pods to move: kube-system/konnectivity-agent-5db79c4886-fp792 (1 in all)
+
+The reasons it gave for not removing a node (first seen, last seen, times):
+
+  2026-12-12T11:55:57Z .. 2026-12-12T11:55:57Z  x1    no.scale.down.node.pod.not.enough.pdb rag-api-78bb967b6c-lbmg7
+  2026-12-12T11:57:38Z .. 2026-12-12T12:02:49Z  x2    no.scale.down.node.pod.not.enough.pdb rag-api-7bf6fdbf5c-j8mdq
+  2026-12-12T11:58:00Z .. 2026-12-12T12:03:11Z  x2    no.scale.down.node.pod.not.enough.pdb agent-api-596b77d664-k5qnj
+  2026-12-12T18:43:39Z .. 2026-12-12T18:43:39Z  x1    no.scale.down.node.pod.not.backed.by.controller lookahead-virtual-pod-default-1
+  2026-12-12T18:43:51Z .. 2026-12-12T18:43:51Z  x1    no.scale.down.node.pod.not.enough.pdb rag-api-5c486cc875-hzhnf
+
+`no.scale.down.node.pod.not.enough.pdb` names the pod whose budget does not allow the eviction. The node with
+agent-api and the node with rag-api were kept for that reason. The nodes it did remove in these hours held no
+pod of the two: an empty one after each rollout, and at 18:43:51 the node the old agent-api pod had just left,
+with one frontend pod on it (the frontend has no budget).
+
+Node count and the count it was heading for, at every change (171 status entries, the last at 2026-12-12T20:04:23Z;
+most nodes at one time: 4, highest count it headed for: 4):
+
+    2026-12-12T11:50:03Z   nodes 2   target 2
+    2026-12-12T11:55:54Z   nodes 2   target 3
+    2026-12-12T11:56:10Z   nodes 2   target 4
+    2026-12-12T11:56:43Z   nodes 3   target 4
+    2026-12-12T11:57:05Z   nodes 4   target 4
+    2026-12-12T12:00:08Z   nodes 4   target 3
+    2026-12-12T12:00:58Z   nodes 3   target 3
+    2026-12-12T18:42:44Z   nodes 3   target 4
+    2026-12-12T18:43:56Z   nodes 4   target 4
+    2026-12-12T18:45:08Z   nodes 4   target 3
+    2026-12-12T18:46:54Z   nodes 3   target 3
+    2026-12-12T18:46:59Z   nodes 3   target 2
+    2026-12-12T18:47:49Z   nodes 2   target 2
+
+## pods of the app that the autoscaler deleted, or that were evicted, since 11:55:50
+
+Cloud Logging, events of namespace fomo with the reason ScaleDown, Evicted, Preempted, TaintManagerEviction or
+EvictionBlocked:
+
+2 event(s)
+2026-12-12T11:56:41Z Normal  TaintManagerEviction Pod/agent-api-596b77d664-k5qnj         Cancelling deletion of Pod fomo/agent-api-596b77d664-k5qnj
+2026-12-12T18:43:51Z Normal  ScaleDown            Pod/frontend-6d877977b-2tkwq           deleting pod for node scale down
+
+(The first line is a cancelled deletion during the rolling update, not a deletion.)
+
+## events that end or disturb a pod of the app, between the two rolling updates (11:57:30 to 18:42:30)
+
+Cloud Logging, reasons Killing, Unhealthy, BackOff, Failed, NodeNotReady, OOMKilling, Preempting:
+
+0 event(s)
+
+The same since the second rolling update ended (18:43:40):
+
+3 event(s)
+2026-12-12T18:43:45Z Warning Unhealthy            Pod/rag-api-7bf6fdbf5c-j8mdq           Readiness probe failed: Get "http://<pod address>:8001/health": dial tcp <pod address>:8001: connect: connection refused
+2026-12-12T18:43:51Z Normal  Killing              Pod/frontend-6d877977b-2tkwq           Stopping container frontend
+2026-12-12T18:43:53Z Warning Unhealthy            Pod/frontend-6d877977b-5kl7t           Readiness probe failed: Get "http://<pod address>:80/healthz": dial tcp <pod address>:80: connect: connection refused
+
+(The rag-api line is the pod of the version before, on its way out. Then one frontend pod is stopped for the
+node scale-down above, and its replacement fails one readiness probe while it starts.)
+
+## pods that had to wait for a node (FailedScheduling), since 11:55:50
+
+Only at the start of the two rolling updates, while Autopilot made room for the new pods; every one of them
+was scheduled afterwards:
+
+    2026-12-12T11:55:52Z to 2026-12-12T11:56:32Z: 20 events
+    2026-12-12T18:42:37Z to 2026-12-12T18:42:49Z: 15 events
+
+## the app from outside
+
+A laptop asked GET /healthz and GET /api/health every 2 seconds (neither asks a model anything).
+From before the rollout until the laptop went to sleep:
+
+whole probe: 1406 rounds, 11:47:46 to 12:43:08 | /healthz {'200': 1406} | /api/health {'200': 1406} | slowest /api/health 1.20 s at 12:15:42
+before the rolling update: 209 rounds, 11:47:46 to 11:55:48 | /healthz {'200': 209} | /api/health {'200': 209} | slowest /api/health 0.28 s at 11:52:43
+the rolling update: 43 rounds, 11:55:50 to 11:57:29 | /healthz {'200': 43} | /api/health {'200': 43} | slowest /api/health 0.27 s at 11:56:16
+after it: 1154 rounds, 11:57:31 to 12:43:08 | /healthz {'200': 1154} | /api/health {'200': 1154} | slowest /api/health 1.20 s at 12:15:42
+longest time between two rounds: 4 s (12:15:38 to 12:15:42); rounds more than 8 s apart: 0
+rounds that were not 200 and 200: 0
+
+Not measured: 12:43 to 19:23, the second rolling update among it. Then again, 40 to 65 minutes after that one:
+
+whole probe: 632 rounds, 19:24:05 to 19:49:04 | /healthz {'200': 632} | /api/health {'200': 632} | slowest /api/health 0.84 s at 19:24:44
+longest time between two rounds: 3 s (19:49:01 to 19:49:04); rounds more than 8 s apart: 0
+rounds that were not 200 and 200: 0
+
+## the next rollout, started by a teammate's merge: deploy run 10
+
+run 49011403426 #10 attempt 1 | workflow: deploy | event: workflow_run | branch: main | commit: 5c6f6abd7f5ac6a667e2ec7014a1a45d28881409 | status: completed | conclusion: success | created: 2026-12-12T18:40:30Z | started: 2026-12-12T18:40:30Z | updated: 2026-12-12T18:43:48Z
+job 150751330085 | rollout | completed | success | started 2026-12-12T18:40:33Z | completed 2026-12-12T18:43:48Z | 195 s | runner: ['ubuntu-latest']
+    step  1: success      2 s  Set up job
+    step  2: success      4 s  Run actions/checkout@v4
+    step  3: skipped      0 s  Did the tests pass for this commit? (asked when the run was started by hand)
+    step  4: success      0 s  Is this still the newest commit of main?
+    step  5: success      1 s  Sign in to Google Cloud (Workload Identity Federation, no key)
+    step  6: success     33 s  Run google-github-actions/setup-gcloud@v2
+    step  7: success      2 s  Select the project and the registry the deployment is for (infra/Pulumi.gke.yaml)
+    step  8: success    148 s  Build, push, roll out and verify (scripts/deploy_gke.sh rollout)
+    step  9: success      2 s  What is running
+    step 17: success      0 s  Post Sign in to Google Cloud (Workload Identity Federation, no key)
+    step 18: success      0 s  Post Run actions/checkout@v4
+    step 19: success      0 s  Complete job
+
+2026-12-12 18:41:23 building us-east1-docker.pkg.dev/ac215-508704/fomo/agent:5c6f6ab (docker)
+5c6f6ab: digest: sha256:acf7930864992118223635b3e640940b1e9153e601a4a60f8ef33242f5b818f8 size: 856
+2026-12-12 18:41:41 building us-east1-docker.pkg.dev/ac215-508704/fomo/rag:5c6f6ab (docker)
+5c6f6ab: digest: sha256:0e7a2cf0b1fc6726a6b181e9f1e90713db7bdd22dbe6358420880bdbf9165c3d size: 856
+2026-12-12 18:42:11 building us-east1-docker.pkg.dev/ac215-508704/fomo/frontend-k8s:5c6f6ab (docker)
+5c6f6ab: digest: sha256:190fd00367d8ad5a703b13e2cf0ca17e635a512ac25586c1b3ef017f1bbde2ea size: 856
+namespace/fomo configured
+2026-12-12 18:42:35 which model answers: FOMO_LLM=fake (the cluster's setting, left as it is)
+2026-12-12 18:42:35 applying k8s/overlays/gke with images 5c6f6ab
+namespace/fomo configured
+serviceaccount/agent-api unchanged
+serviceaccount/frontend unchanged
+serviceaccount/rag-api unchanged
+configmap/agent-api-8hgh787594 unchanged
+configmap/frontend-nginx-ccd62c5ftb unchanged
+configmap/rag-api-mdd7t6hcgc unchanged
+service/agent-api unchanged
+service/frontend unchanged
+service/rag-api unchanged
+deployment.apps/agent-api configured
+deployment.apps/frontend configured
+deployment.apps/rag-api configured
+poddisruptionbudget.policy/agent-api configured
+poddisruptionbudget.policy/rag-api configured
+networkpolicy.networking.k8s.io/agent-api-from-frontend unchanged
+networkpolicy.networking.k8s.io/rag-api-from-agent unchanged
+deployment "frontend" successfully rolled out
+deployment "rag-api" successfully rolled out
+deployment "agent-api" successfully rolled out
+2026-12-12 18:43:39 waiting for the load balancer's address
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=fake)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  agent-api reaches rag-api through its Service
+PASS  one question goes through the whole app and is answered by the fake LLM (no model call)
+PASS  its retrieval went through rag-api: chunks in the trace, no retrieval error
+deployment: all checks passed
+
+kubectl reports the two budgets as "configured" here. Their spec did not change: generation 1, created by
+run 9.
+
+# read 2026-12-12 20:06:54 UTC
+$ kubectl get poddisruptionbudgets -n fomo
+NAME        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+agent-api   1               N/A               0                     8h
+rag-api     1               N/A               0                     8h
+
+$ kubectl get poddisruptionbudgets -n fomo -o jsonpath   (when created, how often the spec changed, what the cluster computed)
+agent-api: created 2026-12-12T11:55:53Z | generation 1 | spec {"minAvailable":1,"selector":{"matchLabels":{"app":"agent-api"}}} | expectedPods=1 currentHealthy=1 desiredHealthy=1 disruptionsAllowed=0
+rag-api: created 2026-12-12T11:55:53Z | generation 1 | spec {"minAvailable":1,"selector":{"matchLabels":{"app":"rag-api"}}} | expectedPods=1 currentHealthy=1 desiredHealthy=1 disruptionsAllowed=0
+
+$ kubectl get pods -n fomo   (the pods each budget counts: label app)
+NAME                        READY  STATUS   RESTARTS  AGE  NODE                                 APP
+agent-api-695b6c6946-2gf62  1/1    Running  0         84m  gk3-fomo-nap-xtuhvp76-0739872c-bbpc  agent-api
+frontend-6d877977b-5kl7t    1/1    Running  0         83m  gk3-fomo-nap-xtuhvp76-005ce52d-j97l  frontend
+frontend-6d877977b-7vzkd    1/1    Running  0         84m  gk3-fomo-nap-xtuhvp76-0739872c-bbpc  frontend
+rag-api-5c486cc875-hzhnf    1/1    Running  0         84m  gk3-fomo-nap-xtuhvp76-005ce52d-j97l  rag-api
+
+## the cluster at the end
+
+=== 2026-12-12 20:04:15 UTC
+-- deployments (ready/wanted, image)
+agent-api  1/1  agent:5c6f6ab
+frontend  2/2  frontend-k8s:5c6f6ab
+rag-api  1/1  rag:5c6f6ab
+-- pods (ready, restarts, node, started, digest)
+agent-api-695b6c6946-2gf62  Running  ready=true  restarts=0  0739872c-bbpc  2026-12-12T18:42:44Z  agent@sha256:acf793086499
+frontend-6d877977b-5kl7t  Running  ready=true  restarts=0  005ce52d-j97l  2026-12-12T18:43:51Z  frontend-k8s@sha256:190fd00367d8
+frontend-6d877977b-7vzkd  Running  ready=true  restarts=0  0739872c-bbpc  2026-12-12T18:43:20Z  frontend-k8s@sha256:190fd00367d8
+rag-api-5c486cc875-hzhnf  Running  ready=true  restarts=0  005ce52d-j97l  2026-12-12T18:42:43Z  rag@sha256:0e7a2cf0b1fc
+-- nodes (created, unschedulable)
+005ce52d-j97l  2026-12-12T10:58:00Z  unschedulable=
+0739872c-bbpc  2026-12-12T09:54:53Z  unschedulable=
+-- disruption budgets (expected pods, healthy now, healthy wanted, disruptions allowed)
+agent-api  minAvailable=1  selector={"app":"agent-api"}  expectedPods=1  currentHealthy=1  desiredHealthy=1  disruptionsAllowed=0
+rag-api  minAvailable=1  selector={"app":"rag-api"}  expectedPods=1  currentHealthy=1  desiredHealthy=1  disruptionsAllowed=0
+-- model setting and health
+ConfigMap agent-llm: {"FOMO_LLM":"fake"}
+/healthz -> 200   /api/health -> {"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true,"model_stopped":null}
+-- quotas of us-east1 (limit, in use)
+CPUS: 6 of 200
+IN_USE_ADDRESSES: 2 of 8
+SSD_TOTAL_GB: 280 of 500
+INSTANCES: 4 of 24
+
+# read 2026-12-12 20:04:20 UTC, tag 5c6f6ab
+$ kubectl get pods -n fomo   (image and the digest the container runs)
+agent-api-695b6c6946-2gf62  agent:5c6f6ab  agent@sha256:acf7930864992118223635b3e640940b1e9153e601a4a60f8ef33242f5b818f8
+frontend-6d877977b-5kl7t  frontend-k8s:5c6f6ab  frontend-k8s@sha256:190fd00367d8ad5a703b13e2cf0ca17e635a512ac25586c1b3ef017f1bbde2ea
+frontend-6d877977b-7vzkd  frontend-k8s:5c6f6ab  frontend-k8s@sha256:190fd00367d8ad5a703b13e2cf0ca17e635a512ac25586c1b3ef017f1bbde2ea
+rag-api-5c486cc875-hzhnf  rag:5c6f6ab  rag@sha256:0e7a2cf0b1fc6726a6b181e9f1e90713db7bdd22dbe6358420880bdbf9165c3d
+
+$ gcloud artifacts docker images describe <repository>/<image>:5c6f6ab   (the digest the tag points to)
+agent:5c6f6ab  sha256:acf7930864992118223635b3e640940b1e9153e601a4a60f8ef33242f5b818f8
+rag:5c6f6ab  sha256:0e7a2cf0b1fc6726a6b181e9f1e90713db7bdd22dbe6358420880bdbf9165c3d
+frontend-k8s:5c6f6ab  sha256:190fd00367d8ad5a703b13e2cf0ca17e635a512ac25586c1b3ef017f1bbde2ea
+
+images whose pods all run the repository's digest for 5c6f6ab: 3 of 3 (mismatches: 0)
+
+## the model switch and the limits on the version that runs (the lines that matter)
+
+# Which model answers, and what the pods may do. Read 2026-12-12 19:26:00 UTC
+FOMO_LLM=fake
+FOMO_RETRIEVER=hybrid
+FOMO_RATE_PER_CLIENT=10
+FOMO_RATE_GLOBAL=30
+FOMO_DAILY_CAP=200
+FOMO_FORWARDED_HOPS=1
+{"status":"ok","llm":"fake","model":"fake","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true,"model_stopped":null}
+no: no service account of this deployment has a Vertex AI role
+    vertexAccess              false
+
+## what of this is measured, and what is not
+
+Measured on the cluster (its events, its autoscaler's log, its pods' start times): no pod of agent-api or
+rag-api was deleted by the autoscaler or evicted between 11:55:50 and 20:04, across two rolling updates;
+the autoscaler names the budgets as its reason for keeping their nodes.
+Measured from outside: every round of the probe was answered with 200 on both addresses during the rolling
+update of run 9 and for 45 minutes 39 seconds after it, and again from 19:24 to 19:49.
+Not measured: the app from outside between 12:43 and 19:23, which includes the rolling update of run 10.
+Not tried: a node that fails, and a node upgrade, for which GKE's documentation says a budget is waited for up
+to an hour.

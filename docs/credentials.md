@@ -20,7 +20,7 @@ Compose reads `.env` automatically and passes each service only the variables it
 |---|---|---|
 | `corpus` (all stages) | `GITHUB_TOKEN` (or a file at `secrets/github_token`), `CORPUS_DVC`, `CORPUS_IMAGE` | only for `dvc push` to GCS (on a VM: the VM's service account) |
 | `rag` | – | – (the embedding model runs locally) |
-| `agent`, `agent-api` | `GCP_PROJECT`, `GCP_LOCATION`, `LLM_MODEL`; `FOMO_LLM`, `GEMINI_API_KEY`, `FOMO_RETRIEVER`, `FOMO_RETRIEVER_URL` (see [`src/agent/README.md`](src/agent/README.md)) | your ADC file via `docker-compose.override.yml` (or a key at `secrets/llm-service-account.json`); none with `FOMO_LLM=gemini` or `fake` |
+| `agent`, `agent-api` | `GCP_PROJECT`, `GCP_LOCATION`, `LLM_MODEL`; `FOMO_LLM`, `GEMINI_API_KEY`, `FOMO_RETRIEVER`, `FOMO_RETRIEVER_URL` (see [`src/agent/README.md`](../src/agent/README.md)) | your ADC file via `docker-compose.override.yml` (or a key at `secrets/llm-service-account.json`); none with `FOMO_LLM=gemini` or `fake` |
 | `frontend` | `VITE_API_URL` (build time), `FRONTEND_PORT` | – |
 
 | Command | Needs |

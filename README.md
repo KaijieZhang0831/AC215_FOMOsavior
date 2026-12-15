@@ -11,7 +11,7 @@
 
 
 An agent that answers "what is hot in area X, and is project Y still alive?" with verifiable results over GitHub and
-Hacker News data it collects itself every day. Vague metrics ("popular", "active") get a stated definition or a
+Hacker News data it collects itself. Vague metrics ("popular", "active") get a stated definition or a
 clarifying question; every answer carries the SQL it ran, the time window and the documents it cited; when the data
 cannot answer, it says so.
 
@@ -35,14 +35,16 @@ Team: Zun Cao, Monica Liu, Zihan Su, Yixuan Xin, Kaijie Zhang · AC215 Fall 2026
   [`/docs`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/docs), status at
   [`/health`](https://fomo-agent-api-ob5msenqia-ue.a.run.app/health). It scales to zero when idle, so the first
   request after a while takes 10–30 s.
-- **Gemini access (status on 2026-11-30).** Google restricted Gemini access for the team's cloud project on
+- **Gemini access of the Cloud Run deployment (status on 2026-11-30).** Google restricted Gemini access for the team's cloud project on
   2026-11-21, shortly after the retrieval evaluation of that day
   ([note](benchmark/evaluation/retrieval_ms4.md#end-to-end-85-test-questions)): every model call returned `403`
   and the deployed app could not answer. Access was reported restored on 2026-11-24, but **a manual test of the
   live Cloud Run app on 2026-11-30 returned a policy-related `403 PERMISSION_DENIED`**, so the deployed app may
   not answer today. The cause remains unconfirmed: Google has not said what triggers the restrictions
   ([known limitations](#milestone-4-known-limitations)). The local demo and the automated tests use a fake LLM,
-  so they pass with or without Gemini access and say nothing about it.
+  so they pass with or without Gemini access and say nothing about it. The Milestone 5 deployment on GKE has
+  answered with `gemini-3.8-flash` on Vertex AI since 2026-12-13
+  ([status](#milestone-5-kubernetes-cicd-and-one-command-deployment)).
 - Training runs tracked in W&B (project `fomosavior`), pipeline runs, tuning results and scores:
   [Milestone 3 runs](#milestone-3-runs-evidence-and-results)
 - The deployed service answering a request (curl and the web app): [Deploy to Cloud Run](#deploy-to-cloud-run-milestone-3)
@@ -55,17 +57,29 @@ hand. Milestone 5 puts the same three images on Kubernetes, makes the deployment
 rehearsal, and extends the pipeline from "test" to "test, then deploy". This section covers the
 infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md).
 
-> **Status on 2026-12-12: the app runs on GKE, and a push to `main` deploys it.** One run of
+> **Final state (2026-12-15): the app runs on GKE with the code of `main` at `a6be493`, and continuous
+> deployment is frozen.** That commit, the merge of pull request 39 (the trends page's projection), was rolled
+> out by `deploy` run 24, started by hand on 2026-12-15 at 02:45 UTC after the 11 jobs of `tests` run 145 had
+> passed ([record](docs/ms5_evidence/gke_final_rollout.txt)). Before it the cluster ran `ce23e75` (the agent's
+> fixed queries, run 21) and `6b7514c` (the final integration, run 19, with the switch to data release
+> `v3-20261213-d8896748`), both rolled out by hand on 2026-12-14. From 2026-12-12 09:38 UTC to 2026-12-14
+> 01:52 UTC every push to `main` whose tests passed was rolled out by itself (eight pushes); since then the
+> repository variable `GKE_DEPLOY_ENABLED` is `false`, so a push is tested and its deploy run is skipped. For
+> each rollout by hand the variable was `true` for about ten seconds, until the job had started
+> ([how](docs/deployment.md#8-ci-and-continuous-deployment)).
+>
+> **How it got there (2026-12-12).** One run of
 > `scripts/deploy_gke.sh deploy` created an Autopilot cluster in the team's project and deployed the app in 12
 > minutes; it is verified there (the real data and the whole vector index, scaling 2 -> 4 -> 2 with every
-> request answered). Since 09:38 UTC continuous deployment is on: by 10:36 UTC three pushes had been rolled
+> request answered). From 09:38 UTC continuous deployment was on: by 10:36 UTC three pushes had been rolled
 > out with no person in between, about ten minutes from push to verified app. During the first two rolling
 > updates every request from outside was answered (measured); the third was not watched. In the half hour
 > after it the cluster's autoscaler deleted and restarted the one `agent-api` pod three times (known from the
 > cluster's events; no probe was running then, so no failed request was measured), and `agent-api` and
-> `rag-api` have disruption budgets since ([what was seen](docs/deployment.md#10-what-was-tested-where)).
-> **It answers with the real Gemini base model** (`gemini-3.8-flash` on Vertex AI, the untuned model the
-> promotion gate kept), since the cluster was switched for the showcase. Until then it answered with the offline
+> `rag-api` have disruption budgets since, which the autoscaler was seen to respect on GKE that day
+> ([what was seen](docs/deployment.md#10-what-was-tested-where)).
+> **It answers with the real Gemini model** (`gemini-3.8-flash` on Vertex AI, never fine-tuned: the tuned
+> candidate of Milestone 3 did not beat it, so it was kept), since the cluster was switched for the showcase. Until then it answered with the offline
 > fake LLM, and the GKE evidence files of 2026-12-12 are from that time. Its address is
 > http://35.237.93.38 (plain HTTP, no domain), and the QR code for the showcase
 > ([`fomosavior_qr.png`](slides_n_screenshots/fomosavior_qr.png)) leads to it. The address is the frontend
@@ -80,13 +94,13 @@ infrastructure part; the full guide is [`docs/deployment.md`](docs/deployment.md
 | The cluster and its identities as code (Pulumi): GKE Autopilot, Workload Identity, no keys | [`infra/`](infra/) ([README](infra/README.md)) | tests against mocks; `pulumi preview` with the network closed, and once with the project's credentials against an empty state (22 to create, no error). Applied on 2026-12-12: 22 created in 4 min 52 s, nothing that existed was replaced ([what it added](docs/ms5_evidence/gke_resources.txt)) |
 | One command: `scripts/deploy_gke.sh check`, `plan`, `deploy`, and `destroy` | [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | 96 tests against stand-ins of gcloud, kubectl and pulumi; `check`, `plan`, `deploy`, `verify` and `scale-demo` run against the project on 2026-12-12 ([the deployment's output](docs/ms5_evidence/gke_deploy.txt)), and `rollout` by the deploy workflow. `destroy` has not been run for real |
 | The same deployment on your machine | [`scripts/k8s_local.sh`](scripts/k8s_local.sh) | run: [evidence](docs/ms5_evidence/) |
-| CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | on GitHub: runs 112 to 117 (2026-12-12) passed all eleven jobs, the two new ones included. Run 111, the first, had failed one check of `kubernetes` ([what it found](docs/testing.md#results)) |
-| Continuous deployment: a push to `main` whose tests pass is built and rolled out to the cluster, with no key stored anywhere | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | **on since 2026-12-12**: by 10:36 UTC `deploy` runs 5, 7 and 8 had rolled out commits `54d2376`, `bf2cd05` and `40ea66a` (sign-in with GitHub's OIDC token, three images, rolling update, 11 of 11 checks, 4 to 5 minutes each); after each the pods ran the digests the job had pushed; an old run rolled out nothing; a run by hand worked ([how](docs/deployment.md#8-ci-and-continuous-deployment), [first run](docs/ms5_evidence/cd_first_run.txt), [the cluster after](docs/ms5_evidence/cd_cluster.txt), [third run and the half hour after it](docs/ms5_evidence/cd_third_run.txt)) |
+| CI: 70% coverage gate, infrastructure tests, the app on a Kubernetes cluster in every pull request | [`.github/workflows/test.yml`](.github/workflows/test.yml) | on GitHub: runs 112 to 117 (2026-12-12) passed all eleven jobs, the two new ones included, and so did run 145 for the final `main` (`a6be493`). Run 111, the first, had failed one check of `kubernetes` ([what it found](docs/testing.md#results)) |
+| Continuous deployment: a push to `main` whose tests pass is built and rolled out to the cluster, with no key stored anywhere | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) | **on from 2026-12-12 09:38 to 2026-12-14 01:52 UTC, frozen since** (then by hand only: runs 19, 21 and 24; [the last](docs/ms5_evidence/gke_final_rollout.txt)): by 10:36 UTC on 2026-12-12 `deploy` runs 5, 7 and 8 had rolled out commits `54d2376`, `bf2cd05` and `40ea66a` (sign-in with GitHub's OIDC token, three images, rolling update, 11 of 11 checks, 4 to 5 minutes each); after each the pods ran the digests the job had pushed; an old run rolled out nothing; a run by hand worked ([how](docs/deployment.md#8-ci-and-continuous-deployment), [first run](docs/ms5_evidence/cd_first_run.txt), [the cluster after](docs/ms5_evidence/cd_cluster.txt), [third run and the half hour after it](docs/ms5_evidence/cd_third_run.txt)) |
 | Scaling: frontend replicas up and down with requests running | `scripts/k8s_local.sh scale-demo`, `scripts/deploy_gke.sh scale-demo` | local: 1 -> 3 -> 1, every request answered ([output](docs/ms5_evidence/local_scale_demo.txt)). GKE: 2 -> 4 -> 2, 753 of 753 requests answered ([output](docs/ms5_evidence/gke_scale_demo.txt)) |
 | Coverage and what is not tested | [`docs/testing.md`](docs/testing.md) | measured on this branch |
 
 **The model is off unless someone switches it on.** For the showcase the team switched it on: the cluster
-answers with the untuned base model `gemini-3.8-flash`, and no tuned model (`LLM_ANSWER_MODEL` is not set). A new cluster answers with the offline fake LLM. The
+answers with `gemini-3.8-flash`, which was never fine-tuned, and no tuned model (`LLM_ANSWER_MODEL` is not set). A new cluster answers with the offline fake LLM. The
 setting lives in the cluster, not in a file, so no merge and no redeployment can change it; switching the
 real model on takes a reviewed change to the agent's permissions and one explicit command that asks for
 confirmation, and `scripts/deploy_gke.sh llm fake` stops every model call again
@@ -118,6 +132,14 @@ with a search over all of them, and the question-trends page (a ranked view, the
 same look. It states which data it shows: repo metrics through 2026-12-13
 (data release `v3-20261213-d8896748`), and project documents from the reviewed snapshot of 2026-10-28, which was
 not refreshed with the metrics. The trends page is drawn from a simulated sample of questions and says so.
+
+**Faster and correct answers to area questions (agent, 2026-12-14).** Questions of the homepage's Rising chips
+and the Browse areas list ("Which <area or language> projects gained the most stars in the past 30 days?", "How
+many repositories are tracked in the <area> area?") now run the website's own SQL and make one model call
+instead of two, the planner sees each area's name and description, and a question's model calls end within 75 s.
+Measured once each on the live app with the real model: the AI agents ranking took 134.6 s and ended in an error
+before, 8.95 s after; the AI agents count took 37.0 s and was wrong (92) before, 4.24 s and right (57) after
+([details](src/agent/README.md#measured-in-production-2026-12-14)).
 
 **Projection of question counts (forecasting prototype, built after the showcase).** In response to the
 professor's feedback at the live showcase, the trends page gained an optional projection, added afterwards and not
@@ -158,15 +180,15 @@ team chose to add, after the Milestone 4 review asked why deploying took several
 
 | # | Requirement | Owner | Implementation | Evidence | Status | Remaining |
 |---|---|---|---|---|---|---|
-| 1 | Deploy the application to a Kubernetes cluster | Zun (first manifests: Monica) | [`k8s/`](k8s/), [`infra/`](infra/), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | GKE: [`gke_deploy.txt`](docs/ms5_evidence/gke_deploy.txt), [`gke_workloads.txt`](docs/ms5_evidence/gke_workloads.txt), [`gke_verify.txt`](docs/ms5_evidence/gke_verify.txt); local cluster: [`docs/ms5_evidence/`](docs/ms5_evidence/) | IMPLEMENTED; VERIFIED LOCALLY AND ON GKE (2026-12-12, with the fake LLM) | tear-down after the showcase (`destroy`) |
+| 1 | Deploy the application to a Kubernetes cluster | Zun (first manifests: Monica) | [`k8s/`](k8s/), [`infra/`](infra/), [`scripts/deploy_gke.sh`](scripts/deploy_gke.sh) | GKE: [`gke_deploy.txt`](docs/ms5_evidence/gke_deploy.txt), [`gke_workloads.txt`](docs/ms5_evidence/gke_workloads.txt), [`gke_verify.txt`](docs/ms5_evidence/gke_verify.txt); local cluster: [`docs/ms5_evidence/`](docs/ms5_evidence/) | IMPLEMENTED; VERIFIED LOCALLY AND ON GKE (2026-12-12, with the fake LLM; since 2026-12-13 with `gemini-3.8-flash`; final rollout of `a6be493` on 2026-12-15: [record](docs/ms5_evidence/gke_final_rollout.txt)) | tear-down after the showcase (`destroy`) |
 | 2 | Demonstrate scaling by hand; commands and screenshots or logs | Zun | `scale-demo` in both scripts; commands in [`docs/deployment.md`](docs/deployment.md#9-scaling) | [`gke_scale_demo.txt`](docs/ms5_evidence/gke_scale_demo.txt), [`local_scale_demo.txt`](docs/ms5_evidence/local_scale_demo.txt) | IMPLEMENTED; VERIFIED LOCALLY AND ON GKE (logs) | a screenshot of the console's Workloads page for the video |
-| 3 | Unit tests across every container | all; workflow: Zun | jobs `test` (corpus, rag, agent, training), `frontend`, `infra` | [`docs/testing.md`](docs/testing.md); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
-| 4 | Integration tests across the exposed API on every pull request | Zun, Ivy | jobs `e2e`, `e2e-retrieval` (docker compose) and `kubernetes` (kind) | [`local_test.txt`](docs/ms5_evidence/local_test.txt), [`local_playwright.txt`](docs/ms5_evidence/local_playwright.txt); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none (the first run on GitHub found a fault in the checks' timing: [`docs/testing.md`](docs/testing.md#results)) |
-| 5 | Deploy to the cluster when changes are merged into `main` | Zun | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), [`scripts/deploy_gke.sh rollout`](scripts/deploy_gke.sh) | [`cd_first_run.txt`](docs/ms5_evidence/cd_first_run.txt), [`cd_second_run.txt`](docs/ms5_evidence/cd_second_run.txt), [`cd_cluster.txt`](docs/ms5_evidence/cd_cluster.txt), [`cd_guards.txt`](docs/ms5_evidence/cd_guards.txt), [`cd_third_run.txt`](docs/ms5_evidence/cd_third_run.txt); GitHub runs 115 to 117 (`tests`), 5, 7 and 8 (`deploy`) | IMPLEMENTED; VERIFIED ON GITHUB AND GKE (2026-12-12: three pushes rolled out automatically by 10:36 UTC, with the fake LLM) | a screenshot of the Actions page for the video; a failed rollout and the way back have not been tried on GKE; no reviewer stands between a push and the public app ([limits](docs/deployment.md#limits-to-know)) |
-| 6 | At least 70% line coverage of the API and backend | all; gate: Zun | `--cov-fail-under=70` in job `test` | [`docs/testing.md`](docs/testing.md); GitHub run 112 | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
+| 3 | Unit tests across every container | all; workflow: Zun | jobs `test` (corpus, rag, agent, training), `frontend`, `infra` | [`docs/testing.md`](docs/testing.md); GitHub runs 112 and 145 (the final `main`) | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
+| 4 | Integration tests across the exposed API on every pull request | Zun, Ivy | jobs `e2e`, `e2e-retrieval` (docker compose) and `kubernetes` (kind) | [`local_test.txt`](docs/ms5_evidence/local_test.txt), [`local_playwright.txt`](docs/ms5_evidence/local_playwright.txt); GitHub runs 112 and 145 (the final `main`) | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none (the first run on GitHub found a fault in the checks' timing: [`docs/testing.md`](docs/testing.md#results)) |
+| 5 | Deploy to the cluster when changes are merged into `main` | Zun | [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), [`scripts/deploy_gke.sh rollout`](scripts/deploy_gke.sh) | [`cd_first_run.txt`](docs/ms5_evidence/cd_first_run.txt), [`cd_second_run.txt`](docs/ms5_evidence/cd_second_run.txt), [`cd_cluster.txt`](docs/ms5_evidence/cd_cluster.txt), [`cd_guards.txt`](docs/ms5_evidence/cd_guards.txt), [`cd_third_run.txt`](docs/ms5_evidence/cd_third_run.txt); GitHub runs 115 to 117 (`tests`), 5, 7 and 8 (`deploy`); 19, 21 and 24 (`deploy` by hand, [the last](docs/ms5_evidence/gke_final_rollout.txt)) | IMPLEMENTED; VERIFIED ON GITHUB AND GKE (2026-12-12: three pushes rolled out automatically by 10:36 UTC, with the fake LLM; eight by 2026-12-13). FROZEN since 2026-12-14 01:52 UTC (`GKE_DEPLOY_ENABLED=false`): a push is tested, not rolled out | a screenshot of the Actions page for the video; a failed rollout and the way back have not been tried on GKE; while the switch is on, no reviewer stands between a push and the public app ([limits](docs/deployment.md#limits-to-know)) |
+| 6 | At least 70% line coverage of the API and backend | all; gate: Zun | `--cov-fail-under=70` in job `test` | [`docs/testing.md`](docs/testing.md); GitHub runs 112 and 145 (the final `main`) | IMPLEMENTED; VERIFIED LOCALLY AND ON GITHUB | none |
 | 7 | Document what functions and modules lack testing | Zun, with each service's owner | [`docs/testing.md`](docs/testing.md) | the list itself | IMPLEMENTED AND VERIFIED LOCALLY | owners to confirm their parts (`src/rag` and the content filter: measured again and confirmed on 2026-12-12, the `src/agent` row once more on 2026-12-13, Monica) |
 | 8 | ML workflow: data preprocessing in the pipeline | Jacky | `build_data` step, [`src/training/training/pipeline.py`](src/training/training/pipeline.py) | [Milestone 3 runs](#milestone-3-runs-evidence-and-results) | TEAMMATE DEPENDENCY: built in Milestone 3, not run again | see 11 |
-| 9 | ML workflow: model training | Jacky | `tune` step (Vertex AI tuning job) | Milestone 3 runs of 2026-11-06 and 2026-11-12 | TEAMMATE DEPENDENCY: historical runs; no new fine-tuning by decision | REQUIRES INSTRUCTOR APPROVAL: is evidence of the earlier real runs plus an offline rehearsal enough? |
+| 9 | ML workflow: model training | Jacky | `tune` step (Vertex AI tuning job) | Milestone 3 runs of 2026-11-11 and 2026-11-12 | TEAMMATE DEPENDENCY: historical runs; no new fine-tuning by decision | REQUIRES INSTRUCTOR APPROVAL: is evidence of the earlier real runs plus an offline rehearsal enough? |
 | 10 | ML workflow: evaluation | Jacky | `evaluate` step; `agent evaluate` with the circuit breaker and the caps of December 11 | reports in [`benchmark/evaluation/`](benchmark/evaluation/) | TEAMMATE DEPENDENCY: historical runs; no new evaluation with a real model | as 9 |
 | 11 | Automated retraining and deployment, triggered by new data or code | Ivy | `python -m training.retrain check`: rebuilds the tuning files offline and compares their sha256 with the last run's ([`last_tuning.json`](benchmark/evaluation/last_tuning.json)); new data or a changed prompt makes retraining due and prints the plan ([how](benchmark/evaluation/promotion_gate.md#automated-retraining-and-the-deployment-decision-milestone-5)) | [`local_retrain.txt`](docs/ms5_evidence/local_retrain.txt): retraining is due since commit `0d1a0ff`; its tests | IMPLEMENTED AS OFFLINE CHANGE DETECTION; VERIFIED LOCALLY. NOT triggered by CI/CD: a person runs the check and decides; no workflow starts training or evaluation, by the team's rules | an authorised run of the plan, if the team decides to retrain |
 | 12 | Only models that meet the thresholds are deployed; metrics and thresholds documented | Ivy, Jacky | [`gate.py`](src/training/training/gate.py) (five criteria; behaviour pooled over runs), `python -m training.retrain decide` writes the decision and exits 0 only to promote; metrics and thresholds in [`promotion_gate.md`](benchmark/evaluation/promotion_gate.md) | [`local_retrain.txt`](docs/ms5_evidence/local_retrain.txt); its tests; the Milestone 3 result (the tuned model did not beat the base model, so the base model serves) | IMPLEMENTED AS A DECISION; VERIFIED LOCALLY. The gate writes promote or keep and the model setting to apply; it is NOT connected to automatic deployment. Criterion 2 is pooled over runs since Milestone 5. Decision unchanged: keep the base model, which GKE serves (`gemini-3.8-flash`) | a person applies a decision to the cluster's model setting (`LLM_ANSWER_MODEL`); no automatic step |
@@ -268,8 +290,10 @@ only empty page background was cut, and the full screenshots are in
 
 ### Application architecture (Milestone 4)
 
-The diagram is the current solution architecture, the same as Figure 5 of
-[`docs/design.md`](docs/design.md#solution-architecture-diagram). Two halves meet in three data files.
+The diagram is the solution architecture of Milestone 4 (docker compose and Cloud Run), the same as Figure 5 of
+[`docs/design.md`](docs/design.md#solution-architecture-diagram). Two halves meet in three data files. On
+Kubernetes (Milestone 5) the same three images run behind the frontend's proxy:
+[`docs/deployment.md`](docs/deployment.md#1-architecture).
 
 - **Online, for every question (blue).** The browser loads the React page from `frontend` and sends `POST /ask`
   to `agent-api` (FastAPI). The agent retrieves text through `rag-api` (FastAPI over a Chroma store), runs
@@ -556,7 +580,8 @@ Milestone 2 system. Everything from Milestone 2 still works as before; the secti
 
 ## Run it (one command)
 
-The same code runs in three ways. The first two start with one command on your machine; the third is the deployment.
+The same code runs in three ways. The first two start with one command on your machine; the third is the Cloud Run
+deployment of Milestones 3 and 4. The Milestone 5 deployment, on Kubernetes, is in [`docs/deployment.md`](docs/deployment.md).
 
 | | Credential-free demo | Default local stack | Cloud Run deployment |
 |---|---|---|---|
@@ -585,7 +610,7 @@ optional: when neither `GCP_PROJECT` nor `GEMINI_API_KEY` is set, the agent uses
 stack still comes up.
 
 ```bash
-git clone -b milestone4 <this repository> FOMOsavior && cd FOMOsavior
+git clone <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env            # put GITHUB_TOKEN in it (git-ignored)
 SAMPLE=1 ./scripts/run_all.sh   # ~2 min on a 2-area sample, then the web app on http://localhost:3000
 ./scripts/run_all.sh            # the real thing: every area in config/areas.yaml (first corpus pass 1-2 h)
@@ -793,7 +818,7 @@ all. Per-service details and the step-by-step login: [`docs/credentials.md`](doc
 ```bash
 # Compute Engine -> e2-medium, Debian 12, 30 GB; then on the VM:
 curl -fsSL https://get.docker.com | sudo sh && sudo usermod -aG docker $USER && newgrp docker
-git clone -b milestone4 <this repository> FOMOsavior && cd FOMOsavior
+git clone <this repository> FOMOsavior && cd FOMOsavior
 cp .env.example .env && nano .env && SAMPLE=1 ./scripts/run_all.sh && ./scripts/corpus_up.sh   # 24 h daemon + dashboard
 ./scripts/run_all.sh --serve              # later, once the daemon has exported data/fomo.duckdb: serve it instead of the sample
 docker compose ps                                                                               # screenshot -> slides_n_screenshots/vm/
@@ -905,7 +930,8 @@ through indirect signals.
 - **Champion and challenger.** The pipeline evaluates the deployed setup, the untuned base model and the tuned
   model on the same test split in the same run. The tuned model replaces the deployed answer step only if it
   beats the deployed setup there; the switch is one setting on the running service
-  (`gcloud run services update fomo-agent-api --region us-east1 --update-env-vars LLM_ANSWER_MODEL=<endpoint>,GCP_ANSWER_LOCATION=us`),
+  (on Cloud Run `gcloud run services update fomo-agent-api --region us-east1 --update-env-vars LLM_ANSWER_MODEL=<endpoint>,GCP_ANSWER_LOCATION=us`;
+  on the GKE deployment the same two variables in [`k8s/overlays/gke/agent-api.env`](k8s/overlays/gke/agent-api.env), then a rollout),
   and removing it switches back. "Beats" is a bar fixed before the result is seen: better rubric coverage with a
   95% CI above 0, behaviour no more than 5 points worse, no more red flags, under 5% failed items, in at least
   two runs ([`benchmark/evaluation/promotion_gate.md`](benchmark/evaluation/promotion_gate.md),
@@ -932,7 +958,10 @@ through indirect signals.
 ### 3. System health: is the service up and fast?
 
 Every `POST /ask` writes one log entry. On Cloud Run it is a JSON line that Cloud Logging stores as `jsonPayload`
-([`src/agent/agent/logs.py`](src/agent/agent/logs.py)); locally it is a text line with the same summary.
+([`src/agent/agent/logs.py`](src/agent/agent/logs.py)); locally it is a text line with the same summary. The
+log-based metrics and alerts below were made for the Cloud Run service of Milestones 3 and 4
+(`resource.type="cloud_run_revision"`); on GKE the `agent-api` container writes the same JSON lines to Cloud
+Logging, and no metric or alert of `config/monitoring/` reads them.
 
 | field | meaning |
 |---|---|
@@ -1215,25 +1244,30 @@ the corpus's schema). Three levels:
 |---|---|---|
 | Unit | single functions and components: chunking, index scope, SQL guard, content filter, rank fusion for hybrid retrieval, split rules, tuning file format, each React component | [`src/rag/tests/test_chunker.py`](src/rag/tests/test_chunker.py), [`test_scope.py`](src/rag/tests/test_scope.py), [`src/agent/tests/test_agent.py`](src/agent/tests/test_agent.py), [`test_content_filter.py`](src/agent/tests/test_content_filter.py), [`test_hybrid.py`](src/agent/tests/test_hybrid.py), [`src/training/tests/test_training.py`](src/training/tests/test_training.py), [`src/frontend/src/test/components.test.jsx`](src/frontend/src/test/components.test.jsx) |
 | Integration | several components together: the corpus pipeline against a fake GitHub/HN and a temp DuckDB; the agent workflow (plan, SQL, answer, memory); the HTTP APIs through FastAPI's TestClient; the agent's retrievers against the rag package; the page with its API client, the network faked; the demo stack's definition and its start scripts (Bash, PowerShell) against a stand-in `docker`; the same scripts starting the default stack in sample and normal mode (which database the agent is given, a missing database) | [`src/corpus/tests/test_corpus.py`](src/corpus/tests/test_corpus.py), [`test_workflow.py`](src/agent/tests/test_workflow.py), [`src/agent/tests/test_api.py`](src/agent/tests/test_api.py), [`src/rag/tests/test_api.py`](src/rag/tests/test_api.py), [`test_agent_contract.py`](src/rag/tests/test_agent_contract.py), [`src/frontend/src/test/App.test.jsx`](src/frontend/src/test/App.test.jsx), [`test_demo.py`](src/agent/tests/test_demo.py), [`test_startup.py`](src/agent/tests/test_startup.py) |
-| System (end to end) | the running containers. Browser tests against the demo stack (browser → frontend → agent-api → database): answer with table and SQL, clarify then reply, refuse, answer from a README with its source, new chat, API health. A retrieval check of the default stack with the fake LLM: `agent-api` retrieves from `rag-api`, and the frontend container serves the page | [`src/frontend/e2e/app.spec.js`](src/frontend/e2e/app.spec.js), [`scripts/e2e_local.sh`](scripts/e2e_local.sh) |
+| System (end to end) | the running containers. Browser tests against the demo stack (browser → frontend → agent-api → database): answer with table and SQL, clarify then reply, refuse, answer from a README with its source, new chat, API health. A retrieval check of the default stack with the fake LLM: `agent-api` retrieves from `rag-api`, and the frontend container serves the page. Since Milestone 5 the browser tests also cover the page's layout and the trends page with its projection (45 tests), and run against a kind cluster too | [`src/frontend/e2e/app.spec.js`](src/frontend/e2e/app.spec.js), [`layout.spec.js`](src/frontend/e2e/layout.spec.js), [`projection.spec.js`](src/frontend/e2e/projection.spec.js), [`scripts/e2e_local.sh`](scripts/e2e_local.sh) |
 
 **Tools.** Python: pytest, pytest-cov, Hypothesis (corpus), FastAPI TestClient; ruff for linting. Frontend: Vitest
 with Testing Library (jsdom), Playwright (Chromium) for the end-to-end tests, ESLint for linting.
 
 **CI** ([`.github/workflows/test.yml`](.github/workflows/test.yml)) runs on every pull request and on every push to
-`main` and the milestone branches. It has six jobs that do not depend on each other (nine job runs, because `test`
-is a matrix of four services). It has no deployment step and uses no secrets.
+`main` and the milestone branches. It has eight jobs that do not depend on each other (eleven job runs, because
+`test` is a matrix of four services); `infra` and `kubernetes` came with Milestone 5. It has no deployment step and
+uses no secrets: deployment is the separate workflow [`deploy.yml`](.github/workflows/deploy.yml)
+([Milestone 5](#milestone-5-kubernetes-cicd-and-one-command-deployment)).
 
 | Job | What it runs |
 |---|---|
-| `lint` | `uvx ruff@0.17.5 check src` |
+| `lint` | `uvx ruff@0.17.5 check src infra` |
 | `test` (`corpus`, `rag`, `agent`, `training`) | the service's suite with coverage; fails under 50% (70% since Milestone 5); writes the coverage table to the job summary and uploads `coverage.xml` |
 | `compose` | validates the stack definition with `.env.example` as `.env`, then builds every image |
 | `frontend` | `npm ci`, ESLint, Vitest and the production build, on Node 22 |
 | `e2e` | starts the demo stack and runs the Playwright tests in Chromium; uploads the report when a test fails |
 | `e2e-retrieval` | `bash scripts/e2e_local.sh --down`: the default stack with the fake LLM and a sample index |
+| `infra` | the infrastructure suite with coverage (the Pulumi program against mocks, the rendered manifests, the deploy script against stand-ins, the two workflows read as data); fails under 70% |
+| `kubernetes` | the app on a kind cluster inside the runner (`scripts/k8s_local.sh up`), its checks, the browser tests, the scaling demonstration and the failure drills |
 
-**Suites and coverage**, measured on 2026-11-24 with the start-up tests of
+**Suites and coverage**, measured on 2026-11-24 (the current figures, for the final `main`, are in
+[`docs/testing.md`](docs/testing.md)) with the start-up tests of
 [`test_startup.py`](src/agent/tests/test_startup.py) included, on Windows and again on Linux in a git clone of the
 repository, with the commands CI runs. These are local runs; the result of each CI run is on the repository's
 Actions page.

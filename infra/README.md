@@ -8,7 +8,7 @@ themselves are in [`k8s/`](../k8s/).
 | GKE Autopilot cluster `fomo` in `us-east1` | the Kubernetes cluster of Milestone 5; Google runs the nodes |
 | service account `fomo-gke-nodes` | nodes pull images and write logs with a minimal identity, not the project's default compute account |
 | service accounts `fomo-gke-agent`, `fomo-gke-rag` | Workload Identity: the pods read the data bucket without a key file |
-| `roles/aiplatform.user` for `fomo-gke-agent` | **only while `vertexAccess` is `true`**; off by default, so a cluster on the fake LLM cannot reach a model |
+| `roles/aiplatform.user` for `fomo-gke-agent` | **only while `vertexAccess` is `true`**; off by default, so a cluster on the fake LLM cannot reach a model; the team's stack has it `"true"` since 2026-12-13 (pull request 32) |
 | pool `fomo-github-<8 digits>`, service account `fomo-gke-deployer` | a deploy workflow can sign in from this repository's `main` branch without a key. The digits change each time the stack is created: a deleted pool's id cannot be used again for 30 days |
 
 Never declared, so `pulumi destroy` cannot delete them: the data bucket, the image repository and its images,
@@ -34,7 +34,7 @@ cd infra
 export PULUMI_BACKEND_URL=gs://ac215-508704-pulumi-state PULUMI_CONFIG_PASSPHRASE=
 pulumi stack select gke        # the first time: pulumi stack init gke
 pulumi preview                 # what would change; changes nothing
-pulumi up                      # creates the cluster (about 10 minutes) and the identities: costs money
+pulumi up                      # creates the cluster (4 min 52 s on 2026-12-12) and the identities: costs money
 pulumi destroy                 # removes exactly what `up` created
 ```
 

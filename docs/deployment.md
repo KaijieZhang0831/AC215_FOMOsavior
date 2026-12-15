@@ -5,20 +5,21 @@ the team's Google Cloud project `ac215-508704`. What the Kubernetes objects are 
 [`k8s/README.md`](../k8s/README.md); what Google Cloud resources are created is in
 [`infra/README.md`](../infra/README.md). This page is the guide to running it.
 
-> **Where things stand (2026-12-12).**
+> **Where things stand (2026-12-15, final).**
 >
 > | | State |
 > |---|---|
 > | Manifests, scripts, Pulumi program, CI and CD workflows | written; on `main` |
 > | Local Kubernetes (kind) | **verified**: every check, scaling, failure drills, browser tests ([evidence](ms5_evidence/)) |
-> | CI on GitHub | **passes**: runs 112 to 117 (the last for commit `40ea66a`), all eleven jobs each, among them the app on a kind cluster inside the runner. Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
-> | GKE | **deployed and verified on 2026-12-12** (code of commit `c1bb58f`): Autopilot cluster `fomo` in `us-east1`, Kubernetes 1.36.6, created by one run of `scripts/deploy_gke.sh deploy` in 12 minutes. Three Deployments ready, the real data and the whole vector index loaded, 9 of 9 checks, scaling 2 -> 4 -> 2 with 753 of 753 requests answered ([evidence](ms5_evidence/)) |
-> | Continuous deployment | **on since 2026-12-12 09:38 UTC, and seen to work**: by 10:36 UTC three pushes to `main` had been rolled out to the cluster with no person in between (`deploy` runs 5, 7 and 8: sign-in without a key, three images, rolling update, 11 of 11 checks, about ten minutes from push to verified app). After each, the pods ran the digests the job had pushed, and the address did not change. Measured from outside during the first two rolling updates: every request was answered. Not measured: the half hour after the third, in which the cluster's autoscaler deleted and restarted `agent-api` three times; `agent-api` and `rag-api` have disruption budgets since ([section 8](#8-ci-and-continuous-deployment), [section 10](#10-what-was-tested-where)) |
-> | A real model on Kubernetes | **never called.** The cluster answers with the offline fake LLM, and `agent-api`'s identity has no role on Vertex AI |
+> | CI on GitHub | **passes**: runs 112 to 117 on 2026-12-12 (the last for commit `40ea66a`), all eleven jobs each, among them the app on a kind cluster inside the runner, and run 145 for the final `main` (`a6be493`). Run 111, the first, failed one check; [`testing.md`](testing.md#results) says why |
+> | GKE | **deployed and verified on 2026-12-12** (code of commit `c1bb58f`): Autopilot cluster `fomo` in `us-east1`, Kubernetes 1.36.6, created by one run of `scripts/deploy_gke.sh deploy` in 12 minutes. Three Deployments ready, the real data and the whole vector index loaded, 9 of 9 checks, scaling 2 -> 4 -> 2 with 753 of 753 requests answered ([evidence](ms5_evidence/)). **Runs `a6be493` since 2026-12-15** (`deploy` run 24, 9 of 9 checks, [record](ms5_evidence/gke_final_rollout.txt)), with data release `v3-20261213-d8896748` since 2026-12-14 |
+> | Continuous deployment | **on from 2026-12-12 09:38 UTC to 2026-12-14 01:52 UTC, frozen since.** While it was on it was seen to work: by 10:36 UTC three pushes to `main` had been rolled out to the cluster with no person in between (`deploy` runs 5, 7 and 8: sign-in without a key, three images, rolling update, 11 of 11 checks, about ten minutes from push to verified app). After each, the pods ran the digests the job had pushed, and the address did not change. Measured from outside during the first two rolling updates: every request was answered. Not measured: the half hour after the third, in which the cluster's autoscaler deleted and restarted `agent-api` three times; `agent-api` and `rag-api` have disruption budgets since, which the autoscaler was seen to respect ([section 10](#10-what-was-tested-where)). Eight pushes were rolled out that way by 2026-12-13. Since the freeze (`GKE_DEPLOY_ENABLED=false`) a push is tested and its deploy run is skipped; the rollouts since were started by hand (runs 19, 21 and 24), each with the switch on for about ten seconds ([section 8](#8-ci-and-continuous-deployment)) |
+> | A real model on Kubernetes | **on since 2026-12-13**, for the showcase: `gemini-3.8-flash` on Vertex AI (pull request 32 gave `agent-api`'s identity access, `vertexAccess: "true"`; the cluster's setting `agent-llm` is `vertex`). The request limits hold, and after a policy `403` the serving path stops calling the model (`model_stopped` in `/api/health`). Until then the cluster answered with the offline fake LLM, which is what the evidence of 2026-12-12 shows |
 >
 > Where this page says "on GKE", it was seen on that cluster on 2026-12-12 unless it says otherwise. `rollout`
-> has run there through the deploy workflow only. Not run against it yet: `llm`, `restart`, `destroy`, and the
-> way back after a failed rollout. **Every push to `main` now changes the public app.** The cluster costs money while it exists
+> has run there through the deploy workflow only; `llm` ran there on 2026-12-14 (`fake` before the data release
+> was switched, `vertex` again after it). Not run against it yet: `restart`, `destroy`, and the way back after a
+> failed rollout. **While `GKE_DEPLOY_ENABLED` is `true`, every push to `main` changes the public app.** The cluster costs money while it exists
 > ([section 11](#11-cost)); its tear-down is planned for the evening of December 16.
 
 ## Contents
@@ -49,11 +50,11 @@ flowchart TB
             fe["Deployment frontend, 2+ pods<br/>nginx: React page, proxy for /api"]
             agent["Deployment agent-api, 1 pod<br/>FastAPI, DuckDB, LLM client"]
             rag["Deployment rag-api, 1 pod<br/>FastAPI, Chroma, MiniLM"]
-            llm[("ConfigMap agent-llm<br/>FOMO_LLM: fake, until switched")]
+            llm[("ConfigMap agent-llm<br/>FOMO_LLM: vertex since 2026-12-13")]
         end
-        ar[("Artifact Registry<br/>fomo/agent, rag, frontend : git commit")]
+        ar[("Artifact Registry<br/>fomo/agent, rag, frontend-k8s : git commit")]
         gcs[("Cloud Storage fomosavior-dvc-508704<br/>serving/ data versions, rag/ vector index")]
-        vertex["Vertex AI, Gemini<br/>only when switched on"]
+        vertex["Vertex AI, gemini-3.8-flash<br/>switched on since 2026-12-13"]
     end
     user -->|"http"| lb --> fe
     fe -->|"POST /api/ask, DELETE /api/sessions, GET /api/health"| agent
@@ -62,7 +63,7 @@ flowchart TB
     ar -.->|"image pull, node service account"| gke
     gcs -.->|"download at pod start, Workload Identity"| agent
     gcs -.->|"download at pod start, Workload Identity"| rag
-    agent -.->|"generateContent, Workload Identity, off by default"| vertex
+    agent -.->|"generateContent, Workload Identity; off by default, on here since 2026-12-13"| vertex
 ```
 
 Solid arrows are requests while a question is answered; dotted ones are set-up. The same three Deployments
@@ -249,7 +250,8 @@ the running pod without waiting for a graceful end, checks that none is left, an
 the new setting. Model calls end within seconds. Until the new pod has downloaded its data (a few minutes) the
 page answers every question with an error; that is the price of not leaving the old pod in service, which a
 rolling restart would do. (The local cluster cannot show this command, because its overlay is fixed to the
-fake LLM; it has only been run against stand-ins of `kubectl`.)
+fake LLM. On GKE it ran once, on 2026-12-14 at 09:21 UTC, before the data release was switched; `llm vertex`
+followed at 09:40 UTC.)
 
 **Conditions for the real model.** All three must hold before anyone runs `llm vertex`, and the command prints
 them before it asks for its confirmation:
@@ -321,15 +323,17 @@ flowchart LR
 No job of either workflow can reach a model or a cloud project by accident: `tests` runs with
 `FOMO_LLM=fake` and a credentials path that does not exist, and has no credentials to begin with.
 
-**The switch.** The deploy job runs only while the repository variable `GKE_DEPLOY_ENABLED` is `true`. It
-has been since 2026-12-12 09:38 UTC. Three variables, identifiers and not secrets (Settings, Secrets and
+**The switch.** The deploy job runs only while the repository variable `GKE_DEPLOY_ENABLED` is `true`, also
+when it is started by hand. It was from 2026-12-12 09:38 UTC to 2026-12-14 01:52:23 UTC; since then it is
+`false`, and each of the three rollouts since (runs 19, 21 and 24) was started by hand with the variable set to
+`true` for about ten seconds and back to `false` as soon as the job had started. Three variables, identifiers and not secrets (Settings, Secrets and
 variables, Actions, Variables; write access to the repository is enough to set them through GitHub's API):
 
 | Repository variable | Value |
 |---|---|
 | `GCP_WORKLOAD_IDENTITY_PROVIDER` | `projects/122036269617/locations/global/workloadIdentityPools/fomo-github-90233811/providers/github` |
 | `GCP_DEPLOY_SERVICE_ACCOUNT` | `fomo-gke-deployer@ac215-508704.iam.gserviceaccount.com` |
-| `GKE_DEPLOY_ENABLED` | `true` |
+| `GKE_DEPLOY_ENABLED` | `false` since 2026-12-14 01:52:23 UTC (`true` while continuous deployment is on) |
 
 The first two are what `pulumi stack output workloadIdentityProvider` and `deployServiceAccount` print; both
 were read back from Google before they were set. **To switch it off, set `GKE_DEPLOY_ENABLED` to `false`**:
@@ -402,19 +406,19 @@ local cluster (`scripts/k8s_local.sh failures`) and against stand-ins, not on GK
 
 ### Limits to know
 
-- **Every push to `main` is rolled out, a documentation commit too.** Three images are built for it and all
+- **While the switch is on, every push to `main` is rolled out, a documentation commit too.** Three images are built for it and all
   pods are replaced. Nothing looks at which files changed.
 - **No person in between, and the repository's plan offers none.** `main` is not a protected branch, and the
   environment `gke` (GitHub created it at the first run) has no required reviewers: whoever can push to
-  `main` changes the public app about ten minutes later, provided the tests pass. The repository is private
+  `main` changes the public app about ten minutes later while the switch is on, provided the tests pass. The repository is private
   on GitHub's free plan; asked for its rule sets, GitHub's API answered "Upgrade to GitHub Pro or make this
   repository public to enable this feature". Pull request 29 (the first manifests, since replaced on `main`)
   was closed without a merge on 2026-12-12 for that reason: merged by mistake, it would have been rolled out
   the same way. Its branch is kept.
 - **The half hour after a rollout.** After run 8 the autoscaler deleted the `agent-api` pod three times in
-  that time ([section 10](#10-what-was-tested-where)). The disruption budgets added since are meant to end
-  that. Until it has been seen to hold on GKE, do the last rollout before a showcase at least an hour ahead
-  and look at the pods' ages before it starts.
+  that time ([section 10](#10-what-was-tested-where)). The disruption budgets added since were seen to end
+  that for `agent-api` and `rag-api` the same day. The frontend has none, and a node's removal can still
+  replace both of its pods at once (seen once, on 2026-12-14; the page was back within seconds).
 - **The rollout of run 8 took two more nodes for a while, and the region's disk quota has room for exactly
   two**: 500 GB in `us-east1`, 100 GB a node, 280 GB in use with the cluster at rest
   ([section 10](#10-what-was-tested-where)).
@@ -498,9 +502,9 @@ GKE's load balancer. The levels are kept apart:
 | Integration | services together through their HTTP APIs (docker compose, fake LLM) | run in CI (`e2e`, `e2e-retrieval`) |
 | Infrastructure | the Pulumi program (mocks; one `pulumi preview` with the network closed and one with the project's credentials against an empty state), the manifests, the workflows (their two gates are also executed), the deploy script against stand-ins | run: 201 tests |
 | System, local Kubernetes | the manifests on a real cluster: page, proxy, API, retrieval, limits, network policies, scaling, rollouts, failures, browser tests | run on kind ([evidence](ms5_evidence/)), and in CI on every pull request and every push to `main` (job `kubernetes`) |
-| GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **run on 2026-12-12** ([evidence](ms5_evidence/)): `deploy`, `verify`, `scale-demo`, and by hand the network policies, the pods' identities, the proxy's routes and the request limit. `rollout` ran there through the deploy workflow. Not run there: `llm`, `restart`, `destroy`, the failure drills, the browser tests |
-| Continuous deployment | the whole chain on GitHub and GKE: a push, the tests, the sign-in without a key, the images, the rolling update, the checks | **run on 2026-12-12** ([section 8](#8-ci-and-continuous-deployment)): three pushes rolled out with no person in between (runs 5, 7 and 8), one run by hand (6), one old run that rolled out nothing (4, run again). Not run: a rollout that fails on GKE, and the way back there |
-| Real model | Gemini's answers, latency, refusals | **not run** on Kubernetes, by decision; one question by hand after the switch |
+| GKE | Autopilot scheduling, Workload Identity, the downloads from the bucket, the load balancer and its address | **run on 2026-12-12** ([evidence](ms5_evidence/)): `deploy`, `verify`, `scale-demo`, and by hand the network policies, the pods' identities, the proxy's routes and the request limit. `rollout` ran there through the deploy workflow, `llm` on 2026-12-14. Not run there: `restart`, `destroy`, the failure drills, the browser tests (a read-only browser check of the final pages is in [`gke_final_rollout.txt`](ms5_evidence/gke_final_rollout.txt)) |
+| Continuous deployment | the whole chain on GitHub and GKE: a push, the tests, the sign-in without a key, the images, the rolling update, the checks | **run on 2026-12-12** ([section 8](#8-ci-and-continuous-deployment)): three pushes rolled out with no person in between (runs 5, 7 and 8), one run by hand (6), one old run that rolled out nothing (4, run again); eight pushes rolled out by 2026-12-13; frozen since 2026-12-14 01:52 UTC, then three runs by hand (19, 21, 24) while every automatic run was skipped (14 to 18, 20, 22, 23). Not run: a rollout that fails on GKE, and the way back there |
+| Real model | Gemini's answers, latency, refusals | **serves the public app since 2026-12-13**; no test or script calls it, by decision. Checked by hand with a few questions, each asked once, after the switch and after the agent's fixed queries ([`src/agent/README.md`](../src/agent/README.md#measured-in-production-2026-12-14)) |
 | Benchmark and fine-tuning | scores, tuned model | **not run** in this milestone; the results of Milestones 3 and 4 stand |
 
 What the first GKE deployment showed (2026-12-12), against what this page expected of it:
@@ -550,10 +554,18 @@ What the first GKE deployment showed (2026-12-12), against what this page expect
     ([`k8s/base/disruption-budgets.yaml`](../k8s/base/disruption-budgets.yaml)). An eviction of the only pod
     is then refused, and GKE's documentation lists such a budget among the reasons its autoscaler leaves a
     node in place. The refusal was seen on a local cluster
-    ([`local_budgets.txt`](ms5_evidence/local_budgets.txt)). On GKE the budgets had not been rolled out when
-    this was written: that the autoscaler there leaves the two pods alone is expected, not yet observed. A
-    budget does not cover a node that fails, and for a node upgrade GKE's documentation says it is waited
-    for up to an hour.
+    ([`local_budgets.txt`](ms5_evidence/local_budgets.txt)).
+  - **And what was seen on GKE afterwards** ([`gke_budgets.txt`](ms5_evidence/gke_budgets.txt)). Deploy run 9
+    created the budgets at 11:55:53 UTC. From the end of its rolling update until the next rollout, 6 hours
+    45 minutes later, Cloud Logging has not one event that ends or disturbs a pod of the app. The
+    autoscaler's log gives its reason for keeping the node of `agent-api` and the node of `rag-api`:
+    `no.scale.down.node.pod.not.enough.pdb`, with the pod's name. The next rollout (run 10, a teammate's
+    merge) went through with the budgets in place, and in the 80 minutes after it the autoscaler again moved
+    neither of the two; it did move one frontend pod, which has no budget. *Measured from outside*: 43 of 43
+    rounds during the rolling update of run 9 and 1,154 of 1,154 in the 45 minutes 39 seconds after it.
+    *Not measured*: the app from outside between 12:43 and 19:23 UTC (the laptop that asked was asleep),
+    which includes the rolling update of run 10. *Not tried*: a node that fails, which no budget covers, and
+    a node upgrade, for which GKE's documentation says a budget is waited for up to an hour.
 - **Not looked at before the deployment: the region's quota for disks.** Every Autopilot node takes 100 GB of
   `SSD_TOTAL_GB` ("Persistent Disk SSD (GB)" in the console), of which `us-east1` allows this project 500.
   Read twice on 2026-12-12: 480 in use with four nodes (10:37 UTC, two minutes after the rolling update of
@@ -606,8 +618,8 @@ Milestone 2 that this deployment neither uses nor touches (read on 2026-12-12): 
 and `fomo-frontend`, whose disks (30 and 50 GB) are billed while they exist, and the reserved address
 `fomo-frontend-ip` of the stopped one. Whether to delete them is the team's decision.
 
-Not in the table: a real model. Its cost is bounded by the request limits (200 questions a day, 2 to 4
-calls each), and it is off until someone switches it on.
+Not in the table: a real model. Its cost is bounded by the request limits (200 questions a day, 1 to 4
+calls each); it has been on since 2026-12-13.
 
 ## 12. Clean-up
 
@@ -665,7 +677,7 @@ the Kubernetes layer; some are narrowed by it.
 | The request limits count questions per process and reset when the pod restarts; the daily cap therefore restarts with every rollout of `agent-api`, and with every other restart of its pod (the autoscaler caused three on 2026-12-12) | [`ratelimit.py`](../src/agent/agent/ratelimit.py) | Monica | one replica, the limits are always on, and a disruption budget that refuses an eviction of the pod |
 | No sign-in. Anyone with the address can ask up to the limits | `src/agent/agent/api.py`, frontend | Nick, Ivy | only three API requests are reachable; a made-up `X-Forwarded-For` does not reset the per-client limit |
 | The vector index was built from scraped READMEs, release notes and HN stories. It was reviewed as a whole on 2026-12-12 (`python -m rag audit`, [result](../src/rag/README.md#review-of-the-indexed-content)): 397 of its 139,307 chunks (0.29%, in 104 documents) match the content filter. Those passages are withheld from prompts, and since that review also from the `sources` of a response, which until then held the cited chunks as retrieved. Since 2026-12-13 the result table that `POST /ask` returns goes through the same filter: a withheld repository's name and description are withheld in its cells too, as in the answer prompt. What is left: the rules are lists of words and nobody has read every chunk; the index itself keeps the text. With the fake LLM, a "What is ...?" question returns one retrieved passage to the visitor (about 400 characters, with its title and address); other questions return a table from the database and the passages' ids ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) | `src/agent/agent/content_filter.py`, `src/rag/rag/audit.py` | Monica | none beyond the request limits: at most 200 questions a day in all |
-| Every push to `main` is rolled out to the public app, with no review step in between ([section 8](#limits-to-know)) | `.github/workflows/deploy.yml`; the repository's settings | Zun; branch protection and reviewers: the repository's admin | the tests have to pass first; the workflow cannot change the model setting, IAM or the infrastructure; `GKE_DEPLOY_ENABLED=false` turns it off |
+| While `GKE_DEPLOY_ENABLED` is `true`, every push to `main` is rolled out to the public app, with no review step in between ([section 8](#limits-to-know)); it is `false` since 2026-12-14 01:52 UTC | `.github/workflows/deploy.yml`; the repository's settings | Zun; branch protection and reviewers: the repository's admin | the tests have to pass first; the workflow cannot change the model setting, IAM or the infrastructure; `GKE_DEPLOY_ENABLED=false` turns it off |
 | `fomo-web`, a firewall rule left from Milestone 2, allows ports 3000 and 8000 from anywhere to every VM of the network, the cluster's nodes included | the project's firewall | team | nothing listens on those ports on the nodes (a connection is refused; the pods' ports are not the nodes'), and only port 80 of the load balancer answers from outside ([`cd_exposure.txt`](ms5_evidence/cd_exposure.txt)) |
 | The OpenAI-compatible provider has no limit of its own beyond the request limits | `src/agent/agent/llm.py` | Nick | not selectable through the deploy script |
 | The old Cloud Run services | [section 13](#13-the-old-cloud-run-services) | team | none |

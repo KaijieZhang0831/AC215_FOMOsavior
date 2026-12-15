@@ -1,0 +1,108 @@
+# The final rollout of Milestone 5 on the GKE cluster fomo (project ac215-508704, us-east1), 2026-12-15, times in UTC.
+# Real output, shortened to the lines that matter. Commit a6be493 = the merge of pull request 39 (the trends page's
+# projection) into main; with it the page change of f6e0c7a went live. The cluster answers with gemini-3.8-flash on
+# Vertex AI: nobody asked it a question for this record. Every check below is a GET, a kubectl read or a browser
+# reading static pages; the browser answered POST /api/ask itself from a saved reply, so no question reached the app.
+# Continuous deployment was frozen (GKE_DEPLOY_ENABLED=false) before, during and after, apart from about ten seconds.
+
+## main before the rollout
+
+02:37:28  pull request 39 merged with a merge commit: a6be49306f234750c8c3f4afa49a40b0bad63be7
+          (parents f6e0c7a + 53b2bea, the same tree as the pull request's head)
+02:37:30 - 02:43:40  workflow tests, run 145, push to main, a6be493: success, 11 of 11 jobs
+    lint, test (corpus), test (rag), frontend, infra, compose, e2e-retrieval, test (agent), e2e, test (training), kubernetes
+    test (agent)     471 passed, 8 skipped; coverage 96.50% (gate 70%)
+    test (training)  186 passed; coverage 95.07%
+    test (rag)        85 passed; coverage 96.69%
+    test (corpus)    coverage 95.23%
+    infra            201 passed; coverage 100.00%
+    frontend         Vitest: 82 passed (5 files)
+    e2e              Playwright against the demo stack: 45 passed
+    kubernetes       the app on a kind cluster inside the runner, then Playwright: 45 passed
+02:43:42  workflow deploy, run 23 (workflow_run for a6be493): skipped (GKE_DEPLOY_ENABLED=false)
+
+## the cluster before (read 02:44:59)
+
+agent-api   agent:ce23e75          generation 15   1/1 ready
+frontend    frontend-k8s:ce23e75   generation 13   2/2 ready
+rag-api     rag:ce23e75            generation 11   1/1 ready
+nodes: 2; SSD_TOTAL_GB 280 of 500 in us-east1; disruption budgets agent-api and rag-api (minAvailable 1)
+/api/health  {"status":"ok","llm":"vertex","model":"gemini-3.8-flash","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true,"model_stopped":null,"demand_log":false}
+serving/latest.json  generation 1797240137019757 -> data_version v3-20261213-d8896748
+frontend Service  LoadBalancer 35.237.93.38, no loadBalancerIP, no source ranges, externalTrafficPolicy Local
+
+## one rollout, started by hand (scripts/dispatch_once.py in the operator's work folder)
+
+02:45:28  main = a6be493; no workflow run in progress
+02:45:29  GKE_DEPLOY_ENABLED: false -> true
+02:45:30  workflow_dispatch on main -> deploy run 24 (49449409666), head a6be493
+02:45:34  job rollout: in_progress
+02:45:39  GKE_DEPLOY_ENABLED: true -> false
+
+## deploy run 24, job rollout: success in 332 s (02:45:34 - 02:51:06)
+
+step  8: Build, push, roll out and verify (scripts/deploy_gke.sh rollout)   265 s
+a6be493: digest: sha256:4231b6083e566f8f79a2822bf97ad1a21d28edd0c31a477ac6d752dff5cb252f   (agent)
+a6be493: digest: sha256:19262b44358151eac573254292eb01d389bb7d8c867d618e576cc799303288e1   (rag)
+a6be493: digest: sha256:ad180e76002035ddb4ab319479884f5be09634cc4fbd9a30c6dfbc3b75ef79a1   (frontend-k8s)
+02:48:29 which model answers: FOMO_LLM=vertex (the cluster's setting, left as it is)
+deployment "frontend" successfully rolled out
+deployment "rag-api" successfully rolled out
+deployment "agent-api" successfully rolled out
+PASS  the public entry answers (GET http://35.237.93.38/healthz)
+PASS  the frontend serves the page
+PASS  the page is built to call the API under /api on its own address
+PASS  agent-api answers through the frontend and has its database
+PASS  agent-api runs what the cluster is set to (FOMO_LLM=vertex)
+PASS  agent-api retrieves with keyword search plus rag-api (hybrid)
+PASS  the API's other routes have no way in from outside (GET /api/docs -> 404)
+PASS  rag-api serves the whole index (139307 of 139307 chunks)
+PASS  agent-api reaches rag-api through its Service
+NOTE  FOMO_LLM=vertex: a real model answers, so this script asked nothing.
+
+## the cluster after (read 02:51:25)
+
+agent-api   agent:a6be493          generation 16   1/1 ready   pod started 02:49:39, 0 restarts, digest 4231b608...
+frontend    frontend-k8s:a6be493   generation 14   2/2 ready   0 restarts, digest ad180e76...
+rag-api     rag:a6be493            generation 12   1/1 ready   0 restarts, digest 19262b44...
+the digests the pods run = the digests the job pushed
+disruption budgets: unchanged; frontend Service: same UID, same address 35.237.93.38, no source ranges
+ConfigMap agent-llm: vertex (unchanged); the ConfigMaps' content: unchanged
+agent-api environment: FOMO_LLM=vertex, FOMO_RATE_PER_CLIENT=10, FOMO_RATE_GLOBAL=30, FOMO_DAILY_CAP=200, FOMO_DEMAND_LOG unset (off)
+/api/health  {"status":"ok","llm":"vertex","model":"gemini-3.8-flash","retriever":"hybrid","db":"/app/data/fomo.duckdb","db_exists":true,"model_stopped":null,"demand_log":false}
+the new agent-api pod downloaded, for data version v3-20261213-d8896748: fomo.duckdb (11,022,336 bytes), docs.jsonl.gz, hot.json
+serving/latest.json  generation 1797240137019757 (unchanged)
+page bundle  assets/index-BY-0RQvv.js, assets/index-Z2TW9Byq.css   (before: index-p19wY6pI.js, index-DhDZHa1E.css)
+/trends.html served  sha256 f41c1954a782a6017c92989e27e61cda25f15e83c78dc8e9c7f24a3c55f30f5d, 488,633 bytes
+             in git   sha256 f41c1954a782a6017c92989e27e61cda25f15e83c78dc8e9c7f24a3c55f30f5d, 488,633 bytes (src/frontend/public/trends.html at a6be493)
+GET / 200, /trends.html 200, /healthz 200, /api/health 200, /api/docs 404
+error-level log lines in the new pods: agent-api 0, rag-api 0
+
+The request limits are counted in the agent-api process (src/agent/agent/ratelimit.py), so the rollout reset them:
+the old pod had accepted 37 questions since 2026-12-14 14:52 UTC, all within the last 24 hours; the new pod
+started from zero at 02:49:39.
+
+## the live pages in a browser (Chromium, 02:51:57 - 02:52:58): 125 of 125 checks
+
+trends page: the projection switch is off by default, and off the chart is the historical one, byte for byte the
+same after switching on and off; keywords: dashed projection from the origin (2026-12-13 17:11 UTC, the last
+question), a band and the legend "Nominal 80% interval", the latest observed total and the projected one, a label
+explained as a projected change, the notice "Illustrative forecast based on simulated question activity. Not a
+prediction of actual user demand."; 1, 3 and 7 days ahead = 1, 3 and 7 projected days; the 24-hour, 3-day and
+7-day windows; hovering and dragging (mouse, and a touch drag on a phone) travel in the past while the projection,
+its summary and the origin stay where they are; areas: projected without a band or a label, and the method says
+which window's coverage fell short; a rare keyword: no projection, and why; dark and light themes at 320, 390,
+768 and 1440 px: nothing wider than the window, the theme's accent on the projection; the trends frame at the foot
+of the main page grows with it; "Demo data" and the data release v3-20261213-d8896748 on the page.
+main page: the headline, the logo, the data release; while an answer is awaited (the browser held its own reply
+back for 3.2 s): "Working on it... 0 s", two dots animated, the seconds counting without moving sideways, the
+mascot busy, the button disabled, two presses of Enter = one request, then the fallback answer with its table;
+with reduced motion the dots, the logo's eyes and the mascot hold still; an unreachable API gives the error card
+and the button back.
+requests the browser sent to the app: 59 GET; POST /api/ask 10 times, each answered inside the browser; nothing else.
+
+## seen from the server (02:53:05)
+
+frontend nginx, request lines since 02:51:10: 43, all GET; POST /api/ask: 0; other non-GET: 0
+agent-api "ask" log events since 02:51:10: 0
+Vertex AI model invocations of the project (Cloud Monitoring), 02:30 - 02:53: 0

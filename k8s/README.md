@@ -6,15 +6,17 @@ machine; [`scripts/deploy_gke.sh`](../scripts/deploy_gke.sh) runs it on GKE Auto
 Cloud project, where the cluster and its identities are declared in [`infra/`](../infra/) (Pulumi).
 Commands, prerequisites, cost and clean-up for GKE: [`docs/deployment.md`](../docs/deployment.md).
 
-> **Status (2026-12-12).** Verified on a local cluster (kind, Kubernetes 1.35 to 1.37): every check of
+> **Status (2026-12-15, final).** Verified on a local cluster (kind, Kubernetes 1.35 to 1.37): every check of
 > `scripts/k8s_local.sh test`, the scaling demonstration, the failure drills and the browser tests of
 > `src/frontend/e2e`. **Applied to GKE on 2026-12-12** (Autopilot, Kubernetes 1.36.6, code of commit
 > `c1bb58f`): three Deployments ready with the real data and the whole vector index, the two network policies
-> enforced, scaling 2 -> 4 -> 2 with every request answered. Since the same day a push to `main` rolls these
-> manifests out by itself, with the images of that commit (seen three times by 10:36 UTC; during the first
-> two rolling updates every request from outside was answered, the third was not watched; what the
-> autoscaler did after it is under [Known limitations](#known-limitations)). It answers with the offline
-> fake LLM. Outputs:
+> enforced, scaling 2 -> 4 -> 2 with every request answered. From that day until 2026-12-14 01:52 UTC a push to
+> `main` rolled these manifests out by itself, with the images of that commit (seen three times by 10:36 UTC;
+> during the first two rolling updates every request from outside was answered, the third was not watched;
+> what the autoscaler did after it is under [Known limitations](#known-limitations)). Since then continuous
+> deployment is frozen and a rollout is started by hand; the last, on 2026-12-15, put `a6be493` on the
+> cluster. It answered with the offline fake LLM until 2026-12-13 and with `gemini-3.8-flash` on Vertex AI
+> since. Outputs:
 > [`docs/ms5_evidence/`](../docs/ms5_evidence/).
 
 ## What runs
@@ -93,7 +95,7 @@ ConfigMap the pod does not start.
 | Cluster | Where `agent-llm` comes from | Value |
 |---|---|---|
 | local | a file of the overlay ([`overlays/local/kustomization.yaml`](overlays/local/kustomization.yaml)) | `fake`, always |
-| GKE | **not a file.** `scripts/deploy_gke.sh` creates it once, when the cluster has none | `fake` until someone runs `scripts/deploy_gke.sh llm vertex` |
+| GKE | **not a file.** `scripts/deploy_gke.sh` creates it once, when the cluster has none | `fake` until someone runs `scripts/deploy_gke.sh llm vertex`; on the team's cluster `vertex` since 2026-12-13 |
 
 On GKE no manifest, no redeployment and no merge to `main` can change the setting, in either direction:
 a real model is switched on by one explicit command that asks for confirmation, and
@@ -102,7 +104,7 @@ a real model is switched on by one explicit command that asks for confirmation, 
 in between instead of reaching the model).
 A second lock sits in the infrastructure: while `vertexAccess` is `false` in
 [`infra/Pulumi.gke.yaml`](../infra/Pulumi.gke.yaml), the identity `agent-api` runs as has no permission to
-call Vertex AI at all. Which model and which endpoint it would be (`LLM_MODEL`, `GCP_LOCATION`) are ordinary
+call Vertex AI at all. The team's stack has had it `"true"` since 2026-12-13 (pull request 32). Which model and which endpoint it would be (`LLM_MODEL`, `GCP_LOCATION`) are ordinary
 reviewed settings in [`overlays/gke/agent-api.env`](overlays/gke/agent-api.env).
 
 Not wired into the scripts: the OpenAI-compatible provider (`FOMO_LLM=openai`, `src/agent/README.md`). The
@@ -166,8 +168,10 @@ The load never goes to `/api/ask`, so it makes no model call even when a real mo
   and three times to `agent-api`, all three in the half hour after one rollout
   ([`docs/deployment.md`](../docs/deployment.md#10-what-was-tested-where) has the times, and what of it was
   measured and what is inferred). `agent-api` and `rag-api` have a disruption budget since
-  ([Decisions](#decisions)). On a local cluster an eviction of either pod is refused with it; whether the
-  autoscaler on GKE leaves the two alone had not been observed yet when this was written. A budget does not
+  ([Decisions](#decisions)). On a local cluster an eviction of either pod is refused with it, and on GKE the
+  autoscaler was seen to leave the two alone: eight hours and two rollouts on 2026-12-12, with the budget named
+  as its reason in its own log ([`gke_budgets.txt`](../docs/ms5_evidence/gke_budgets.txt)). The frontend has no
+  budget and is still moved now and then. A budget does not
   help when a node fails, and GKE's documentation says a node upgrade waits for a budget for up to an hour and
   then goes on.
 - **`rag-api` has one replica**, each replica holds the whole index in memory (about 4 GiB on GKE), and it

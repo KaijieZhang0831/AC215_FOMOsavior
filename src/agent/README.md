@@ -44,6 +44,24 @@ error; an answer step that runs out leaves the written-out rows (`trace.answer_e
 `baseline.py` is the one-call comparison point from the proposal (no retrieval, checks or
 answer step); `workflow.py` is the agent. The benchmarks score both.
 
+## Measured in production (2026-12-14)
+
+The fixed queries, the area names and the time budget above, on the GKE deployment with the real model
+(`gemini-3.8-flash`); each question asked once, before them (`6b7514c`) and after them (`ce23e75`):
+
+| Question | Before | After |
+|---|---|---|
+| Which AI agent frameworks gained the most stars in the past 30 days? | 134.6 s, then an error: the plan call got Vertex's `504 DEADLINE_EXCEEDED` three times | 8.95 s, answered: route `area_ranking`, one model call |
+| How many repositories are tracked in the AI agents and agent frameworks area? | 37.0 s, and wrong: 92, counted with `repos.domain` | 4.24 s, and right: 57, the Browse areas count (route `area_count`) |
+| Which Python projects have gained the most stars in the past 30 days? | 28 to 42 s through the planner, once 80 s (questions of this kind on 2026-12-13 and 14) | 8.90 s (route `language_ranking`) |
+| What is uv? (not a fixed query) | 9.4 s | 43.3 s: the plan took 3.8 s, then one answer call took 37.3 s on Vertex's side, with the same prompt as before |
+
+One question each, so the times say what happened, not how often: Vertex's latency varies from call to call. Until
+the next rollout (2026-12-15) the app logged 37 accepted questions, these included, all between 14:55 and 18:33
+UTC on 2026-12-14: 20 took a fixed query (13 area rankings, 3 area counts, 4 language rankings) and 17 the
+planner; the median took 22.1 s. Three met a Vertex `504`: two fixed-query answers fell back to the written-out
+rows, and one planner question ended in an error.
+
 ## Run it
 
 Everything below runs from the repo root.
@@ -85,14 +103,15 @@ set, and a new model should beat the deployed one on the benchmark before it ser
 | `FOMO_LLM` | `vertex` | `vertex` \| `gemini` \| `openai` \| `fake` |
 | `LLM_MODEL` | `gemini-3.8-flash` | model for vertex / gemini; required for openai |
 | `GCP_PROJECT`, `GCP_LOCATION` | –, `global` | Vertex AI project and endpoint |
-| `LLM_ANSWER_MODEL` | `LLM_MODEL` | model for the answer step only, e.g. the fine-tuned endpoint `projects/<p>/locations/us-central1/endpoints/<id>` ([below](#fine-tuned-answer-model-milestone-3)) |
-| `GCP_ANSWER_LOCATION` | `GCP_LOCATION` | Vertex region of `LLM_ANSWER_MODEL` (`us-central1` for the tuned endpoint) |
+| `LLM_ANSWER_MODEL` | `LLM_MODEL` | model for the answer step only, e.g. the fine-tuned endpoint `projects/<p>/locations/us/endpoints/<id>` ([below](#fine-tuned-answer-model-milestone-3)) |
+| `GCP_ANSWER_LOCATION` | `GCP_LOCATION` | Vertex region of `LLM_ANSWER_MODEL` (`us` for the tuned endpoint) |
 | `GEMINI_API_KEY` | – | for `FOMO_LLM=gemini` |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL` | –, api.openai.com | for `FOMO_LLM=openai` (e.g. `https://openrouter.ai/api/v1`) |
-| `FOMO_RETRIEVER` | `none` | `none` \| `fake` \| `corpus` \| `rag` \| `http` |
+| `FOMO_RETRIEVER` | `none` | `none` \| `fake` \| `corpus` \| `rag` \| `http` \| `hybrid` (keyword search plus `http`; the setting on Cloud Run and GKE) |
 | `FOMO_CORPUS_DIR` | `data` | where `corpus` finds `docs.jsonl` |
 | `FOMO_CHROMA_PATH` | `./vector_db` | Chroma store for `rag` (read by `src/rag`) |
 | `FOMO_RETRIEVER_URL` | – | RAG service for `http` |
+| `FOMO_HYBRID_WEIGHTS` | `1:10` | keyword:vector weights of `hybrid` (the measured default) |
 | `FOMO_TODAY` | today | pin "today", e.g. for demos on a frozen snapshot |
 | `FOMO_CORS_ORIGINS` | `*` | comma-separated origins allowed to call the API |
 | `FOMO_RATE_PER_CLIENT` | `10` (`0` with `FOMO_LLM=fake`) | questions per client address per minute; `0` turns a limit off ([Request limits](#request-limits)) |
@@ -247,7 +266,7 @@ cap bounds. With `FOMO_LLM=fake` no limit applies.
 
 The workflow makes two kinds of Gemini calls: **plan** (behaviour + SQL, checked by `sqlguard`, retried once)
 and **answer** (turn the rows and cited documents into a short answer). [`src/training`](../training/README.md)
-tunes `gemini-2.5-flash` on exactly the answer call: each training example is `prompts.answer` filled from a
+tunes `gemini-3.5-flash` on exactly the answer call: each training example is `prompts.answer` filled from a
 benchmark item's evidence results, and the reply is the JSON the workflow parses, `{"answer": "..."}`. So the
 tuned model drops in without any prompt change:
 
@@ -263,15 +282,15 @@ by the plan step, so they never reach the answer model. `trace.model`, `GET /hea
 
 ```bash
 # locally / in compose: set it in .env, or for one run
-LLM_ANSWER_MODEL=projects/<p>/locations/us-central1/endpoints/<id> GCP_ANSWER_LOCATION=us-central1 \
+LLM_ANSWER_MODEL=projects/<p>/locations/us/endpoints/<id> GCP_ANSWER_LOCATION=us \
   uv run --project src/agent --env-file .env python -m agent ask "Which rl-embodied projects gained the most stars?"
 # Cloud Run: deploy agent-api with the tuned model writing the answers
-LLM_ANSWER_MODEL=projects/<p>/locations/us-central1/endpoints/<id> GCP_ANSWER_LOCATION=us-central1 \
+LLM_ANSWER_MODEL=projects/<p>/locations/us/endpoints/<id> GCP_ANSWER_LOCATION=us \
   scripts/deploy_cloudrun.sh deploy
 ```
 
 **Base vs tuned.** Only the answer text differs between answer models, so the comparison is the rubric judge
-on the test split: `python -m training evaluate` (as deployed), `--answer-model gemini-2.5-flash` (untuned base),
+on the test split: `python -m training evaluate` (as deployed), `--answer-model gemini-3.5-flash` (untuned base),
 `--answer-model <endpoint>` (tuned), see [`src/training`](../training/README.md#evaluation-trainingevaluatepy).
 Each run goes to W&B named `...-answer-<model>` (`-answer-endpoint-<id>` for the tuned one).
 

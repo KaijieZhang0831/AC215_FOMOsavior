@@ -9,7 +9,7 @@ the API, and how to run and test it on one machine. It was written from the sour
 |---|---|
 | Code described | branch `milestone4`: commit `b5054e8`, and the start-up fix that followed it (sample mode and the readiness check in `scripts/run_all.sh` and `scripts/run_all.ps1`) |
 | Verified on | 2026-11-24: Windows 11, Docker Desktop (Engine 29.8.2, Compose v5.6.0), Node 22.12, uv 0.12 |
-| Scope | Milestone 4: the application on one machine, its tests and its CI. Continuous deployment and a full cloud deployment are Milestone 5 work |
+| Scope | Milestone 4: the application on one machine, its tests and its CI. Continuous deployment and a full cloud deployment are Milestone 5 work, described in [`deployment.md`](deployment.md). Milestone 5 also changed the application, and this document was updated for it: the agent's fixed queries and time budget, the request limits, data release `v3-20261213-d8896748`, and the trends page with its projection |
 | Not covered | results of training runs and benchmark scores: see the [README](../README.md) and [`benchmark/evaluation/`](../benchmark/evaluation/README.md) |
 
 What was run for this document, and what was not:
@@ -68,7 +68,7 @@ Diagrams and pictures:
 
 **What it does.** FOMOsavior answers questions about open-source projects, such as "what is hot in Rust databases",
 "what changed in recent ollama releases" or "is this project still maintained", from GitHub and Hacker News data
-that it collects itself every day. An answer is meant to be checkable: it comes with the SQL that produced the
+that it collects itself. An answer is meant to be checkable: it comes with the SQL that produced the
 numbers, the metric definition and time window used, and links to the documents it cites. When a question uses a
 vague metric ("popular", "active"), the agent states the definition it used or asks one clarifying question. When
 the data cannot answer, it says so instead of guessing.
@@ -519,7 +519,7 @@ flowchart TB
 | `data/corpus.duckdb` | DuckDB | the corpus only | the corpus only | never read by the serving path |
 | `data/docs.jsonl` | JSON lines, one current document each | `corpus publish` | `rag index`; the agent's keyword retriever | keyword retriever: documents ranked by the share of query words found in their title, repository name and first 1,500 characters |
 | `data/fomo.duckdb` | DuckDB: exported tables and views over them | `corpus publish` | `agent-api` | SQL written by the model, checked by the guard, run on a read-only connection. The prompt describes eight tables and views (`repos`, `repo_daily_metrics`, `repo_trends`, `hn_stories` and four more) and leaves the raw tables out; the guard does not enforce that choice |
-| `data/vector_db` | Chroma persistent directory, collection `fomo_docs` | `rag index` | `rag-api` | the query is embedded and the closest chunks by cosine distance are returned. The service accepts exact filters on document type, repository and area; the agent sends none |
+| `data/vector_db` | Chroma persistent directory, collection `fomo_docs` | `rag index` | `rag-api` | the query is embedded and the closest chunks by cosine distance are returned. The service accepts exact filters on document type, repository and area; the agent sends `repo_name` when a question names a tracked repository (with `doc_type` `readme` for a licence question), and none otherwise |
 | bucket `serving/<data_version>/` | the published files, one immutable folder per version | `scripts/bucket_sync.sh push` (hourly from cron on the pipeline VM, per the script) | `agent-api` on Cloud Run at startup; also the index job, `training evaluate` and `bucket_sync.sh pull` | `latest.json` names the newest version |
 | bucket `rag/` | `vector_db_<UTC time>.tar.gz`, with a manifest when the index job wrote it | `rag publish-index` in the index job, or `deploy_rag.sh publish` for a local store | `rag-api` on Cloud Run, at startup | the archive is unpacked into the container |
 
@@ -534,7 +534,9 @@ fit in the service's memory. A local `rag index` run indexes everything in `docs
 
 **Figure 8. One question, from the page to the answer.** The steps are in the order the code runs them
 ([`src/agent/agent/workflow.py`](../src/agent/agent/workflow.py)). Retrieval comes first, before the model is
-called. The workflow makes at most three model calls: plan, one optional retry, answer. A question that one of the
+called. The workflow makes at most four model calls: plan, a second look at a refusal when the retrieved context
+holds documents of a project the question names (`prompts.RECHECK`), one optional retry of the SQL, answer. A
+question that one of the
 fixed queries answers ([`fastpath.py`](../src/agent/agent/fastpath.py): the 30-day star ranking of one area or one
 language, or how many repositories an area tracks, by the website's own definitions) skips retrieval and the plan
 call: its SQL goes through the same guard, and the only model call is the answer. Every model call of one question
@@ -752,7 +754,8 @@ Each returned chunk has `text`, `source`, `section` and `distance` (cosine, lowe
 its document: `doc_id`, `doc_type`, `title`, `source_url`, `repo_name`, `domain`. Four more stored fields are
 passed through without being declared in the schema: `repo_id`, `event_time`, `content_hash` and `chunk_index`.
 
-The agent's client (`HttpRetriever`) posts `{"query", "k"}` with a 10-second socket timeout and maps each chunk
+The agent's client (`HttpRetriever`) posts `{"query", "k"}` (with `repo_name` for a question that names a tracked
+repository, and `doc_type` for a licence question) with a 10-second socket timeout and maps each chunk
 onto its own `Chunk` model.
 
 #### Example
@@ -998,7 +1001,7 @@ separates what is in place from what is left for Milestone 5.
 | Logs, metrics and alerts | one JSON entry per request; `config/monitoring/` applied by `scripts/setup_monitoring.sh` | in place as code |
 | Continuous deployment | none: the CI workflow tests and builds, and does not deploy | Milestone 5 |
 | Authentication and rate limiting | no authentication: both APIs are public. `POST /ask` has request limits since Milestone 5 (per client and for all clients per minute, and a daily cap; [`ratelimit.py`](../src/agent/agent/ratelimit.py)) | authentication and limits on the retrieval API: not built |
-| Model access | Gemini on Vertex AI in the team's cloud project | restricted on 2026-11-21, restored on 2026-11-24; cause unknown, live inference not checked again since ([Known limitations](#known-limitations)) |
+| Model access | Gemini on Vertex AI in the team's cloud project | restricted on 2026-11-21, restored on 2026-11-24; cause unknown ([Known limitations](#known-limitations)). The GKE deployment of Milestone 5 answers with `gemini-3.8-flash` since 2026-12-13 |
 
 Cloud Run settings in the scripts:
 
@@ -1148,8 +1151,8 @@ The agent can also load the store in its own process (`FOMO_RETRIEVER=rag`), for
 
 ### Why hybrid retrieval
 
-Measured on the 131 benchmark questions that name their evidence documents
-([`retrieval_ms4.md`](../benchmark/evaluation/retrieval_ms4.md)):
+Measured on 2026-11-21 on the 131 benchmark questions that name their evidence documents, with the index of that
+day ([`retrieval_ms4.md`](../benchmark/evaluation/retrieval_ms4.md)):
 
 | Retriever | Hit@5 | MRR |
 |---|---|---|
@@ -1159,9 +1162,15 @@ Measured on the 131 benchmark questions that name their evidence documents
 
 Vector search is much better than keyword search at finding the right document. The hybrid adds a little
 accuracy, and two properties vector search alone lacks: the keyword side reaches the release notes that are left
-out of the cloud index, and it keeps retrieval working when the service fails or is starting up.
+out of the cloud index, and it keeps retrieval working when the service fails or is starting up. These numbers
+predate a later change to the vector side, from the work on over-refusal (a question that names a tracked
+repository is also searched within that repository, and the release of a version it names is ranked first),
+which raised vector search alone to Hit@5 0.756 on the same questions
+([`over_refusal_worklog.md`](../benchmark/evaluation/over_refusal_worklog.md)); the hybrid as it runs now was not
+measured again.
 
-Hybrid retrieval is the Cloud Run configuration; the default local stack uses `http`, vector search only
+Hybrid retrieval is the configuration of Cloud Run and of the GKE deployment (weights unset, so 1:10); the
+default local stack uses `http`, vector search only
 ([Three run modes](#three-run-modes)). `hybrid` can be selected locally with `FOMO_RETRIEVER=hybrid` when
 `docs.jsonl` exists, because the keyword side is built at startup and the agent does not start without it. It is
 covered by unit tests (`src/agent/tests/test_hybrid.py`) but was not run in Docker for this document.
@@ -1435,7 +1444,8 @@ Gemini access for the team's cloud project twice:
 What follows from that today:
 
 - Live inference has not been re-verified since the restoration. No Gemini call was made for this document, and
-  the deployed app was not probed.
+  the deployed app was not probed. (Written for Milestone 4. The Milestone 5 deployment on GKE has answered with
+  `gemini-3.8-flash` on Vertex AI since 2026-12-13.)
 - The demo and every automated test use the fake LLM. They pass whether or not Gemini is reachable, so they are no
   evidence of live access. The retrieval service, the index and the retrieval evaluation do not call Gemini either.
 - During a restriction, a deployment that uses the project cannot answer: each question reaches the plan step, the
@@ -1513,6 +1523,7 @@ What follows from that today:
 Candidates for Milestone 5, to be confirmed by the team against the course requirements:
 
 1. Re-verify live inference now that Gemini access is restored, and lower the exposure to another restriction.
+   (Milestone 5: the GKE deployment answers with Gemini since 2026-12-13.)
    The agent also supports the Gemini API with a key (`FOMO_LLM=gemini`); that is the same vendor through a
    different account, and the deploy script would need a change to use it. A model from another vendor is not
    supported.

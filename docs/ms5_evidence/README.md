@@ -9,7 +9,7 @@ not taken yet.
 
 The app answered with the offline fake LLM throughout: no model was called, and what these files show about
 answers is that the path works, not how good a real model's answers are. The address in them is the cluster's
-load balancer; it is not announced as the showcase address (see the README's status).
+load balancer, which became the showcase's public address (the QR code leads to it; see the README's status).
 
 | File | Command | What it shows |
 |---|---|---|
@@ -21,6 +21,13 @@ load balancer; it is not announced as the showcase address (see the README's sta
 | [`gke_verify.txt`](gke_verify.txt) | `scripts/deploy_gke.sh verify`, then `curl` | 9 of 9 again; what the proxy forwards and refuses; one fake-LLM question with its data window and five retrieved chunks; the request limit through the load balancer (10 accepted, the 11th gets 429, a made-up `X-Forwarded-For` does not help) |
 | [`gke_scale_demo.txt`](gke_scale_demo.txt) | `scripts/deploy_gke.sh scale-demo` | **scaling on GKE**: frontend 2 -> 4 -> 2, the pods before, during and after, and 753 of 753 requests answered meanwhile |
 | [`gke_resources.txt`](gke_resources.txt) | two read-only listings of the project, before and after | everything the deployment added to the project, and what it left as it was: the Cloud Run services and the data in the bucket |
+
+## The same cluster after 2026-12-12
+
+| File | From | What it shows |
+|---|---|---|
+| [`gke_budgets.txt`](gke_budgets.txt) | GitHub's API (`deploy` runs 9 and 10), `kubectl`, Cloud Logging (pod events and the cluster autoscaler's decisions), a probe from outside | **the disruption budgets on GKE** (2026-12-12): created by run 9; until the next rollout no event ended or disturbed a pod of the app, and the autoscaler named the budgets as its reason to keep the nodes of `agent-api` and `rag-api`. The probe has a gap from 12:43 to 19:23 UTC (the laptop slept) |
+| [`gke_final_rollout.txt`](gke_final_rollout.txt) | GitHub's API (`tests` run 145, `deploy` runs 23 and 24), `kubectl`, `gcloud`, `curl`, a browser, Cloud Monitoring | **the final rollout** (2026-12-15): `a6be493` rolled out by hand while continuous deployment was frozen (the switch on for about ten seconds), the cluster before and after (real model, data release, limits and address unchanged), the live pages checked in a browser without a question being asked, and no model call |
 
 ## Continuous deployment (2026-12-12, GitHub Actions and the same cluster)
 
