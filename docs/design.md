@@ -10,7 +10,7 @@ the API, and how to run and test it on one machine. It was written from the sour
 | Code described | branch `milestone4`: commit `b5054e8`, and the start-up fix that followed it (sample mode and the readiness check in `scripts/run_all.sh` and `scripts/run_all.ps1`) |
 | Verified on | 2026-11-24: Windows 11, Docker Desktop (Engine 29.8.2, Compose v5.6.0), Node 22.12, uv 0.12 |
 | Scope | Milestone 4: the application on one machine, its tests and its CI. Continuous deployment and a full cloud deployment are Milestone 5 work, described in [`deployment.md`](deployment.md). Milestone 5 also changed the application, and this document was updated for it: the agent's fixed queries and time budget, the request limits, data release `v3-20261213-d8896748`, and the trends page with its projection |
-| Not covered | results of training runs and benchmark scores: see the [README](../README.md) and [`benchmark/evaluation/`](../benchmark/evaluation/README.md) |
+| Not covered | results of training runs and benchmark scores: see the [project history](project-history.md#milestone-3-runs-evidence-and-results) and [`benchmark/evaluation/`](../benchmark/evaluation/README.md) |
 
 What was run for this document, and what was not:
 
@@ -379,17 +379,19 @@ The retriever is chosen by one setting, `FOMO_RETRIEVER` ([`src/agent/agent/retr
 ### Google Cloud components in use
 
 These exist in the repository as scripts and configuration. Their status in the cloud is as the
-[README](../README.md) reports it; none of them was changed or probed while writing this document.
+[project history](project-history.md#cloud-run-deployment-and-gemini-access-milestones-3-and-4) and
+[`deployment.md`](deployment.md#13-the-old-cloud-run-services) report it; none of them was changed or probed while
+writing this document.
 
 | Component | Used for | Defined in |
 |---|---|---|
 | Cloud Run services | `fomo-agent-api`, `fomo-frontend`, `fomo-rag-api` | `scripts/deploy_cloudrun.sh`, `scripts/deploy_rag.sh` |
 | Cloud Run job | `fomo-rag-index`: builds the vector index from the published corpus | `scripts/deploy_rag.sh index-job`, [`src/rag/rag/publish_index.py`](../src/rag/rag/publish_index.py) |
 | Cloud Build, Artifact Registry | building and storing the images | the two deploy scripts, `scripts/run_pipeline.sh` |
-| Cloud Storage | one bucket. The application reads `serving/` (data versions) and `rag/` (index archives); the README lists the other prefixes (`dvc/`, `training/`, `pipeline-root/`, `sample/`, `snapshots/`) | `scripts/bucket_sync.sh`, `agent/fetch_data.py`, `rag/fetch_index.py`, `scripts/run_pipeline.sh` |
+| Cloud Storage | one bucket. The application reads `serving/` (data versions) and `rag/` (index archives); [Data versioning](#data-versioning) lists the other prefixes (`dvc/`, `training/`, `pipeline-root/`, `sample/`, `snapshots/`) | `scripts/bucket_sync.sh`, `agent/fetch_data.py`, `rag/fetch_index.py`, `scripts/run_pipeline.sh` |
 | Vertex AI | Gemini calls, supervised tuning, Vertex AI Pipelines | `agent/llm.py`, `src/training` |
 | Cloud Logging and Monitoring | one JSON log entry per request, two log-based metrics and two alert policies | `agent/logs.py`, [`config/monitoring/`](../config/monitoring/), `scripts/setup_monitoring.sh` |
-| Compute Engine VM | runs the corpus daemon every 24 hours and, from cron, `bucket_sync.sh push` | README ("GCP VM", "Data versioning"); the cron entry itself is not in the repository |
+| Compute Engine VM | runs the corpus daemon every 24 hours and, from cron, `bucket_sync.sh push` (set up in Milestone 2; the VM is stopped now) | [project history, "GCP VM"](project-history.md#gcp-vm) and [Data versioning](#data-versioning); the cron entry itself is not in the repository |
 
 ### Cloud Run deployment view
 
@@ -436,7 +438,8 @@ defined in code.
 Training is optional at runtime. It produces a tuned model that the agent can use for the answer step only
 (`LLM_ANSWER_MODEL`). In the second pipeline run the tuned `gemini-3.5-flash` scored lower than both the untuned
 `gemini-3.5-flash` and the deployed `gemini-3.8-flash` (rubric coverage 0.283 against 0.320 and 0.306), so the
-deployed service keeps `gemini-3.8-flash` for the answer step (README, "Milestone 3 runs").
+deployed service keeps `gemini-3.8-flash` for the answer step
+([project history, "Milestone 3 runs"](project-history.md#milestone-3-runs-evidence-and-results)).
 
 ## 5. Data flow
 
@@ -527,6 +530,39 @@ The index built in the cloud does not hold every document. It keeps every README
 newest release notes of each repository (139,307 chunks on 2026-11-21, per
 [`benchmark/evaluation/retrieval_ms4.md`](../benchmark/evaluation/retrieval_ms4.md)), because the full set would not
 fit in the service's memory. A local `rag index` run indexes everything in `docs.jsonl`.
+
+### Data versioning
+
+Moved here from the README on 2026-12-15; it describes the set-up of Milestone 2 (2026-10-21). The producers it
+names, the corpus daemon and the cron jobs on the Milestone 2 VMs, are not running now (the VMs are stopped), so
+nothing writes to the bucket on a schedule. The pods of the GKE deployment download the newest published version
+when they start ([Deployment readiness](#deployment-readiness); `scripts/deploy_gke.sh restart` starts new ones).
+
+| Data | Versioned how | Read by |
+|---|---|---|
+| corpus documents | daily ledger `data/docs/<day>.jsonl.gz` (append-only, dated) + `data_version` = sha256 of all current (doc_id, content_hash), stamped in every published file; `CORPUS_DVC=1` pins each cycle with DVC + git tag | rag-index, agent |
+| `fomo.duckdb` (metrics), `hot.json`, manifest, `vector_db` | `fomo.duckdb` is rebuilt by the corpus at every publish and records the `data_version` it came from (`export_meta`); `scripts/snapshot.sh` → `data/snapshots/<UTC time>/` with `VERSION.json` (sha256 per file, corpus `data_version`, git commit, which container reads what); taken at the end of every `run_all.sh`; `--list` shows them | agent-api (SQL), rag (query) |
+| benchmark sets | git (`version`, `snapshot_date` in the file) | agent evaluate |
+
+**On GCP.** Everything lands in one bucket, `gs://fomosavior-dvc-508704` (us-east1, same region as the VM, public
+access blocked; the VM's service account writes to it, no key file):
+
+| Prefix | What | Written by |
+|---|---|---|
+| `dvc/` | DVC remote: the corpus's daily ledger, `hot.json` and manifest, content-addressed | the corpus daemon on the VM, every 24 h (`CORPUS_DVC=1`): `dvc add` → `dvc push` → git commit + tag `corpus_<data_version>` |
+| `serving/<data_version>/` + `serving/latest.json` | what the serving containers read: `docs.jsonl.gz`, `hot.json`, `fomo.duckdb`, manifest, DVC pointers; one immutable folder per version, `latest.json` points at the newest | `scripts/bucket_sync.sh push` on fomo-ms2, hourly cron (no-op unless the corpus published a new version) |
+| `rag/` | dated tarballs of the Chroma vector store (`vector_db_<UTC time>.tar.gz`) | after a `rag index` run |
+| `sample/<UTC time>/` | the complete sample pipeline run: `docs.jsonl`, `hot.json`, `fomo.duckdb`, manifest, logs | after `SAMPLE=1 ./scripts/run_all.sh` |
+| `snapshots/` | `scripts/snapshot.sh` output (`VERSION.json` + hashed files) | after a full `run_all.sh` |
+
+**Who reads it.** fomo-ms2 is the only producer. fomo-frontend runs `scripts/bucket_sync.sh pull <repo> --restart`
+hourly from cron: when `latest.json` names a new version it downloads it into `data/` and restarts `agent-api`. A laptop
+gets the same data with `./scripts/bucket_sync.sh pull` (after `gcloud auth login`), or any earlier one with
+`--version <data_version>`; `./scripts/bucket_sync.sh list` shows what is there.
+
+Any corpus version comes back with `git checkout corpus_<data_version> && dvc pull` in the VM's checkout (the
+daemon's commits and tags stay on the VM unless `CORPUS_DVC_GIT_PUSH=1`). Set up on 2026-10-21: bucket,
+`dvc init`, `dvc remote add -d gcs gs://fomosavior-dvc-508704/dvc`, `CORPUS_DVC=1` in the VM's `.env`.
 
 ## 6. Sequence diagrams
 
@@ -859,7 +895,7 @@ FOMOsavior/
 │   ├── design.md                 this document
 │   ├── credentials.md            which service needs which credential, and how to log in
 │   └── ms3/, ms3_evidence/, ms4_evidence/   screenshots and logs kept as evidence
-├── img/                          the Milestone 2 architecture diagrams shown in the README
+├── img/                          the Milestone 2 architecture diagrams shown in the project history
 └── slides_n_screenshots/         slides, VM screenshots and the UI mock-ups
 ```
 
@@ -890,10 +926,37 @@ The script builds two images and starts `docker-compose.demo.yml` with `up -d --
 and only then prints the addresses: the page on <http://localhost:3000>, the API on <http://localhost:8000/docs>.
 (Without `curl` the Bash script relies on the containers' health checks alone.) The demo is its own Compose
 project (`fomo-demo`). It mounts neither `data/` nor `secrets/` and writes nothing on the host. Stopping it
-removes its containers and its network; the two images stay. Details: README, "Demo mode".
+removes its containers and its network; the two images stay.
 
 Verified on 2026-11-24 with both scripts: ready in under 30 seconds with the image layers cached, both containers
 healthy, the six browser tests passing, and no container or network left after `--demo-down`.
+
+By hand, without the script: `docker compose -f docker-compose.demo.yml up --build` (CI starts the same file with
+`up -d --build --wait` for its end-to-end tests). At every start `agent-api` builds a synthetic metrics database with
+`agent fake-db` inside its container (`/tmp/demo.duckdb`). Its dates are fixed, so the numbers are the same on every
+machine and every day. The containers get no credentials, whatever `.env` holds. The health check is
+<http://localhost:8000/health> (`db_exists: true` when ready), and every answer in the page is a real `POST /ask` from
+the browser to the API. To remove the images too: `docker compose -f docker-compose.demo.yml down --rmi local`.
+These paragraphs and the table were the README's "Demo mode" until 2026-12-15.
+
+| | Demo mode (`--demo`) | Real Gemini mode (the default stack below, with Google credentials) |
+|---|---|---|
+| Data | synthetic: 7 repos, 197 days ending 2026-10-14, built inside `agent-api`'s container at every start; the same metrics every time (only the time stamps of when it was built differ) | collected by the corpus from GitHub and Hacker News (`data/fomo.duckdb`) |
+| Answers | offline fake LLM: keyword rules pick the behaviour and SQL questions all run one fixed query; answers start with `[fake LLM]` | Gemini (`gemini-3.8-flash`) plans the SQL and writes the answer |
+| Retrieval | sample chunks packaged with the agent (`FOMO_RETRIEVER=fake`) | the retrieval service `rag-api` over the vector store (`FOMO_RETRIEVER=http`); the Cloud Run deployment also merges in keyword search (`hybrid`) |
+| Credentials | none: the demo's containers get no credentials, whatever `.env` holds | GitHub token, and Google ADC or `GEMINI_API_KEY` |
+| Network | to build the images (base images, Python and npm packages); the API docs page (`/docs`) loads Swagger UI from a CDN in your browser | GitHub, Hacker News, Vertex AI |
+| Shows | the app working end to end: web page, API, SQL guard, conversation memory, answer / clarify / refuse | real answers about real projects |
+
+- **Ports:** if 8000 or 3000 is taken (for example by a running normal stack), set `AGENT_API_PORT` and
+  `FRONTEND_PORT` in `.env`; the demo builds the web app against the API port it uses. The browser tests then need
+  `E2E_BASE_URL` and `E2E_API_URL` ([`testing.md`](testing.md)).
+- **Platforms:** the Bash script (Linux, macOS, Git Bash on Windows) uses `curl` for its final check, and the
+  PowerShell one uses `Invoke-RestMethod`; both start the same Compose file as CI.
+- **Tests:** [`src/agent/tests/test_demo.py`](../src/agent/tests/test_demo.py) checks, with no Docker needed, the demo
+  stack's definition, its database (fixed dates, the same metrics every time, never the real snapshot), the example
+  questions through `POST /ask`, the health check, and both scripts against a stand-in `docker`. The browser tests in
+  [`src/frontend/e2e/`](../src/frontend/e2e/app.spec.js) run against the real demo stack ([`testing.md`](testing.md)).
 
 ### Default local stack
 

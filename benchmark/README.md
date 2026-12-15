@@ -94,5 +94,5 @@ verifiers check that by hand.
 
 Versioning: question files are small text and live in git, with `version` and `snapshot_date` inside each file. A
 result can only be traced when the database it ran on is frozen: use a dated snapshot (`scripts/snapshot.sh`, or a
-`serving/<data_version>/` copy from the bucket; see [Data versioning](../README.md#data-versioning)) and record
+`serving/<data_version>/` copy from the bucket; see [Data versioning](../docs/design.md#data-versioning)) and record
 its `data_version` with the set.

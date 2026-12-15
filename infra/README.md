@@ -35,7 +35,7 @@ export PULUMI_BACKEND_URL=gs://ac215-508704-pulumi-state PULUMI_CONFIG_PASSPHRAS
 pulumi stack select gke        # the first time: pulumi stack init gke
 pulumi preview                 # what would change; changes nothing
 pulumi up                      # creates the cluster (4 min 52 s on 2026-12-12) and the identities: costs money
-pulumi destroy                 # removes exactly what `up` created
+pulumi destroy                 # deletes what the stack holds; not run against the project yet
 ```
 
 ## Tests

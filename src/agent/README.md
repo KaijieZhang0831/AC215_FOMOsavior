@@ -59,8 +59,9 @@ The fixed queries, the area names and the time budget above, on the GKE deployme
 One question each, so the times say what happened, not how often: Vertex's latency varies from call to call. Until
 the next rollout (2026-12-15) the app logged 37 accepted questions, these included, all between 14:55 and 18:33
 UTC on 2026-12-14: 20 took a fixed query (13 area rankings, 3 area counts, 4 language rankings) and 17 the
-planner; the median took 22.1 s. Three met a Vertex `504`: two fixed-query answers fell back to the written-out
-rows, and one planner question ended in an error.
+planner. The median time was 22.1 s over all 37 (each question's `latency_ms` in the agent's log), 9.25 s over
+the 20 fixed queries and 27.3 s over the 17 planner questions. Three met a Vertex `504`: two fixed-query answers
+fell back to the written-out rows, and one planner question ended in an error.
 
 ## Run it
 
@@ -80,7 +81,7 @@ In Docker, put the same three variables in `.env` (see `.env.example`), then
 `docker compose run --rm agent ask "..."` or `docker compose up agent-api`.
 
 **With Gemini**: `FOMO_LLM=vertex` (default) with `GCP_PROJECT` and your gcloud ADC, set
-up as in the main README ("Vertex AI authentication (ADC)"); the ADC override covers both
+up as in [`docs/credentials.md`](../../docs/credentials.md#vertex-ai-authentication-adc); the ADC override covers both
 `agent` and `agent-api`. Or `FOMO_LLM=gemini` with a `GEMINI_API_KEY` (no GCP project
 needed, useful for testing). Drop `FOMO_DB_PATH` to use the real snapshot.
 
@@ -233,7 +234,7 @@ and every gold SQL in `questions_ms2.json` runs on the synthetic snapshot.
 Two benchmark formats are supported:
 
 ```bash
-# gold SQL, scored by result rows (see the main README for filling and verifying expected results)
+# gold SQL, scored by result rows (see benchmark/README.md for filling and verifying expected results)
 docker compose run --rm agent evaluate --agent gold       # sanity check, should be 100%
 docker compose run --rm agent evaluate                    # baseline
 docker compose run --rm agent evaluate --agent workflow   # this agent

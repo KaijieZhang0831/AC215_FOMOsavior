@@ -79,7 +79,8 @@ Code: `HybridRetriever.retrieve` in `src/agent/agent/retrieval.py`; tests in `sr
 ## End to end (85 test questions)
 
 `python -m training evaluate --retriever hybrid --retriever-url <fomo-rag-api>` on 2026-11-21: the same models,
-prompts, data version and rubric judge as the keyword run of 2026-11-12 (README, "Run 2", deployed setup); only
+prompts, data version and rubric judge as the keyword run of 2026-11-12
+([project history, "Run 2"](../../docs/project-history.md#run-2-2026-11-12-team-project-ac215-508704), deployed setup); only
 the retriever differs. 27 of the 85 questions are among the 131 above.
 
 | | keyword (2026-11-12) | hybrid (2026-11-21) |

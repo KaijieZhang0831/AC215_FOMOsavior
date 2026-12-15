@@ -2,7 +2,7 @@
 
 Everything in this folder except this README is git-ignored.
 
-Normally this folder stays empty: the agent uses your own gcloud Application Default Credentials, mounted through `docker-compose.override.yml` (see README, "Vertex AI authentication (ADC)").
+Normally this folder stays empty: the agent uses your own gcloud Application Default Credentials, mounted through `docker-compose.override.yml` (see [`docs/credentials.md`](../docs/credentials.md#vertex-ai-authentication-adc)).
 
 Only if ADC is not an option:
 

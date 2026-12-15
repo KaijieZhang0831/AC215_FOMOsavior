@@ -181,4 +181,5 @@ The load never goes to `/api/ask`, so it makes no model call even when a real mo
   started, is answered without the passages `rag-api` would have found, and its trace says so; the next
   question has them. The scripts wait for that moment to pass before they check anything.
 - **Cost.** The GKE cluster and its load balancer cost money while they exist, also when idle
-  (`docs/deployment.md`, "Cost"). `scripts/deploy_gke.sh destroy` removes them.
+  (`docs/deployment.md`, "Cost"). `scripts/deploy_gke.sh destroy` is written to remove them; it has not been
+  run against GKE yet (`docs/deployment.md`, "Clean-up").
